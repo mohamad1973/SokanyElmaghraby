@@ -36,14 +36,19 @@ export default async function VendorDashboardPage() {
           username={session.username}
           companyName={profile?.companyName ?? session.companyName ?? null}
           vendorStatus={vendorStatus}
+          adminNote={profile?.adminNote ?? null}
           canSubmit={isVendorApproved(vendorStatus)}
           submissions={submissions.map((item) => ({
             id: item.id,
             productName: item.productName,
             productType: item.productType,
+            productDescription: item.productDescription,
             status: item.status,
             suggestedQuantity: item.suggestedQuantity,
+            suggestedRetailPrice: item.suggestedRetailPrice,
             suggestedGroupPrice: item.suggestedGroupPrice,
+            productImageUrl: item.productImageUrl,
+            adminNote: item.adminNote,
             campaignOutcome: item.campaignOutcome,
             publishedOnStore: item.publishedOnStore,
             createdAt: item.createdAt.toISOString(),

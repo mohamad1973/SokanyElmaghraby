@@ -3,6 +3,7 @@ import bcrypt from "bcryptjs";
 
 import { getPrismaClient, isDatabaseConfigured } from "@/lib/db";
 import { GB_APPROVAL_STATUS, GB_ROLES } from "@/lib/group-buy/constants";
+import { isValidProductImageUrl, toAbsoluteMediaUrl } from "@/lib/vendor-image-upload";
 
 type VendorRegisterBody = {
   username?: string;
@@ -21,6 +22,7 @@ type VendorRegisterBody = {
   suggestedQuantity?: number;
   suggestedRetailPrice?: number;
   suggestedGroupPrice?: number;
+  productImageUrl?: string;
 };
 
 export async function POST(request: Request) {
@@ -55,6 +57,7 @@ export async function POST(request: Request) {
   const productType = body.productType?.trim() || "منتج";
   const suggestedQuantity = Number(body.suggestedQuantity || 0);
   const suggestedGroupPrice = Number(body.suggestedGroupPrice || 0);
+  const productImageUrl = toAbsoluteMediaUrl(String(body.productImageUrl || "").trim());
 
   if (
     !username ||
@@ -72,6 +75,9 @@ export async function POST(request: Request) {
       { message: "أكمل بيانات الفيندور والمنتج الأول (كمية وسعر جماعي)." },
       { status: 400 },
     );
+  }
+  if (!isValidProductImageUrl(productImageUrl)) {
+    return NextResponse.json({ message: "صورة المنتج الأول مطلوبة." }, { status: 400 });
   }
 
   const existing = await prisma.gbUser.findUnique({ where: { username } });
@@ -114,6 +120,7 @@ export async function POST(request: Request) {
             : null,
           suggestedGroupPrice,
           vendorSettlementUnitPrice: settlement,
+          productImageUrl,
           status: GB_APPROVAL_STATUS.PENDING,
         },
       },

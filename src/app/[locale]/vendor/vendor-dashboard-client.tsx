@@ -3,19 +3,26 @@
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 
+import { VendorProductImageField } from "@/components/vendor/vendor-product-image-field";
 import { Link } from "@/i18n/navigation";
 
 type Submission = {
   id: string;
   productName: string;
   productType: string;
+  productDescription?: string;
   status: string;
   suggestedQuantity: number;
+  suggestedRetailPrice?: number | null;
   suggestedGroupPrice: number | null;
+  productImageUrl?: string | null;
+  adminNote?: string | null;
   campaignOutcome: string;
   publishedOnStore: boolean;
   createdAt: string;
 };
+
+const EDITABLE = new Set(["PENDING", "NEEDS_REVISION", "REJECTED"]);
 
 export function VendorDashboardClient({
   username,
@@ -23,12 +30,14 @@ export function VendorDashboardClient({
   vendorStatus,
   submissions: initial,
   canSubmit,
+  adminNote: profileAdminNote,
 }: {
   username: string;
   companyName: string | null;
   vendorStatus: string | null;
   submissions: Submission[];
   canSubmit: boolean;
+  adminNote?: string | null;
 }) {
   const router = useRouter();
   const [submissions, setSubmissions] = useState(initial);
@@ -40,6 +49,8 @@ export function VendorDashboardClient({
   const [suggestedQuantity, setSuggestedQuantity] = useState("10");
   const [suggestedRetailPrice, setSuggestedRetailPrice] = useState("");
   const [suggestedGroupPrice, setSuggestedGroupPrice] = useState("");
+  const [productImageUrl, setProductImageUrl] = useState("");
+  const [editingId, setEditingId] = useState<string | null>(null);
 
   async function logout() {
     await fetch("/api/vendor/logout", { method: "POST" });
@@ -47,35 +58,64 @@ export function VendorDashboardClient({
     router.refresh();
   }
 
+  function startEdit(item: Submission) {
+    setEditingId(item.id);
+    setProductName(item.productName);
+    setProductType(item.productType);
+    setProductDescription(item.productDescription || "");
+    setSuggestedQuantity(String(item.suggestedQuantity));
+    setSuggestedRetailPrice(item.suggestedRetailPrice != null ? String(item.suggestedRetailPrice) : "");
+    setSuggestedGroupPrice(item.suggestedGroupPrice != null ? String(item.suggestedGroupPrice) : "");
+    setProductImageUrl(item.productImageUrl || "");
+    setMessage("");
+  }
+
+  function resetForm() {
+    setEditingId(null);
+    setProductName("");
+    setProductType("");
+    setProductDescription("");
+    setSuggestedQuantity("10");
+    setSuggestedRetailPrice("");
+    setSuggestedGroupPrice("");
+    setProductImageUrl("");
+  }
+
   async function submitProduct(event: React.FormEvent) {
     event.preventDefault();
     setBusy(true);
     setMessage("");
     try {
-      const res = await fetch("/api/vendor/submissions", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          productName,
-          productType,
-          productDescription,
-          suggestedQuantity: Number(suggestedQuantity),
-          suggestedRetailPrice: suggestedRetailPrice ? Number(suggestedRetailPrice) : undefined,
-          suggestedGroupPrice: Number(suggestedGroupPrice),
-        }),
-      });
+      if (!productImageUrl.trim()) {
+        throw new Error("ارفع صورة المنتج أو أدخل رابطاً صالحاً.");
+      }
+      const payload = {
+        productName,
+        productType,
+        productDescription,
+        suggestedQuantity: Number(suggestedQuantity),
+        suggestedRetailPrice: suggestedRetailPrice ? Number(suggestedRetailPrice) : undefined,
+        suggestedGroupPrice: Number(suggestedGroupPrice),
+        productImageUrl,
+      };
+      const res = await fetch(
+        editingId ? `/api/vendor/submissions/${editingId}` : "/api/vendor/submissions",
+        {
+          method: editingId ? "PATCH" : "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(payload),
+        },
+      );
       const data = (await res.json()) as { message?: string; submission?: Submission };
       if (!res.ok) throw new Error(data.message || "فشل الإرسال");
       if (data.submission) {
-        setSubmissions((prev) => [data.submission as Submission, ...prev]);
+        setSubmissions((prev) => {
+          const without = prev.filter((row) => row.id !== data.submission!.id);
+          return [data.submission as Submission, ...without];
+        });
       }
-      setProductName("");
-      setProductType("");
-      setProductDescription("");
-      setSuggestedQuantity("10");
-      setSuggestedRetailPrice("");
-      setSuggestedGroupPrice("");
-      setMessage("تم إرسال المنتج للمراجعة.");
+      resetForm();
+      setMessage(editingId ? "تم تعديل العرض وإعادة إرساله للمراجعة." : "تم إرسال المنتج للمراجعة.");
       router.refresh();
     } catch (err) {
       setMessage(err instanceof Error ? err.message : "فشل الإرسال");
@@ -93,6 +133,9 @@ export function VendorDashboardClient({
           <p className="mt-2 text-sm text-zinc-600">
             {companyName || "فيندور"} — الحالة: {vendorStatus || "—"}
           </p>
+          {profileAdminNote ? (
+            <p className="mt-2 text-sm font-bold text-amber-800">ملاحظة الأدمن: {profileAdminNote}</p>
+          ) : null}
         </div>
         <div className="flex flex-wrap gap-2">
           <Link href="/Groupbuying" className="rounded-full border border-black/10 px-4 py-2 text-sm font-bold">
@@ -116,7 +159,9 @@ export function VendorDashboardClient({
 
       {canSubmit ? (
         <section className="rounded-2xl border border-black/10 bg-white p-5">
-          <h2 className="text-lg font-bold">إضافة منتج للشراء الجماعي</h2>
+          <h2 className="text-lg font-bold">
+            {editingId ? "تعديل العرض وإعادة الإرسال" : "إضافة منتج للشراء الجماعي"}
+          </h2>
           <form onSubmit={submitProduct} className="mt-4 grid gap-3 sm:grid-cols-2">
             <label className="space-y-1 text-sm font-bold sm:col-span-2">
               <span>اسم المنتج</span>
@@ -178,15 +223,29 @@ export function VendorDashboardClient({
                 className="min-h-24 w-full rounded-xl border border-black/10 px-3 py-2"
               />
             </label>
-            <div className="sm:col-span-2">
+            <VendorProductImageField
+              value={productImageUrl}
+              onChange={setProductImageUrl}
+              uploadEndpoint="/api/vendor/upload-image"
+            />
+            <div className="flex flex-wrap gap-2 sm:col-span-2">
               <button
                 type="submit"
                 disabled={busy}
                 className="rounded-full bg-brand-gold px-5 py-3 text-sm font-bold text-black disabled:opacity-60"
               >
-                {busy ? "جاري الإرسال..." : "إرسال للمراجعة"}
+                {busy ? "جاري الإرسال..." : editingId ? "حفظ وإعادة الإرسال" : "إرسال للمراجعة"}
               </button>
-              {message ? <p className="mt-2 text-sm text-zinc-600">{message}</p> : null}
+              {editingId ? (
+                <button
+                  type="button"
+                  onClick={resetForm}
+                  className="rounded-full border border-black/10 px-5 py-3 text-sm font-bold"
+                >
+                  إلغاء التعديل
+                </button>
+              ) : null}
+              {message ? <p className="w-full text-sm text-zinc-600">{message}</p> : null}
             </div>
           </form>
         </section>
@@ -199,18 +258,42 @@ export function VendorDashboardClient({
             <p className="p-5 text-sm text-zinc-500">لا توجد عروض بعد.</p>
           ) : (
             submissions.map((item) => (
-              <div key={item.id} className="grid gap-2 p-5 text-sm sm:grid-cols-[1fr_auto]">
+              <div key={item.id} className="grid gap-3 p-5 text-sm sm:grid-cols-[96px_1fr_auto]">
+                {item.productImageUrl ? (
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img
+                    src={item.productImageUrl}
+                    alt={item.productName}
+                    className="h-20 w-20 rounded-xl object-cover ring-1 ring-black/10"
+                  />
+                ) : (
+                  <div className="flex h-20 w-20 items-center justify-center rounded-xl bg-zinc-100 text-xs text-zinc-500">
+                    بلا صورة
+                  </div>
+                )}
                 <div>
                   <p className="font-bold text-zinc-950">{item.productName}</p>
                   <p className="text-zinc-600">
                     {item.productType} — كمية {item.suggestedQuantity} — سعر جماعي{" "}
                     {item.suggestedGroupPrice ?? "—"} ج.م
                   </p>
+                  {item.adminNote ? (
+                    <p className="mt-1 text-xs font-bold text-amber-800">ملاحظة الأدمن: {item.adminNote}</p>
+                  ) : null}
                 </div>
-                <div className="text-xs font-bold text-zinc-700">
+                <div className="space-y-2 text-xs font-bold text-zinc-700">
                   <p>الحالة: {item.status}</p>
                   <p>الحملة: {item.campaignOutcome}</p>
                   <p>{item.publishedOnStore ? "منشور على المتجر" : "غير منشور"}</p>
+                  {canSubmit && EDITABLE.has(item.status) ? (
+                    <button
+                      type="button"
+                      onClick={() => startEdit(item)}
+                      className="rounded-full border border-black/10 px-3 py-1.5"
+                    >
+                      تعديل وإعادة إرسال
+                    </button>
+                  ) : null}
                 </div>
               </div>
             ))

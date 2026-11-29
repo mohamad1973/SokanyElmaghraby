@@ -491,6 +491,7 @@
 
 | الموضوع | ماذا فُعل | Commit / ملفات |
 |---------|-----------|----------------|
+| فيندور: صور + تعديل + موافقة | رفع صورة (تسجيل/داشبورد)، إلزام productImageUrl، PATCH إعادة إرسال، NEEDS_REVISION + صورة وموافقة فيندور في group-buy | `vendor-image-upload.ts`, `vendor-product-image-field.tsx`, `api/vendor/*`, `admin/group-buy/*` |
 | صقل مخزون معيب (مخزن أونلاين) | نوع عيب في تاب التسجيل + قائمة شيت المدى؛ شارة/نص للفني أوضح + فلتر أصل + defectOther | `unsold-stock-intake.ts`, `maintenance-origin.ts`, `maintenance-panels.tsx`, `maintenance-client.tsx` |
 | استرجاع دخول عميل/تاجر/أدمن | صفحة `/login` بثلاث كروت؛ دخول فيندور + جلسة + داشبورد `/vendor`؛ ربط الهيدر وفورم الحساب (بدون CS) | `login/page.tsx`, `vendor-account.ts`, `vendor/login`, `vendor/page.tsx`, `api/vendor/login|logout|submissions` |
 | إدارة مستخدمي توليانو من الأدمن | صفحة `/admin/users`: فيندور/مشتري GB + عملاء Woo + مندوبين + عرض أدمن/محرر؛ تعيين/ريسيت باسورد وتعطيل/موافقة فيندور (بدون CS) | `admin-users.ts`, `api/admin/users`, `admin/users/` |

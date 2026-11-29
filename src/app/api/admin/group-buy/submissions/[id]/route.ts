@@ -10,7 +10,7 @@ import {
 import { publishSubmissionToWoo } from "@/lib/group-buy/publish-woo";
 
 type Body = {
-  action?: "approve" | "reject";
+  action?: "approve" | "reject" | "needs_revision";
   adminNote?: string;
   dealDurationDays?: number;
 };
@@ -61,6 +61,23 @@ export async function PATCH(
       },
     });
     return NextResponse.json({ ok: true, status: GB_APPROVAL_STATUS.REJECTED });
+  }
+
+  if (body.action === "needs_revision") {
+    const note = body.adminNote?.trim() || "";
+    if (!note) {
+      return NextResponse.json({ message: "اكتب ملاحظة التعديل المطلوبة." }, { status: 400 });
+    }
+    await prisma.gbProductSubmission.update({
+      where: { id },
+      data: {
+        status: GB_APPROVAL_STATUS.NEEDS_REVISION,
+        adminNote: note,
+        reviewedAt: new Date(),
+        publishedOnStore: false,
+      },
+    });
+    return NextResponse.json({ ok: true, status: GB_APPROVAL_STATUS.NEEDS_REVISION });
   }
 
   const vendorOk =

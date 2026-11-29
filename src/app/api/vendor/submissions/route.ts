@@ -3,6 +3,7 @@ import { NextResponse } from "next/server";
 import { getPrismaClient } from "@/lib/db";
 import { GB_APPROVAL_STATUS } from "@/lib/group-buy/constants";
 import { getVendorSession, isVendorApproved } from "@/lib/vendor-account";
+import { isValidProductImageUrl, toAbsoluteMediaUrl } from "@/lib/vendor-image-upload";
 
 export async function GET() {
   const session = await getVendorSession();
@@ -47,18 +48,23 @@ export async function POST(request: Request) {
     suggestedQuantity?: number;
     suggestedRetailPrice?: number;
     suggestedGroupPrice?: number;
+    productImageUrl?: string;
   } | null;
 
   const productName = body?.productName?.trim();
   const productType = body?.productType?.trim() || "منتج";
   const suggestedQuantity = Number(body?.suggestedQuantity || 0);
   const suggestedGroupPrice = Number(body?.suggestedGroupPrice || 0);
+  const productImageUrl = toAbsoluteMediaUrl(String(body?.productImageUrl || "").trim());
 
   if (!productName || suggestedQuantity < 1 || suggestedGroupPrice <= 0) {
     return NextResponse.json(
       { message: "اسم المنتج والكمية والسعر الجماعي مطلوبة." },
       { status: 400 },
     );
+  }
+  if (!isValidProductImageUrl(productImageUrl)) {
+    return NextResponse.json({ message: "صورة المنتج مطلوبة (رفع أو رابط صالح)." }, { status: 400 });
   }
 
   const settlement = Math.round(suggestedGroupPrice * 0.86 * 100) / 100;
@@ -73,6 +79,7 @@ export async function POST(request: Request) {
       suggestedRetailPrice: body?.suggestedRetailPrice ? Number(body.suggestedRetailPrice) : null,
       suggestedGroupPrice,
       vendorSettlementUnitPrice: settlement,
+      productImageUrl,
       status: GB_APPROVAL_STATUS.PENDING,
     },
   });

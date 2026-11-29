@@ -2,16 +2,25 @@
 
 import { FormEvent, useState } from "react";
 
+import { VendorProductImageField } from "@/components/vendor/vendor-product-image-field";
+
 export function VendorRegisterForm() {
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
+  const [productImageUrl, setProductImageUrl] = useState("");
 
   async function onSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setLoading(true);
     setMessage(null);
     setError(null);
+
+    if (!productImageUrl.trim()) {
+      setError("صورة المنتج مطلوبة.");
+      setLoading(false);
+      return;
+    }
 
     const form = new FormData(event.currentTarget);
     const payload = Object.fromEntries(form.entries());
@@ -26,6 +35,7 @@ export function VendorRegisterForm() {
           suggestedQuantity: Number(payload.suggestedQuantity || 0),
           suggestedRetailPrice: Number(payload.suggestedRetailPrice || 0) || undefined,
           suggestedGroupPrice: Number(payload.suggestedGroupPrice || 0),
+          productImageUrl,
         }),
       });
       const data = (await response.json()) as { message?: string };
@@ -35,6 +45,7 @@ export function VendorRegisterForm() {
       }
       setMessage(data.message || "تم التسجيل.");
       event.currentTarget.reset();
+      setProductImageUrl("");
     } catch {
       setError("خطأ في الاتصال.");
     } finally {
@@ -124,6 +135,12 @@ export function VendorRegisterForm() {
         وصف المنتج
         <textarea name="productDescription" rows={4} className={fieldClass} />
       </label>
+
+      <VendorProductImageField
+        value={productImageUrl}
+        onChange={setProductImageUrl}
+        uploadEndpoint="/api/vendor/register/upload-image"
+      />
 
       {error ? <p className="rounded-xl bg-red-50 px-4 py-3 text-sm text-red-700">{error}</p> : null}
       {message ? <p className="rounded-xl bg-emerald-50 px-4 py-3 text-sm text-emerald-800">{message}</p> : null}

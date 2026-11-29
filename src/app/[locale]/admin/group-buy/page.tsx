@@ -6,7 +6,7 @@ import { getPrismaClient, isDatabaseConfigured } from "@/lib/db";
 import { GB_APPROVAL_STATUS, GB_CAMPAIGN_OUTCOME } from "@/lib/group-buy/constants";
 import { canApplyCampaignDecision } from "@/lib/group-buy/campaign-decision";
 
-import { AdminGroupBuyActions } from "./admin-group-buy-actions";
+import { AdminGroupBuyActions, AdminVendorPendingActions } from "./admin-group-buy-actions";
 
 export default async function AdminGroupBuyPage() {
   const session = await getServerSession(authOptions);
@@ -60,6 +60,7 @@ export default async function AdminGroupBuyPage() {
               <p className="text-zinc-600">
                 {vendor.contactName} — {vendor.phone} — @{vendor.user.username}
               </p>
+              <AdminVendorPendingActions id={vendor.id} />
             </li>
           ))}
         </ul>
@@ -76,27 +77,47 @@ export default async function AdminGroupBuyPage() {
             return (
               <div key={item.id} className="rounded-xl border border-black/5 p-4">
                 <div className="flex flex-wrap items-start justify-between gap-3">
-                  <div>
-                    <p className="font-bold">{item.productName}</p>
-                    <p className="text-xs text-zinc-500">
-                      {item.vendor.vendorProfile?.companyName ?? item.vendor.username} —{" "}
-                      {item.status} — {item.campaignOutcome}
-                      {item.wooProductId ? ` — Woo #${item.wooProductId}` : ""}
-                      {item.wooSyncStatus !== "none" ? ` (${item.wooSyncStatus})` : ""}
-                    </p>
-                    <p className="mt-1 text-sm">
-                      كمية {item.suggestedQuantity} | جماعي {item.suggestedGroupPrice ?? "-"} | محجوز{" "}
-                      {item.reservedQuantity}
-                    </p>
-                    {item.campaignOutcome === GB_CAMPAIGN_OUTCOME.AWAITING_DECISION ? (
-                      <p className="mt-1 text-xs font-bold text-amber-700">
-                        انتهت المدة — بانتظار قرار
+                  <div className="flex min-w-0 flex-1 gap-3">
+                    {item.productImageUrl ? (
+                      // eslint-disable-next-line @next/next/no-img-element
+                      <img
+                        src={item.productImageUrl}
+                        alt={item.productName}
+                        className="h-20 w-20 shrink-0 rounded-lg object-cover ring-1 ring-black/10"
+                      />
+                    ) : (
+                      <div className="flex h-20 w-20 shrink-0 items-center justify-center rounded-lg bg-zinc-100 text-[10px] text-zinc-500">
+                        بلا صورة
+                      </div>
+                    )}
+                    <div className="min-w-0">
+                      <p className="font-bold">{item.productName}</p>
+                      <p className="text-xs text-zinc-500">
+                        {item.vendor.vendorProfile?.companyName ?? item.vendor.username} —{" "}
+                        {item.status} — {item.campaignOutcome}
+                        {item.wooProductId ? ` — Woo #${item.wooProductId}` : ""}
+                        {item.wooSyncStatus !== "none" ? ` (${item.wooSyncStatus})` : ""}
                       </p>
-                    ) : null}
+                      <p className="mt-1 text-sm">
+                        كمية {item.suggestedQuantity} | جماعي {item.suggestedGroupPrice ?? "-"} | محجوز{" "}
+                        {item.reservedQuantity}
+                      </p>
+                      {item.adminNote ? (
+                        <p className="mt-1 text-xs font-bold text-amber-800">ملاحظة: {item.adminNote}</p>
+                      ) : null}
+                      {item.campaignOutcome === GB_CAMPAIGN_OUTCOME.AWAITING_DECISION ? (
+                        <p className="mt-1 text-xs font-bold text-amber-700">
+                          انتهت المدة — بانتظار قرار
+                        </p>
+                      ) : null}
+                    </div>
                   </div>
                   <AdminGroupBuyActions
                     id={item.id}
-                    canApprove={item.status === GB_APPROVAL_STATUS.PENDING}
+                    canApprove={
+                      item.status === GB_APPROVAL_STATUS.PENDING ||
+                      item.status === GB_APPROVAL_STATUS.NEEDS_REVISION
+                    }
                     canDecide={canDecide}
                   />
                 </div>
