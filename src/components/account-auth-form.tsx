@@ -322,8 +322,8 @@ export function AccountAuthForm({ mode }: AccountAuthFormProps) {
     </form>
     {mode === "login" && loginView === "login" ? (
       <p className="text-center text-sm text-zinc-500">
-        <Link href="/admin/login" className="font-bold text-zinc-700 underline underline-offset-2 hover:text-zinc-950">
-          دخول لوحة تحكم الإدارة
+        <Link href="/login" className="font-bold text-zinc-700 underline underline-offset-2 hover:text-zinc-950">
+          عميل / تاجر / أدمن — اختيار نوع الدخول
         </Link>
       </p>
     ) : null}

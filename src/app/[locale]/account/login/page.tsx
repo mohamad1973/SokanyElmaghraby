@@ -21,6 +21,12 @@ export default function LoginPage() {
               <VisualEditableText textKey="account.login.registerLink">أنشئ حساب جديد</VisualEditableText>
             </Link>
           </p>
+          <p className="mt-3 text-sm font-bold text-zinc-600">
+            تاجر أو أدمن؟{" "}
+            <Link href="/login" className="text-black underline">
+              اختيار نوع الدخول
+            </Link>
+          </p>
         </div>
         <AccountAuthForm mode="login" />
       </div>

@@ -18,9 +18,17 @@ export default function VendorRegisterPage() {
             اعرض منتجك للشراء الجماعي على واجهة توليانو. الطلبات والمنتجات الأساسية من متجر توليانو
             (WooCommerce)، والحملات الجماعية هنا.
           </p>
-          <Link href="/" className="mt-4 inline-block text-sm font-bold text-zinc-900 underline">
-            العودة للرئيسية
-          </Link>
+          <div className="mt-4 flex flex-wrap gap-4 text-sm font-bold">
+            <Link href="/vendor/login" className="text-zinc-900 underline">
+              لديك حساب؟ سجّل الدخول
+            </Link>
+            <Link href="/login" className="text-zinc-900 underline">
+              اختيار نوع الدخول
+            </Link>
+            <Link href="/" className="text-zinc-900 underline">
+              العودة للرئيسية
+            </Link>
+          </div>
         </div>
         <VendorRegisterForm />
       </div>

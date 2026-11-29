@@ -1,0 +1,122 @@
+import "server-only";
+
+import { createHmac, timingSafeEqual } from "crypto";
+import bcrypt from "bcryptjs";
+import { cookies } from "next/headers";
+
+import { getPrismaClient, isDatabaseConfigured } from "@/lib/db";
+import { GB_APPROVAL_STATUS, GB_ROLES } from "@/lib/group-buy/constants";
+
+const sessionSecret = process.env.NEXTAUTH_SECRET || "sokany-local-dev-secret-change-before-production";
+const vendorSessionCookie = "tooliano_vendor_session";
+
+export type VendorSession = {
+  userId: string;
+  username: string;
+  role: string;
+  companyName?: string | null;
+  vendorStatus?: string | null;
+};
+
+function base64Url(value: string) {
+  return Buffer.from(value).toString("base64url");
+}
+
+function signPayload(payload: string) {
+  return createHmac("sha256", sessionSecret).update(payload).digest("base64url");
+}
+
+function createSessionToken(session: VendorSession) {
+  const payload = base64Url(JSON.stringify(session));
+  return `${payload}.${signPayload(payload)}`;
+}
+
+function verifySessionToken(token?: string): VendorSession | null {
+  if (!token) return null;
+  const [payload, signature] = token.split(".");
+  if (!payload || !signature) return null;
+
+  const expected = signPayload(payload);
+  const a = Buffer.from(signature);
+  const b = Buffer.from(expected);
+  if (a.length !== b.length || !timingSafeEqual(a, b)) return null;
+
+  try {
+    return JSON.parse(Buffer.from(payload, "base64url").toString("utf8")) as VendorSession;
+  } catch {
+    return null;
+  }
+}
+
+export async function setVendorSession(session: VendorSession) {
+  const cookieStore = await cookies();
+  cookieStore.set(vendorSessionCookie, createSessionToken(session), {
+    httpOnly: true,
+    sameSite: "lax",
+    secure: process.env.NODE_ENV === "production",
+    path: "/",
+    maxAge: 60 * 60 * 24 * 30,
+  });
+}
+
+export async function clearVendorSession() {
+  const cookieStore = await cookies();
+  cookieStore.delete(vendorSessionCookie);
+}
+
+export async function getVendorSession() {
+  const cookieStore = await cookies();
+  return verifySessionToken(cookieStore.get(vendorSessionCookie)?.value);
+}
+
+export async function requireVendorSession() {
+  const session = await getVendorSession();
+  if (!session?.userId) return null;
+  return session;
+}
+
+export async function loginVendorWithCredentials(input: { username: string; password: string }) {
+  if (!isDatabaseConfigured()) {
+    throw new Error("قاعدة البيانات غير مضبوطة.");
+  }
+
+  const prisma = getPrismaClient();
+  if (!prisma) {
+    throw new Error("تعذر الاتصال بقاعدة البيانات.");
+  }
+
+  const username = input.username.trim();
+  if (!username || !input.password) {
+    throw new Error("اسم المستخدم وكلمة المرور مطلوبان.");
+  }
+
+  const user = await prisma.gbUser.findUnique({
+    where: { username },
+    include: { vendorProfile: true },
+  });
+
+  if (!user || user.role !== GB_ROLES.VENDOR) {
+    throw new Error("بيانات الدخول غير صحيحة أو الحساب ليس تاجراً.");
+  }
+
+  if (user.disabled) {
+    throw new Error("هذا الحساب معطّل. تواصل مع الإدارة.");
+  }
+
+  const ok = await bcrypt.compare(input.password, user.passwordHash);
+  if (!ok) {
+    throw new Error("بيانات الدخول غير صحيحة.");
+  }
+
+  return {
+    userId: user.id,
+    username: user.username,
+    role: user.role,
+    companyName: user.vendorProfile?.companyName ?? null,
+    vendorStatus: user.vendorProfile?.status ?? null,
+  } satisfies VendorSession;
+}
+
+export function isVendorApproved(status?: string | null) {
+  return status === GB_APPROVAL_STATUS.APPROVED;
+}

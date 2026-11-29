@@ -197,7 +197,7 @@ export function Header({ settings, menu }: { settings: ThemeSettings; menu: Menu
     icon: topBannerIconOrder[index % topBannerIconOrder.length],
     label,
   }));
-  const headerActions = [{ href: "/account", label: t("account"), icon: "account" as const }];
+  const headerActions = [{ href: "/login", label: t("account"), icon: "account" as const }];
   const logoStyle = {
     "--logo-mobile-width": `${settings.brand.logoMobileWidth}px`,
     "--logo-mobile-height": `${settings.brand.logoMobileHeight}px`,
