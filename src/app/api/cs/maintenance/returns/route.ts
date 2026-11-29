@@ -10,7 +10,15 @@ import {
   saveReturnStaffNote,
   saveTechGrade,
 } from "@/lib/cs/bosta-return-lifecycle";
+import { createMaintenanceReceivedCountNotification } from "@/lib/admin-notifications";
+import { getCsAgentById } from "@/lib/cs/agents";
 import { resolveCsViewer } from "@/lib/cs/confirmations";
+import {
+  dayToNotificationRefId,
+  getDailyIntake,
+  MAINTENANCE_INTAKE_SOURCE_BOSTA,
+  upsertDailyIntake,
+} from "@/lib/cs/maintenance-daily-intake";
 import {
   listBostaReceivedReturns,
   listCourierBucketReturns,
@@ -18,6 +26,7 @@ import {
   listUnsoldStockReturns,
   maintenanceRange,
 } from "@/lib/cs/maintenance-returns";
+import { cairoTodayYmd } from "@/lib/cs/order-window";
 import { registerUnsoldStockDefects } from "@/lib/cs/unsold-stock-intake";
 import { loadScTicketById } from "@/lib/cs/sc-intake";
 import { requireCsSession } from "@/lib/session-guards";
@@ -114,6 +123,12 @@ export async function GET(request: Request) {
     );
 
     const failed = [bosta, temima, eid, momen, unsold].find((section) => section.error);
+    const intakeDay = range.to || range.from || cairoTodayYmd();
+    const intake = await settledValue(
+      getDailyIntake(intakeDay, MAINTENANCE_INTAKE_SOURCE_BOSTA),
+      null,
+      "daily-intake",
+    );
 
     return NextResponse.json({
       from: range.from,
@@ -125,6 +140,9 @@ export async function GET(request: Request) {
       momen: { found: momen.found, rows: momen.rows, error: momen.error },
       unsold: { rows: unsold.rows, error: unsold.error },
       variance,
+      actualReceivedCount: intake?.actualCount ?? null,
+      actualReceivedUpdatedAt: intake?.updatedAt ?? null,
+      actualReceivedAgentId: intake?.agentId ?? null,
       viewer: {
         isMaintenance: viewer.isMaintenance,
         isMaintenanceTech: viewer.isMaintenanceTech,
@@ -165,6 +183,7 @@ export async function POST(request: Request) {
     productId?: number | null;
     condition?: string;
     defects?: unknown;
+    defectOther?: string;
     usage?: string;
     destination?: string;
     note?: string;
@@ -174,6 +193,8 @@ export async function POST(request: Request) {
     productCode?: string;
     quantity?: number;
     defect?: string;
+    count?: number;
+    systemCount?: number;
   } | null;
 
   const action = String(body?.action || "review");
@@ -182,6 +203,51 @@ export async function POST(request: Request) {
     Number.isInteger(productIdRaw) && Number(productIdRaw) !== 0 ? Number(productIdRaw) : null;
 
   try {
+    if (action === "actual_received_count") {
+      if (!(viewer.isMaintenance || viewer.isAdmin)) {
+        return NextResponse.json({ message: "غير مصرح." }, { status: 403 });
+      }
+      const day = cairoTodayYmd();
+      const count = Number(body?.count);
+      if (!Number.isFinite(count) || count < 0 || !Number.isInteger(count)) {
+        return NextResponse.json({ message: "اكتب عدد صحيح للمرتجعات المستلمة." }, { status: 400 });
+      }
+      const saved = await upsertDailyIntake({
+        day,
+        source: MAINTENANCE_INTAKE_SOURCE_BOSTA,
+        actualCount: count,
+        agentId: session.user.csAgentId,
+      });
+      if (!saved.ok) return NextResponse.json({ message: saved.message }, { status: 400 });
+
+      const agent = await getCsAgentById(session.user.csAgentId);
+      const systemRaw = Number(body?.systemCount);
+      const systemCount = Number.isFinite(systemRaw) && systemRaw >= 0 ? Math.floor(systemRaw) : null;
+      try {
+        await createMaintenanceReceivedCountNotification({
+          refId: dayToNotificationRefId(day),
+          title: `مرتجعات مستلمة · ${saved.intake.actualCount}`,
+          body: {
+            day,
+            actualCount: saved.intake.actualCount,
+            systemCount,
+            agentId: session.user.csAgentId,
+            agentName: agent?.name || session.user.name || null,
+            source: MAINTENANCE_INTAKE_SOURCE_BOSTA,
+          },
+        });
+      } catch (error) {
+        console.error("[cs/maintenance/returns] intake notify failed", error);
+      }
+
+      return NextResponse.json({
+        ok: true,
+        actualReceivedCount: saved.intake.actualCount,
+        actualReceivedUpdatedAt: saved.intake.updatedAt,
+        day: saved.intake.day,
+      });
+    }
+
     if (action === "open") {
       if (!(viewer.isMaintenance || viewer.isAdmin)) {
         return NextResponse.json({ message: "غير مصرح." }, { status: 403 });
@@ -240,6 +306,7 @@ export async function POST(request: Request) {
         quantity: Number(body?.quantity || 0),
         note: String(body?.note || ""),
         defect: String(body?.defect || "manufacturing"),
+        defectOther: String(body?.defectOther || ""),
       });
       if (!result.ok) return NextResponse.json({ message: result.message }, { status: 400 });
       return NextResponse.json(result);
@@ -299,6 +366,7 @@ export async function POST(request: Request) {
       trackingNumber: String(body?.trackingNumber || ""),
       condition: String(body?.condition || ""),
       defects,
+      defectOther: String(body?.defectOther || ""),
       usage: String(body?.usage || ""),
       destinationOverride,
       productId,

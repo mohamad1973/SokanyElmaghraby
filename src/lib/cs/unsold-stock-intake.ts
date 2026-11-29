@@ -24,6 +24,15 @@ function buildTracking(index: number) {
 }
 
 /** Register never-sold defective shelf/import units into the shared maintenance pipeline. */
+const ALLOWED_DEFECTS = new Set([
+  "break",
+  "power",
+  "disassembled",
+  "dented",
+  "manufacturing",
+  "other",
+]);
+
 export async function registerUnsoldStockDefects(input: {
   productId: number;
   productName: string;
@@ -31,6 +40,7 @@ export async function registerUnsoldStockDefects(input: {
   quantity: number;
   note?: string;
   defect?: string;
+  defectOther?: string;
 }) {
   const prisma = getPrismaClient();
   if (!prisma) return { ok: false as const, message: "قاعدة البيانات غير متصلة.", count: 0 };
@@ -40,7 +50,10 @@ export async function registerUnsoldStockDefects(input: {
   const productCode = String(input.productCode || "").trim().slice(0, 64);
   const quantity = Math.min(50, Math.max(1, Math.floor(Number(input.quantity) || 0)));
   const note = String(input.note || "").trim().slice(0, 2000);
-  const defect = String(input.defect || "manufacturing").trim() || "manufacturing";
+  const defectRaw = String(input.defect || "manufacturing").trim() || "manufacturing";
+  const defect = ALLOWED_DEFECTS.has(defectRaw) ? defectRaw : "manufacturing";
+  const defectOther =
+    defect === "other" ? String(input.defectOther || note || "").trim().slice(0, 500) : "";
 
   if (!Number.isInteger(productId) || productId === 0) {
     return { ok: false as const, message: "اختَر منتجًا.", count: 0 };
@@ -50,6 +63,9 @@ export async function registerUnsoldStockDefects(input: {
   }
   if (!quantity) {
     return { ok: false as const, message: "حدّد الكمية (1–50).", count: 0 };
+  }
+  if (defect === "other" && !defectOther) {
+    return { ok: false as const, message: "اكتب وصف العيب عند اختيار «أخرى».", count: 0 };
   }
 
   await ensureMaintenanceLifecycleColumns();
@@ -71,19 +87,20 @@ export async function registerUnsoldStockDefects(input: {
        VALUES (?, ?, 'unsold', ?, '', '', ?, '', NULL, 'unsold_stock', ?, CURRENT_TIMESTAMP(3), CURRENT_TIMESTAMP(3))`,
       tracking,
       day,
-      "مخزون معيب · جديد لم يُبع",
+      "مخزن أونلاين · معيب قبل التغليف",
       productCode || productName,
       note || null,
     );
 
     await prisma.$executeRawUnsafe(
       `INSERT INTO \`CsBostaReturnReview\`
-        (\`trackingNumber\`, \`condition\`, \`defects\`, \`destination\`, \`bostaClaim\`, \`usage\`,
+        (\`trackingNumber\`, \`condition\`, \`defects\`, \`defectOther\`, \`destination\`, \`bostaClaim\`, \`usage\`,
          \`deliveredToMaintenanceAt\`, \`inspectedAt\`, \`updatedAt\`)
-       VALUES (?, 'defective', ?, 'maintenance', 0, 'new', CURRENT_TIMESTAMP(3), CURRENT_TIMESTAMP(3), CURRENT_TIMESTAMP(3))
+       VALUES (?, 'defective', ?, ?, 'maintenance', 0, 'new', CURRENT_TIMESTAMP(3), CURRENT_TIMESTAMP(3), CURRENT_TIMESTAMP(3))
        ON DUPLICATE KEY UPDATE
          \`condition\` = 'defective',
          \`defects\` = VALUES(\`defects\`),
+         \`defectOther\` = VALUES(\`defectOther\`),
          \`destination\` = 'maintenance',
          \`usage\` = 'new',
          \`deliveredToMaintenanceAt\` = COALESCE(\`deliveredToMaintenanceAt\`, CURRENT_TIMESTAMP(3)),
@@ -91,20 +108,22 @@ export async function registerUnsoldStockDefects(input: {
          \`updatedAt\` = CURRENT_TIMESTAMP(3)`,
       tracking,
       defect,
+      defectOther || null,
     );
 
     await prisma.$executeRawUnsafe(
       `INSERT INTO \`CsBostaReturnProduct\`
         (\`trackingNumber\`, \`productId\`, \`productName\`, \`productCode\`,
-         \`condition\`, \`defects\`, \`destination\`, \`usage\`,
+         \`condition\`, \`defects\`, \`defectOther\`, \`destination\`, \`usage\`,
          \`deliveredToMaintenanceAt\`, \`inspectedAt\`, \`updatedAt\`)
-       VALUES (?, ?, ?, ?, 'defective', ?, 'maintenance', 'new',
+       VALUES (?, ?, ?, ?, 'defective', ?, ?, 'maintenance', 'new',
                CURRENT_TIMESTAMP(3), CURRENT_TIMESTAMP(3), CURRENT_TIMESTAMP(3))
        ON DUPLICATE KEY UPDATE
          \`productName\` = VALUES(\`productName\`),
          \`productCode\` = VALUES(\`productCode\`),
          \`condition\` = 'defective',
          \`defects\` = VALUES(\`defects\`),
+         \`defectOther\` = VALUES(\`defectOther\`),
          \`destination\` = 'maintenance',
          \`usage\` = 'new',
          \`deliveredToMaintenanceAt\` = COALESCE(\`deliveredToMaintenanceAt\`, CURRENT_TIMESTAMP(3)),
@@ -115,6 +134,7 @@ export async function registerUnsoldStockDefects(input: {
       productName,
       productCode,
       defect,
+      defectOther || null,
     );
 
     try {

@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { FormEvent, useCallback, useEffect, useState } from "react";
+import { FormEvent, useCallback, useEffect, useRef, useState } from "react";
 
 import { OrderSalahiaChip } from "@/components/cs/order-salahia";
 import { PhotoLightbox } from "@/components/cs/photo-lightbox";
@@ -29,7 +29,7 @@ type HubTab = "inspect" | "tech" | "receive" | "accounting" | "variance" | "tech
 type Source = "bosta" | "temima" | "eid" | "momen" | "unsold_stock";
 type MaintenanceOrigin = "shipping_return" | "unsold_stock";
 type Condition = "sound" | "broken" | "defective";
-type Defect = "break" | "power" | "disassembled" | "dented" | "manufacturing";
+type Defect = "break" | "power" | "disassembled" | "dented" | "manufacturing" | "other";
 type Usage = "new" | "used";
 type Grade = "first" | "second" | "scrap";
 type Destination = "online_warehouse" | "shelf" | "maintenance" | "to_customer";
@@ -40,6 +40,7 @@ type DestinationFilter = "all" | Destination | "unreviewed";
 type Review = {
   condition: Condition;
   defects: Defect[];
+  defectOther: string;
   destination: Destination;
   bostaClaim: boolean;
   usage: Usage | null;
@@ -57,6 +58,7 @@ type LinkedProduct = {
   productCode: string;
   condition?: Condition | null;
   defects?: Defect[];
+  defectOther?: string;
   destination?: Destination | null;
   usage?: Usage | null;
   bostaClaim?: boolean;
@@ -84,6 +86,7 @@ function productReviewOf(product: LinkedProduct): Review | null {
   return {
     condition: product.condition,
     defects: product.defects || [],
+    defectOther: product.defectOther || "",
     destination: product.destination,
     bostaClaim: Boolean(product.bostaClaim),
     usage: product.usage || null,
@@ -104,6 +107,7 @@ function provisionalFromOrderItem(item: OrderItem): LinkedProduct {
     productCode: String(item.sku || "").trim(),
     condition: null,
     defects: [],
+    defectOther: "",
     destination: null,
     usage: null,
     bostaClaim: false,
@@ -243,6 +247,9 @@ type Payload = {
   momen: CourierSection;
   unsold?: { rows: BostaRow[]; error?: string | null };
   variance?: VariancePayload | null;
+  actualReceivedCount?: number | null;
+  actualReceivedUpdatedAt?: string | null;
+  actualReceivedAgentId?: number | null;
 };
 
 const TABS: Array<{ id: TabId; label: string }> = [
@@ -264,6 +271,7 @@ const DEFECTS: Array<{ id: Defect; label: string }> = [
   { id: "disassembled", label: "مفكك" },
   { id: "dented", label: "مخبوط" },
   { id: "manufacturing", label: "عيب صناعة" },
+  { id: "other", label: "أخرى" },
 ];
 
 const KIND_RANK: Record<Kind, number> = { refused: 0, exchange: 1, return: 2, unsold: 3 };
@@ -672,22 +680,71 @@ function ReviewCards({
   const [phase, setPhase] = useState<Phase>(initialReview ? "saved" : "choose");
   const [condition, setCondition] = useState<Condition | "">(initialReview?.condition || "");
   const [defects, setDefects] = useState<Defect[]>(initialReview?.defects || []);
+  const [defectOther, setDefectOther] = useState(initialReview?.defectOther || "");
+  const [showOtherPopup, setShowOtherPopup] = useState(false);
+  const [otherDraft, setOtherDraft] = useState(initialReview?.defectOther || "");
   const [usage, setUsage] = useState<Usage | "">(initialReview?.usage || "");
   const [savedReview, setSavedReview] = useState<Review | null>(initialReview);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const refused = row.kind === "refused";
   const productTitle = product ? productText(product) : row.product || "—";
+  const otherReady = !defects.includes("other") || Boolean(defectOther.trim());
 
   function choose(next: Condition) {
     setError("");
     setCondition(next);
     setDefects([]);
+    setDefectOther("");
+    setOtherDraft("");
+    setShowOtherPopup(false);
     setPhase(next === "defective" ? "defects" : "usage");
   }
 
   function toggleDefect(defect: Defect) {
+    if (defect === "other") {
+      if (defects.includes("other")) {
+        setShowOtherPopup(true);
+        setOtherDraft(defectOther);
+        return;
+      }
+      setDefects((current) => [...current, "other"]);
+      setOtherDraft(defectOther);
+      setShowOtherPopup(true);
+      return;
+    }
     setDefects((current) => (current.includes(defect) ? current.filter((item) => item !== defect) : [...current, defect]));
+  }
+
+  function saveOtherNotes() {
+    const note = otherDraft.trim();
+    if (!note) {
+      setError("اكتب ملاحظات العيب عند اختيار أخرى.");
+      return;
+    }
+    setError("");
+    setDefectOther(note);
+    setDefects((current) => (current.includes("other") ? current : [...current, "other"]));
+    setShowOtherPopup(false);
+  }
+
+  function cancelOtherNotes() {
+    setShowOtherPopup(false);
+    if (!defectOther.trim()) {
+      setDefects((current) => current.filter((item) => item !== "other"));
+      setOtherDraft("");
+      setDefectOther("");
+    } else {
+      setOtherDraft(defectOther);
+    }
+  }
+
+  function clearOtherDefect() {
+    setDefects((current) => current.filter((item) => item !== "other"));
+    setDefectOther("");
+    setOtherDraft("");
+    setShowOtherPopup(false);
+    setError("");
   }
 
   async function ensureLinkedProduct(target: LinkedProduct) {
@@ -712,6 +769,12 @@ function ReviewCards({
 
   async function finish(destinationOverride?: "shelf" | "maintenance" | "to_customer") {
     if (!condition) return;
+    if (defects.includes("other") && !defectOther.trim()) {
+      setError("اكتب ملاحظات العيب عند اختيار أخرى.");
+      setPhase("defects");
+      setShowOtherPopup(true);
+      return;
+    }
     if (usage !== "new" && usage !== "used") {
       setError("حدّد المنتج جديد أو مستخدم.");
       setPhase("usage");
@@ -733,6 +796,7 @@ function ReviewCards({
           trackingNumber: row.trackingNumber,
           condition,
           defects,
+          defectOther: defects.includes("other") ? defectOther.trim() : "",
           usage,
           ...(destinationOverride ? { destination: destinationOverride } : {}),
           ...(productId != null ? { productId } : {}),
@@ -858,14 +922,68 @@ function ReviewCards({
                 </button>
               ))}
             </div>
+            {defects.includes("other") && defectOther.trim() ? (
+              <p className="rounded-2xl bg-[#F5F5F0] px-3 py-2 text-sm font-bold text-[#14213D]">
+                أخرى: {defectOther.trim()}
+              </p>
+            ) : null}
             <button
               type="button"
-              disabled={!defects.length}
-              onClick={() => setPhase("usage")}
+              disabled={!defects.length || !otherReady}
+              onClick={() => {
+                if (!otherReady) {
+                  setError("اكتب ملاحظات العيب عند اختيار أخرى.");
+                  setShowOtherPopup(true);
+                  return;
+                }
+                setPhase("usage");
+              }}
               className="w-full rounded-2xl bg-[#14213D] px-4 py-3 text-sm font-extrabold text-white disabled:opacity-40"
             >
               التالي
             </button>
+          </div>
+        ) : null}
+        {showOtherPopup ? (
+          <div className="fixed inset-0 z-[60] flex items-end justify-center bg-black/50 p-4 sm:items-center">
+            <div className="w-full max-w-md space-y-3 rounded-3xl bg-white p-5 shadow-xl">
+              <h3 className="text-base font-extrabold text-[#14213D]">ملاحظات عيب أخرى</h3>
+              <p className="text-xs font-bold text-[#14213D]/70">اكتب وصف العيب اللي مش موجود في القائمة.</p>
+              <textarea
+                value={otherDraft}
+                onChange={(e) => setOtherDraft(e.target.value)}
+                rows={4}
+                className="w-full rounded-2xl border border-black/10 bg-[#F5F5F0] px-3 py-2 text-sm font-bold text-[#14213D]"
+                placeholder="مثال: صوت غير طبيعي / تسريب…"
+                autoFocus
+              />
+              <div className="flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  onClick={saveOtherNotes}
+                  disabled={!otherDraft.trim()}
+                  className="flex-1 rounded-2xl bg-[#14213D] px-4 py-3 text-sm font-extrabold text-white disabled:opacity-40"
+                >
+                  حفظ
+                </button>
+                <button
+                  type="button"
+                  onClick={cancelOtherNotes}
+                  className="rounded-2xl bg-[#F5F5F0] px-4 py-3 text-sm font-extrabold text-[#14213D]"
+                >
+                  إلغاء
+                </button>
+                {defects.includes("other") ? (
+                  <button
+                    type="button"
+                    onClick={clearOtherDefect}
+                    className="rounded-2xl bg-red-50 px-4 py-3 text-sm font-extrabold text-red-800"
+                  >
+                    إلغاء العيب
+                  </button>
+                ) : null}
+              </div>
+            </div>
           </div>
         ) : null}
         {phase === "usage" ? (
@@ -1029,6 +1147,11 @@ export function MaintenanceClient({
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
+  const [actualReceivedInput, setActualReceivedInput] = useState("");
+  const [actualReceivedStatus, setActualReceivedStatus] = useState("");
+  const [actualReceivedSaving, setActualReceivedSaving] = useState(false);
+  const actualReceivedTimer = useRef<number | null>(null);
+  const actualReceivedHydrated = useRef(false);
 
   const load = useCallback(
     async (opts?: { from?: string; to?: string; source?: TabId; withVariance?: boolean; quiet?: boolean }) => {
@@ -1067,18 +1190,36 @@ export function MaintenanceClient({
           return nextTo;
         });
         setData((current) => {
-          if (!current) return { ...body, from: nextFrom, to: nextTo };
-          return {
-            ...current,
+          const nextPayload = {
+            ...(current || body),
             from: nextFrom,
             to: nextTo,
-            bosta: source === "bosta" ? body.bosta : current.bosta,
-            temima: source === "temima" ? body.temima : current.temima,
-            eid: source === "eid" ? body.eid : current.eid,
-            momen: source === "momen" ? body.momen : current.momen,
-            unsold: body.unsold || current.unsold,
-            variance: opts?.withVariance ? body.variance : current.variance ?? null,
+            bosta: source === "bosta" ? body.bosta : current?.bosta || body.bosta,
+            temima: source === "temima" ? body.temima : current?.temima || body.temima,
+            eid: source === "eid" ? body.eid : current?.eid || body.eid,
+            momen: source === "momen" ? body.momen : current?.momen || body.momen,
+            unsold: body.unsold || current?.unsold,
+            variance: opts?.withVariance ? body.variance : current?.variance ?? null,
+            actualReceivedCount:
+              body.actualReceivedCount !== undefined
+                ? body.actualReceivedCount
+                : current?.actualReceivedCount ?? null,
+            actualReceivedUpdatedAt:
+              body.actualReceivedUpdatedAt !== undefined
+                ? body.actualReceivedUpdatedAt
+                : current?.actualReceivedUpdatedAt ?? null,
+            actualReceivedAgentId:
+              body.actualReceivedAgentId !== undefined
+                ? body.actualReceivedAgentId
+                : current?.actualReceivedAgentId ?? null,
           };
+          if (!actualReceivedHydrated.current && body.actualReceivedCount != null) {
+            actualReceivedHydrated.current = true;
+            setActualReceivedInput(String(body.actualReceivedCount));
+          } else if (!actualReceivedHydrated.current && body.actualReceivedCount == null) {
+            actualReceivedHydrated.current = true;
+          }
+          return nextPayload;
         });
         if (body.message && body.partial && !opts?.quiet) {
           setError(body.detail ? `${body.message} (${body.detail})` : body.message);
@@ -1260,6 +1401,71 @@ export function MaintenanceClient({
     return rows.filter((row) => matchesQuery(row.searchText, query));
   }
 
+  async function saveActualReceivedCount(raw: string) {
+    const trimmed = String(raw || "").trim();
+    if (trimmed === "") {
+      setActualReceivedStatus("");
+      return;
+    }
+    const count = Number(trimmed);
+    if (!Number.isInteger(count) || count < 0) {
+      setActualReceivedStatus("اكتب رقم صحيح.");
+      return;
+    }
+    setActualReceivedSaving(true);
+    setActualReceivedStatus("جاري الحفظ…");
+    try {
+      const systemCount = visible(tabSourceRows(data, "bosta")).length;
+      const response = await fetch("/api/cs/maintenance/returns", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "actual_received_count",
+          count,
+          systemCount,
+        }),
+      });
+      const body = (await response.json().catch(() => null)) as {
+        message?: string;
+        actualReceivedCount?: number;
+        actualReceivedUpdatedAt?: string | null;
+      } | null;
+      if (!response.ok) {
+        setActualReceivedStatus(body?.message || "تعذر حفظ العدد.");
+        return;
+      }
+      setData((current) =>
+        current
+          ? {
+              ...current,
+              actualReceivedCount: body?.actualReceivedCount ?? count,
+              actualReceivedUpdatedAt: body?.actualReceivedUpdatedAt ?? new Date().toISOString(),
+            }
+          : current,
+      );
+      setActualReceivedStatus("");
+    } catch {
+      setActualReceivedStatus("تعذر حفظ العدد.");
+    } finally {
+      setActualReceivedSaving(false);
+    }
+  }
+
+  function scheduleActualReceivedSave(nextValue: string) {
+    setActualReceivedInput(nextValue.replace(/[^\d]/g, ""));
+    setActualReceivedStatus("");
+    if (actualReceivedTimer.current) window.clearTimeout(actualReceivedTimer.current);
+    actualReceivedTimer.current = window.setTimeout(() => {
+      void saveActualReceivedCount(nextValue.replace(/[^\d]/g, ""));
+    }, 500);
+  }
+
+  useEffect(() => {
+    return () => {
+      if (actualReceivedTimer.current) window.clearTimeout(actualReceivedTimer.current);
+    };
+  }, []);
+
   const bostaSearched = visible(tabSourceRows(data, tab));
   const bostaFiltered = bostaSearched.filter((row) => {
     if (kindFilter !== "all" && row.kind !== kindFilter) return false;
@@ -1336,6 +1542,7 @@ export function MaintenanceClient({
             receivedFromMaintenanceAt: product.receivedFromMaintenanceAt || null,
             shelfAt: product.shelfAt || null,
             defects: product.defects || [],
+            defectOther: product.defectOther || "",
             label: product.label || "صيانة",
             usage: product.usage || null,
           },
@@ -1393,6 +1600,7 @@ export function MaintenanceClient({
             receivedFromMaintenanceAt: product.receivedFromMaintenanceAt || null,
             shelfAt: product.shelfAt || null,
             defects: product.defects || row.review?.defects || [],
+            defectOther: product.defectOther || row.review?.defectOther || "",
             label: product.label || "صيانة",
             usage: product.usage || row.review?.usage || null,
           },
@@ -1424,6 +1632,7 @@ export function MaintenanceClient({
             receivedFromMaintenanceAt: row.review.receivedFromMaintenanceAt,
             shelfAt: row.review.shelfAt,
             defects: row.review.defects,
+            defectOther: row.review.defectOther || "",
             label: row.review.label,
             usage: row.review.usage,
           },
@@ -1552,7 +1761,10 @@ export function MaintenanceClient({
       {notice ? <p className="rounded-xl bg-emerald-50 px-3 py-2 text-sm font-bold text-emerald-800">{notice}</p> : null}
       <section className="rounded-2xl bg-white shadow-sm ring-1 ring-black/10">
         {hubTab === "unsold_stock" && canInspect ? (
-          <UnsoldStockPanel onChanged={() => void load({ from, to, source: tab })} />
+          <UnsoldStockPanel
+            rows={unsoldPanelRows}
+            onChanged={() => void load({ from, to, source: tab })}
+          />
         ) : null}
         {hubTab === "tech" && canTech ? (
           <TechPanel
@@ -1588,6 +1800,26 @@ export function MaintenanceClient({
                         </option>
                       ))}
                     </select>
+                  </label>
+                  <label className="text-xs font-extrabold text-[#14213D]">
+                    المستلم فعليًا
+                    <input
+                      type="text"
+                      inputMode="numeric"
+                      dir="ltr"
+                      aria-label="عدد المرتجعات المستلمة فعليًا"
+                      value={actualReceivedInput}
+                      disabled={actualReceivedSaving}
+                      onChange={(event) => scheduleActualReceivedSave(event.target.value)}
+                      onBlur={() => void saveActualReceivedCount(actualReceivedInput)}
+                      placeholder="—"
+                      className="mt-1 block w-24 rounded-lg border border-black/15 bg-white px-2 py-1.5 text-sm font-extrabold text-[#14213D]"
+                    />
+                    {actualReceivedStatus ? (
+                      <span className="mt-1 block text-[10px] font-bold text-red-700">
+                        {actualReceivedStatus}
+                      </span>
+                    ) : null}
                   </label>
                   <label className="text-xs font-extrabold text-[#14213D]">
                     الاستخدام
@@ -1995,7 +2227,9 @@ export function MaintenanceClient({
                   <td className="border border-black px-1 py-1">{item.phone}</td>
                   <td className="border border-black px-1 py-1">{item.statusLabel}</td>
                   <td className="border border-black px-1 py-1">{item.product}</td>
-                  <td className="border border-black px-1 py-1">{defectsAr(item.review?.defects || [])}</td>
+                  <td className="border border-black px-1 py-1">
+                    {defectsAr(item.review?.defects || [], item.review?.defectOther || "")}
+                  </td>
                   <td className="border border-black px-1 py-1">
                     {item.review?.usage === "new" ? "جديد" : item.review?.usage === "used" ? "مستخدم" : ""}
                   </td>

@@ -491,6 +491,7 @@
 
 | الموضوع | ماذا فُعل | Commit / ملفات |
 |---------|-----------|----------------|
+| صقل مخزون معيب (مخزن أونلاين) | نوع عيب في تاب التسجيل + قائمة شيت المدى؛ شارة/نص للفني أوضح + فلتر أصل + defectOther | `unsold-stock-intake.ts`, `maintenance-origin.ts`, `maintenance-panels.tsx`, `maintenance-client.tsx` |
 | استرجاع دخول عميل/تاجر/أدمن | صفحة `/login` بثلاث كروت؛ دخول فيندور + جلسة + داشبورد `/vendor`؛ ربط الهيدر وفورم الحساب (بدون CS) | `login/page.tsx`, `vendor-account.ts`, `vendor/login`, `vendor/page.tsx`, `api/vendor/login|logout|submissions` |
 | إدارة مستخدمي توليانو من الأدمن | صفحة `/admin/users`: فيندور/مشتري GB + عملاء Woo + مندوبين + عرض أدمن/محرر؛ تعيين/ريسيت باسورد وتعطيل/موافقة فيندور (بدون CS) | `admin-users.ts`, `api/admin/users`, `admin/users/` |
 | انقطاع /cs ERROR 510461111 — توثيق السبب والتجنّب | السبب: Vercel مش واصل `srv1729.hstgr.io:3306`؛ تحقق TCP + login 200 + cant_reach=0؛ دليل تشغيل: Remote MySQL `%`، checklist قبل rollback، نص تذكرة Hostinger | `.cursor/PROJECT_GUIDE.md` |

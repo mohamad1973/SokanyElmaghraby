@@ -2,7 +2,7 @@ export type MaintenanceOrigin = "shipping_return" | "unsold_stock";
 
 export const MAINTENANCE_ORIGIN_LABEL: Record<MaintenanceOrigin, string> = {
   shipping_return: "مرتجع شحن",
-  unsold_stock: "جديد لم يُبع",
+  unsold_stock: "مخزن أونلاين · معيب قبل التغليف",
 };
 
 export function asMaintenanceOrigin(value: unknown): MaintenanceOrigin {

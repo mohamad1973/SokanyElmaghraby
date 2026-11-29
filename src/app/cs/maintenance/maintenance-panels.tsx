@@ -21,6 +21,7 @@ export type PanelReview = {
   receivedFromMaintenanceAt: string | null;
   shelfAt: string | null;
   defects: string[];
+  defectOther?: string;
   label: string;
   usage: TechUsage | null;
 };
@@ -99,10 +100,18 @@ const DEFECT_AR: Record<string, string> = {
   disassembled: "مفكك",
   dented: "مخبوط",
   manufacturing: "عيب صناعة",
+  other: "أخرى",
 };
 
-export function defectsAr(defects: string[]) {
-  return defects.map((d) => DEFECT_AR[d] || d).filter(Boolean).join("، ");
+export function defectsAr(defects: string[], defectOther = "") {
+  const note = String(defectOther || "").trim();
+  return defects
+    .map((d) => {
+      if (d === "other") return note ? `أخرى: ${note}` : DEFECT_AR.other;
+      return DEFECT_AR[d] || d;
+    })
+    .filter(Boolean)
+    .join("، ");
 }
 
 export function NoteModal({
@@ -186,8 +195,15 @@ export function TechPanel({
   onChanged: () => void;
   onOpenTicket?: (tickets: PanelTicketBadge[]) => void;
 }) {
+  type OriginFilter = "all" | "shipping_return" | "unsold_stock";
+  const [originFilter, setOriginFilter] = useState<OriginFilter>("all");
   // Keep every maintenance card in the day range — graded stays visible with badge + edit.
-  const pending = rows.filter((row) => row.review?.destination === "maintenance");
+  const pending = rows.filter((row) => {
+    if (row.review?.destination !== "maintenance") return false;
+    if (originFilter === "unsold_stock") return row.origin === "unsold_stock";
+    if (originFilter === "shipping_return") return row.origin !== "unsold_stock";
+    return true;
+  });
   const [busy, setBusy] = useState<string>("");
   const [draft, setDraft] = useState<
     Record<string, { grade: Grade | ""; usage: TechUsage | ""; techNote: string }>
@@ -274,6 +290,18 @@ export function TechPanel({
       <p className="text-sm font-bold text-[#14213D]/70">
         المسلم للصيانة فقط — بعد الحفظ الكارت يفضل ظاهر ومحفوظ؛ تعديل يعيد الاختيار. كل منتج كارت لوحده.
       </p>
+      <label className="inline-flex flex-col text-xs font-extrabold text-[#14213D]">
+        أصل القطعة
+        <select
+          value={originFilter}
+          onChange={(e) => setOriginFilter(e.target.value as OriginFilter)}
+          className="mt-1 rounded-xl border border-black/10 bg-white px-3 py-2 text-sm font-bold"
+        >
+          <option value="all">الكل</option>
+          <option value="shipping_return">مرتجع شحن</option>
+          <option value="unsold_stock">مخزن أونلاين / معيب</option>
+        </select>
+      </label>
       {pending.length ? (
         <div className="space-y-3">
           {pending.map((row) => {
@@ -290,6 +318,7 @@ export function TechPanel({
                   ? [row.deskTicket]
                   : [];
             const title = row.productName || row.product || "—";
+            const defectText = defectsAr(row.review?.defects || [], row.review?.defectOther || "");
             return (
               <article key={key} className="w-full rounded-2xl bg-[#F5F5F0] p-3 ring-1 ring-black/5">
                 <div className="flex flex-wrap items-start justify-between gap-2">
@@ -344,7 +373,9 @@ export function TechPanel({
                       ) : null}
                     </div>
                     {row.origin === "unsold_stock" ? (
-                      <p className="text-sm font-bold text-[#14213D]/80">مخزون معيب — بدون عميل</p>
+                      <p className="text-sm font-bold text-[#14213D]/80">
+                        مخزن أونلاين — بدون عميل (معيب قبل التغليف)
+                      </p>
                     ) : (
                       <>
                         <p className="text-sm font-bold text-[#14213D]/80">{row.customerName || "—"}</p>
@@ -355,6 +386,13 @@ export function TechPanel({
                         ) : null}
                       </>
                     )}
+                    {defectText || row.note ? (
+                      <p className="text-xs font-bold text-[#14213D]/75">
+                        {defectText ? `العيب: ${defectText}` : ""}
+                        {defectText && row.note ? " · " : ""}
+                        {row.note ? `ملاحظة: ${row.note}` : ""}
+                      </p>
+                    ) : null}
                     <div className="flex flex-wrap items-center gap-2 text-xs font-bold text-[#14213D]/70">
                       <span dir="ltr">{row.trackingNumber}</span>
                       <ReturnTrackDrawer trackingNumber={row.trackingNumber} />
@@ -408,7 +446,7 @@ export function TechPanel({
                       </label>
                       {row.origin === "unsold_stock" ? (
                         <span className="rounded-full bg-[#FCA311]/30 px-3 py-1.5 text-[11px] font-extrabold text-[#14213D]">
-                          الاستخدام: جديد لم يُبع
+                          الاستخدام: مخزن أونلاين (لم يُبع)
                         </span>
                       ) : (
                         <label className="text-[11px] font-extrabold text-[#14213D]">
@@ -755,7 +793,7 @@ export function AccountingPanel({ rows }: { rows: PanelRow[] }) {
             <td>${row.wooOrderNumber || ""}</td>
             <td>${row.customerName || ""}</td>
             <td>${row.product || ""}</td>
-            <td>${defectsAr(row.review?.defects || [])}</td>
+            <td>${defectsAr(row.review?.defects || [], row.review?.defectOther || "")}</td>
             <td>${row.note || ""}</td>
             <td>${row.review?.techNote || ""}</td>
             <td>${row.review?.receivedFromMaintenanceAt ? formatCairoOrderDateTime(row.review.receivedFromMaintenanceAt).absolute : ""}</td>
@@ -897,11 +935,28 @@ type TechReportApiRow = {
   unsold: boolean;
 };
 
-export function UnsoldStockPanel({ onChanged }: { onChanged: () => void }) {
+const UNSOLD_DEFECT_OPTIONS: Array<{ id: string; label: string }> = [
+  { id: "manufacturing", label: "عيب صناعة" },
+  { id: "break", label: "كسر" },
+  { id: "power", label: "فاصل بور" },
+  { id: "disassembled", label: "مفكك" },
+  { id: "dented", label: "مخبوط" },
+  { id: "other", label: "أخرى" },
+];
+
+export function UnsoldStockPanel({
+  onChanged,
+  rows = [],
+}: {
+  onChanged: () => void;
+  rows?: PanelRow[];
+}) {
   const [query, setQuery] = useState("");
   const [hits, setHits] = useState<Array<{ id: number; name: string; displayCode: string; sku: string }>>([]);
   const [picked, setPicked] = useState<{ id: number; name: string; code: string } | null>(null);
   const [quantity, setQuantity] = useState(1);
+  const [defect, setDefect] = useState("manufacturing");
+  const [defectOther, setDefectOther] = useState("");
   const [note, setNote] = useState("");
   const [searching, setSearching] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -931,6 +986,10 @@ export function UnsoldStockPanel({ onChanged }: { onChanged: () => void }) {
 
   async function save() {
     if (!picked) return;
+    if (defect === "other" && !defectOther.trim() && !note.trim()) {
+      setError("اكتب وصف العيب عند اختيار «أخرى».");
+      return;
+    }
     setSaving(true);
     setError("");
     setNotice("");
@@ -945,7 +1004,8 @@ export function UnsoldStockPanel({ onChanged }: { onChanged: () => void }) {
           productCode: picked.code,
           quantity,
           note,
-          defect: "manufacturing",
+          defect,
+          defectOther: defect === "other" ? defectOther.trim() || note.trim() : "",
         }),
       });
       const body = (await response.json()) as { message?: string; count?: number };
@@ -953,10 +1013,12 @@ export function UnsoldStockPanel({ onChanged }: { onChanged: () => void }) {
         setError(body.message || "تعذر تسجيل المخزون المعيب.");
         return;
       }
-      setNotice(`اتسجل ${body.count || quantity} قطعة · جديد لم يُبع ودخلوا فني الصيانة.`);
+      setNotice(`اتسجل ${body.count || quantity} قطعة من مخزن أونلاين ودخلوا فني الصيانة.`);
       setPicked(null);
       setQuery("");
       setQuantity(1);
+      setDefect("manufacturing");
+      setDefectOther("");
       setNote("");
       onChanged();
     } catch {
@@ -969,10 +1031,10 @@ export function UnsoldStockPanel({ onChanged }: { onChanged: () => void }) {
   return (
     <div className="space-y-4 p-4" dir="rtl">
       <div className="space-y-1">
-        <h2 className="text-lg font-extrabold text-[#14213D]">مخزون معيب — جديد لم يُبع</h2>
+        <h2 className="text-lg font-extrabold text-[#14213D]">مخزون معيب — مخزن أونلاين</h2>
         <p className="text-sm font-bold text-[#14213D]/70">
-          منتجات من الرف/الاستيراد/الإنتاج فيها عيب ولم تُباع. التسجيل يدخلها مباشرة لطابور فني الصيانة بشارة «جديد لم
-          يُبع»، منفصلة عن مرتجعات شركات الشحن.
+          قطع على الرف / وارد بعيب (قبل التغليف) ولم تُبع. التسجيل يدوي من كتالوج الموقع، منفصل عن مرتجعات شركات الشحن،
+          والفني يشوف إنها من المخزن وليس من عميل.
         </p>
       </div>
       <div className="max-w-xl space-y-3 rounded-2xl bg-[#F5F5F0] p-4 ring-1 ring-black/5">
@@ -1025,13 +1087,38 @@ export function UnsoldStockPanel({ onChanged }: { onChanged: () => void }) {
           />
         </label>
         <label className="block text-xs font-extrabold text-[#14213D]">
-          ملاحظة العيب (اختياري)
+          نوع المشكلة
+          <select
+            value={defect}
+            onChange={(e) => setDefect(e.target.value)}
+            className="mt-1 block w-full rounded-xl border border-black/10 bg-white px-3 py-2 text-sm font-bold"
+          >
+            {UNSOLD_DEFECT_OPTIONS.map((item) => (
+              <option key={item.id} value={item.id}>
+                {item.label}
+              </option>
+            ))}
+          </select>
+        </label>
+        {defect === "other" ? (
+          <label className="block text-xs font-extrabold text-[#14213D]">
+            وصف العيب
+            <input
+              value={defectOther}
+              onChange={(e) => setDefectOther(e.target.value)}
+              className="mt-1 w-full rounded-xl border border-black/10 bg-white px-3 py-2 text-sm font-bold"
+              placeholder="اكتب نوع المشكلة"
+            />
+          </label>
+        ) : null}
+        <label className="block text-xs font-extrabold text-[#14213D]">
+          ملاحظة (اختياري)
           <textarea
             value={note}
             onChange={(e) => setNote(e.target.value)}
             rows={3}
             className="mt-1 w-full rounded-xl border border-black/10 bg-white px-3 py-2 text-sm font-bold"
-            placeholder="مثال: كسر من الاستيراد / عيب صناعة"
+            placeholder="مثال: ظهر العيب عند الاختبار قبل التغليف"
           />
         </label>
         {error ? <p className="text-sm font-bold text-red-700">{error}</p> : null}
@@ -1045,6 +1132,42 @@ export function UnsoldStockPanel({ onChanged }: { onChanged: () => void }) {
           {saving ? "جارٍ التسجيل…" : "تسجيل وإرسال للصيانة"}
         </button>
       </div>
+
+      <section className="rounded-2xl border border-black/10 bg-white">
+        <div className="border-b border-black/5 px-4 py-3 text-sm font-extrabold text-[#14213D]">
+          شيت مخزون معيب في المدى ({rows.length})
+        </div>
+        {rows.length === 0 ? (
+          <p className="px-4 py-6 text-center text-sm font-bold text-[#14213D]/50">لا توجد قطع مسجّلة في المدى.</p>
+        ) : (
+          <div className="divide-y divide-black/5">
+            {rows.map((row) => (
+              <div
+                key={`${row.trackingNumber}:${row.productId ?? ""}`}
+                className="grid gap-2 px-4 py-3 text-sm sm:grid-cols-[1fr_auto]"
+              >
+                <div className="space-y-1">
+                  <p className="font-extrabold text-[#14213D]">{row.productName || row.product || "—"}</p>
+                  <p className="text-xs font-bold text-[#14213D]/70" dir="ltr">
+                    {row.trackingNumber}
+                    {row.productCode ? ` · ${row.productCode}` : ""}
+                  </p>
+                  <p className="text-xs font-bold text-[#14213D]/70">
+                    العيب: {defectsAr(row.review?.defects || [], row.review?.defectOther || "") || "—"}
+                    {row.note ? ` · ملاحظة: ${row.note}` : ""}
+                  </p>
+                </div>
+                <div className="text-xs font-extrabold text-[#14213D]">
+                  <span className="rounded-full bg-[#FCA311] px-2 py-0.5 text-black">
+                    {originBadgeLabel("unsold_stock")}
+                  </span>
+                  <p className="mt-1">{row.day || "—"}</p>
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+      </section>
     </div>
   );
 }
