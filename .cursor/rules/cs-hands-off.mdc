@@ -1,0 +1,27 @@
+---
+description: Never modify CS (customer service) or related features unless the user explicitly asks in the current message
+alwaysApply: true
+---
+
+# Hands off CS unless explicitly requested
+
+Do **not** edit, refactor, “drive-by fix,” or expand anything related to Customer Service (CS) unless the user explicitly asks to change CS in the **current** message.
+
+## In scope (forbidden without explicit ask)
+
+- UI routes: `src/app/cs/**`
+- API routes: `src/app/api/cs/**`
+- CS / Temima / courier dispatch libs under `src/lib/dispatch/**` and CS-related files under `src/lib/` (e.g. confirmations, temima, mona, call-sheet, `cs-*`)
+- CS-related notes or changelog rows in `.cursor/PROJECT_GUIDE.md` unless the user asked for a CS change
+
+## Allowed without CS permission
+
+Storefront, non-CS admin, vendor, group-buy, WordPress plugins, and other Tooliano work — as long as CS paths/files above are untouched.
+
+## Shared files
+
+If a non-CS task touches a shared file used by CS: change only the non-CS parts. If a correct fix requires CS changes → **stop and ask**; do not edit CS.
+
+## Not permission for CS
+
+Vague requests (“fix the site”, “improve performance”, “fix errors”, “clean up”) are **not** permission to modify CS.
