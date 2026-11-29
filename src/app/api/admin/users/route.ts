@@ -1,0 +1,126 @@
+import { NextResponse } from "next/server";
+
+import {
+  listDriversForAdmin,
+  listGbUsersForAdmin,
+  listStoreStaffAccounts,
+  listWooCustomersForAdmin,
+  updateDriverAdmin,
+  updateGbUserAdmin,
+  updateWooCustomerPassword,
+} from "@/lib/admin-users";
+import { requireAdminSession } from "@/lib/session-guards";
+
+export async function GET(request: Request) {
+  if (!(await requireAdminSession())) {
+    return NextResponse.json({ message: "Unauthorized" }, { status: 401 });
+  }
+
+  const { searchParams } = new URL(request.url);
+  const tab = searchParams.get("tab") || "all";
+  const search = searchParams.get("search") || "";
+  const page = Number(searchParams.get("page") || "1");
+
+  if (tab === "staff") {
+    return NextResponse.json({ staff: listStoreStaffAccounts() });
+  }
+
+  if (tab === "gb") {
+    const gb = await listGbUsersForAdmin();
+    return NextResponse.json(gb);
+  }
+
+  if (tab === "customers") {
+    const customers = await listWooCustomersForAdmin(page, search);
+    return NextResponse.json(customers);
+  }
+
+  if (tab === "drivers") {
+    const drivers = await listDriversForAdmin();
+    return NextResponse.json(drivers);
+  }
+
+  const [gb, customers, drivers] = await Promise.all([
+    listGbUsersForAdmin(),
+    listWooCustomersForAdmin(1, ""),
+    listDriversForAdmin(),
+  ]);
+
+  return NextResponse.json({
+    staff: listStoreStaffAccounts(),
+    gb,
+    customers,
+    drivers,
+  });
+}
+
+export async function PATCH(request: Request) {
+  if (!(await requireAdminSession())) {
+    return NextResponse.json({ message: "Unauthorized" }, { status: 401 });
+  }
+
+  let body: {
+    kind?: string;
+    id?: string | number;
+    password?: string;
+    disabled?: boolean;
+    isActive?: boolean;
+    role?: string;
+    vendorStatus?: string;
+  };
+
+  try {
+    body = (await request.json()) as typeof body;
+  } catch {
+    return NextResponse.json({ message: "طلب غير صالح." }, { status: 400 });
+  }
+
+  if (!body.kind || body.id === undefined || body.id === null || body.id === "") {
+    return NextResponse.json({ message: "kind و id مطلوبان." }, { status: 400 });
+  }
+
+  if (body.kind === "gb") {
+    const result = await updateGbUserAdmin({
+      id: String(body.id),
+      password: body.password,
+      disabled: body.disabled,
+      role: body.role,
+      vendorStatus: body.vendorStatus,
+    });
+    return NextResponse.json(result, { status: result.ok ? 200 : 400 });
+  }
+
+  if (body.kind === "customer") {
+    const id = Number(body.id);
+    if (!Number.isFinite(id) || !body.password) {
+      return NextResponse.json({ message: "رقم العميل وكلمة المرور مطلوبان." }, { status: 400 });
+    }
+    const result = await updateWooCustomerPassword(id, body.password);
+    return NextResponse.json(result, { status: result.ok ? 200 : 400 });
+  }
+
+  if (body.kind === "driver") {
+    const id = Number(body.id);
+    if (!Number.isFinite(id)) {
+      return NextResponse.json({ message: "رقم المندوب غير صالح." }, { status: 400 });
+    }
+    const result = await updateDriverAdmin({
+      id,
+      password: body.password,
+      isActive: body.isActive,
+    });
+    return NextResponse.json(result, { status: result.ok ? 200 : 400 });
+  }
+
+  if (body.kind === "staff") {
+    return NextResponse.json(
+      {
+        ok: false,
+        message: "أدمن المتجر يُدار من متغيرات البيئة على Vercel (ADMIN_USERNAME / ADMIN_PASSWORD_MM).",
+      },
+      { status: 400 },
+    );
+  }
+
+  return NextResponse.json({ message: "kind غير معروف." }, { status: 400 });
+}

@@ -1,0 +1,360 @@
+"use client";
+
+import { useCallback, useEffect, useState } from "react";
+
+type Tab = "gb" | "customers" | "drivers" | "staff";
+
+type StaffRow = {
+  id: string;
+  typeLabel: string;
+  username: string;
+  email: string;
+  note: string;
+};
+
+type GbRow = {
+  id: string;
+  username: string;
+  role: string;
+  phone: string | null;
+  email: string | null;
+  disabled: boolean;
+  createdAt: string;
+  vendorStatus: string | null;
+  companyName: string | null;
+  contactName: string | null;
+};
+
+type CustomerRow = {
+  id: number;
+  email: string;
+  username: string;
+  name: string;
+  phone: string;
+  role: string;
+};
+
+type DriverRow = {
+  id: number;
+  name: string;
+  phone: string;
+  email: string | null;
+  isActive: boolean;
+};
+
+const roleLabel: Record<string, string> = {
+  VENDOR: "فيندور",
+  BUYER: "مشتري شراء جماعي",
+  ADMIN: "أدمن شراء جماعي",
+  customer: "عميل",
+  administrator: "أدمن ووردبريس",
+  shop_manager: "مدير متجر ووردبريس",
+  editor: "محرر ووردبريس",
+};
+
+function PasswordBox({
+  onSave,
+  busy,
+}: {
+  onSave: (password: string) => Promise<void>;
+  busy: boolean;
+}) {
+  const [password, setPassword] = useState("");
+  const [msg, setMsg] = useState("");
+
+  return (
+    <div className="flex flex-wrap items-center gap-2">
+      <input
+        type="password"
+        value={password}
+        onChange={(e) => setPassword(e.target.value)}
+        placeholder="كلمة مرور جديدة"
+        className="rounded border border-black/15 px-2 py-1 text-sm"
+        dir="ltr"
+      />
+      <button
+        type="button"
+        disabled={busy || password.length < 6}
+        onClick={async () => {
+          setMsg("");
+          try {
+            await onSave(password);
+            setPassword("");
+            setMsg("تم الحفظ");
+          } catch (error) {
+            setMsg(error instanceof Error ? error.message : "فشل");
+          }
+        }}
+        className="rounded bg-[#1d2327] px-3 py-1 text-xs font-bold text-white disabled:opacity-40"
+      >
+        تعيين / ريسيت
+      </button>
+      {msg ? <span className="text-xs text-zinc-600">{msg}</span> : null}
+    </div>
+  );
+}
+
+export function AdminUsersClient() {
+  const [tab, setTab] = useState<Tab>("gb");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [search, setSearch] = useState("");
+  const [staff, setStaff] = useState<StaffRow[]>([]);
+  const [gbUsers, setGbUsers] = useState<GbRow[]>([]);
+  const [customers, setCustomers] = useState<CustomerRow[]>([]);
+  const [drivers, setDrivers] = useState<DriverRow[]>([]);
+
+  const load = useCallback(async (active: Tab, q = "") => {
+    setBusy(true);
+    setError("");
+    try {
+      const params = new URLSearchParams({ tab: active });
+      if (active === "customers" && q.trim()) params.set("search", q.trim());
+      const res = await fetch(`/api/admin/users?${params.toString()}`, { cache: "no-store" });
+      const data = (await res.json()) as {
+        message?: string;
+        staff?: StaffRow[];
+        users?: GbRow[];
+        customers?: CustomerRow[];
+        drivers?: DriverRow[];
+        ok?: boolean;
+      };
+      if (!res.ok) {
+        throw new Error(data.message || "فشل التحميل");
+      }
+      if (active === "staff") setStaff(data.staff || []);
+      if (active === "gb") setGbUsers(data.users || []);
+      if (active === "customers") setCustomers(data.customers || []);
+      if (active === "drivers") setDrivers(data.drivers || []);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "فشل التحميل");
+    } finally {
+      setBusy(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void load(tab, search);
+  }, [load, tab]);
+
+  async function patch(body: Record<string, unknown>) {
+    const res = await fetch("/api/admin/users", {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    });
+    const data = (await res.json()) as { ok?: boolean; message?: string };
+    if (!res.ok || !data.ok) {
+      throw new Error(data.message || "فشل التحديث");
+    }
+    await load(tab, search);
+  }
+
+  const tabs: Array<{ id: Tab; label: string }> = [
+    { id: "gb", label: "فيندور / شراء جماعي" },
+    { id: "customers", label: "عملاء المتجر" },
+    { id: "drivers", label: "المندوبين" },
+    { id: "staff", label: "أدمن / محرر" },
+  ];
+
+  return (
+    <div className="space-y-6" dir="rtl">
+      <div>
+        <h1 className="text-3xl font-bold">المستخدمون</h1>
+        <p className="mt-2 text-sm text-zinc-600">
+          عرض النوع، تعطيل/موافقة الفيندور، وتعيين أو إعادة تعيين كلمة المرور. بدون أي علاقة بخدمة العملاء.
+        </p>
+      </div>
+
+      <div className="flex flex-wrap gap-2">
+        {tabs.map((item) => (
+          <button
+            key={item.id}
+            type="button"
+            onClick={() => setTab(item.id)}
+            className={`rounded-full px-4 py-2 text-sm font-bold ${
+              tab === item.id ? "bg-[#1d2327] text-white" : "bg-white text-[#1d2327] border border-black/10"
+            }`}
+          >
+            {item.label}
+          </button>
+        ))}
+      </div>
+
+      {tab === "customers" ? (
+        <form
+          className="flex flex-wrap gap-2"
+          onSubmit={(e) => {
+            e.preventDefault();
+            void load("customers", search);
+          }}
+        >
+          <input
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            placeholder="بحث بالاسم / الإيميل / اليوزر"
+            className="min-w-[220px] flex-1 rounded border border-black/15 px-3 py-2 text-sm"
+          />
+          <button type="submit" className="rounded bg-[#1d2327] px-4 py-2 text-sm font-bold text-white">
+            بحث
+          </button>
+        </form>
+      ) : null}
+
+      {error ? <p className="rounded bg-red-50 px-3 py-2 text-sm text-red-800">{error}</p> : null}
+      {busy ? <p className="text-sm text-zinc-500">جاري التحميل…</p> : null}
+
+      {tab === "staff" ? (
+        <section className="divide-y rounded-md border border-black/10 bg-white">
+          {staff.map((row) => (
+            <div key={row.id} className="space-y-2 p-4 text-sm">
+              <p className="font-bold">
+                {row.typeLabel} — <span dir="ltr">{row.username}</span>
+              </p>
+              <p dir="ltr" className="text-zinc-600">
+                {row.email}
+              </p>
+              <p className="text-zinc-600">{row.note}</p>
+            </div>
+          ))}
+        </section>
+      ) : null}
+
+      {tab === "gb" ? (
+        <section className="divide-y rounded-md border border-black/10 bg-white">
+          {gbUsers.length === 0 && !busy ? <p className="p-4 text-sm text-zinc-500">لا يوجد مستخدمون.</p> : null}
+          {gbUsers.map((user) => (
+            <div key={user.id} className="grid gap-3 p-4 lg:grid-cols-[1fr_auto]">
+              <div className="space-y-1 text-sm">
+                <p className="font-bold">
+                  @{user.username}{" "}
+                  <span className="rounded bg-zinc-100 px-2 py-0.5 text-xs">{roleLabel[user.role] || user.role}</span>
+                  {user.disabled ? <span className="mr-2 text-xs text-red-700">معطّل</span> : null}
+                </p>
+                <p className="text-zinc-600">
+                  {user.companyName || user.contactName || "—"} — {user.phone || "بدون هاتف"} —{" "}
+                  <span dir="ltr">{user.email || "—"}</span>
+                </p>
+                {user.vendorStatus ? (
+                  <p className="text-xs text-zinc-500">حالة الفيندور: {user.vendorStatus}</p>
+                ) : null}
+              </div>
+              <div className="space-y-2">
+                <PasswordBox
+                  busy={busy}
+                  onSave={async (password) => {
+                    await patch({ kind: "gb", id: user.id, password });
+                  }}
+                />
+                <div className="flex flex-wrap gap-2">
+                  <button
+                    type="button"
+                    className="rounded border border-black/15 px-2 py-1 text-xs"
+                    onClick={() => void patch({ kind: "gb", id: user.id, disabled: !user.disabled })}
+                  >
+                    {user.disabled ? "تفعيل" : "تعطيل"}
+                  </button>
+                  {user.vendorStatus ? (
+                    <>
+                      <button
+                        type="button"
+                        className="rounded border border-emerald-600 px-2 py-1 text-xs text-emerald-800"
+                        onClick={() => void patch({ kind: "gb", id: user.id, vendorStatus: "APPROVED" })}
+                      >
+                        موافقة فيندور
+                      </button>
+                      <button
+                        type="button"
+                        className="rounded border border-red-500 px-2 py-1 text-xs text-red-700"
+                        onClick={() => void patch({ kind: "gb", id: user.id, vendorStatus: "REJECTED" })}
+                      >
+                        رفض فيندور
+                      </button>
+                    </>
+                  ) : null}
+                  <select
+                    className="rounded border border-black/15 px-2 py-1 text-xs"
+                    value={user.role}
+                    onChange={(e) => void patch({ kind: "gb", id: user.id, role: e.target.value })}
+                  >
+                    <option value="VENDOR">فيندور</option>
+                    <option value="BUYER">مشتري</option>
+                    <option value="ADMIN">أدمن GB</option>
+                  </select>
+                </div>
+              </div>
+            </div>
+          ))}
+        </section>
+      ) : null}
+
+      {tab === "customers" ? (
+        <section className="divide-y rounded-md border border-black/10 bg-white">
+          {customers.length === 0 && !busy ? <p className="p-4 text-sm text-zinc-500">لا يوجد عملاء.</p> : null}
+          {customers.map((customer) => (
+            <div key={customer.id} className="grid gap-3 p-4 lg:grid-cols-[1fr_auto]">
+              <div className="text-sm">
+                <p className="font-bold">
+                  {customer.name}{" "}
+                  <span className="rounded bg-zinc-100 px-2 py-0.5 text-xs">
+                    {roleLabel[customer.role] || customer.role}
+                  </span>
+                </p>
+                <p dir="ltr" className="text-zinc-600">
+                  {customer.email} / @{customer.username}
+                </p>
+                {customer.phone ? (
+                  <p dir="ltr" className="text-zinc-600">
+                    {customer.phone}
+                  </p>
+                ) : null}
+              </div>
+              <PasswordBox
+                busy={busy}
+                onSave={async (password) => {
+                  await patch({ kind: "customer", id: customer.id, password });
+                }}
+              />
+            </div>
+          ))}
+        </section>
+      ) : null}
+
+      {tab === "drivers" ? (
+        <section className="divide-y rounded-md border border-black/10 bg-white">
+          {drivers.length === 0 && !busy ? <p className="p-4 text-sm text-zinc-500">لا يوجد مندوبين.</p> : null}
+          {drivers.map((driver) => (
+            <div key={driver.id} className="grid gap-3 p-4 lg:grid-cols-[1fr_auto]">
+              <div className="text-sm">
+                <p className="font-bold">
+                  {driver.name} {driver.isActive ? "" : "(معطّل)"}
+                </p>
+                <p dir="ltr">{driver.phone}</p>
+                {driver.email ? (
+                  <p dir="ltr" className="text-zinc-600">
+                    {driver.email}
+                  </p>
+                ) : null}
+              </div>
+              <div className="space-y-2">
+                <PasswordBox
+                  busy={busy}
+                  onSave={async (password) => {
+                    await patch({ kind: "driver", id: driver.id, password });
+                  }}
+                />
+                <button
+                  type="button"
+                  className="rounded border border-black/15 px-2 py-1 text-xs"
+                  onClick={() => void patch({ kind: "driver", id: driver.id, isActive: !driver.isActive })}
+                >
+                  {driver.isActive ? "تعطيل" : "تفعيل"}
+                </button>
+              </div>
+            </div>
+          ))}
+        </section>
+      ) : null}
+    </div>
+  );
+}

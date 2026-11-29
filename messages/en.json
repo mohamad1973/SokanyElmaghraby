@@ -205,7 +205,8 @@
       "drivers": "Drivers",
       "zones": "Zones",
       "dispatchReports": "Delivery reports",
-      "groupBuy": "Vendors / Group buy"
+      "groupBuy": "Vendors / Group buy",
+      "users": "Users"
     }
   }
 }
