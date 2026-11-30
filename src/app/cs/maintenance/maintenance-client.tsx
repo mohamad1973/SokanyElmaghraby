@@ -1763,6 +1763,8 @@ export function MaintenanceClient({
         {hubTab === "unsold_stock" && canInspect ? (
           <UnsoldStockPanel
             rows={unsoldPanelRows}
+            from={from}
+            to={to}
             onChanged={() => void load({ from, to, source: tab })}
           />
         ) : null}

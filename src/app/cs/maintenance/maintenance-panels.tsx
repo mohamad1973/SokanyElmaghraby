@@ -947,9 +947,13 @@ const UNSOLD_DEFECT_OPTIONS: Array<{ id: string; label: string }> = [
 export function UnsoldStockPanel({
   onChanged,
   rows = [],
+  from = "",
+  to = "",
 }: {
   onChanged: () => void;
   rows?: PanelRow[];
+  from?: string;
+  to?: string;
 }) {
   const [query, setQuery] = useState("");
   const [hits, setHits] = useState<Array<{ id: number; name: string; displayCode: string; sku: string }>>([]);
@@ -962,6 +966,54 @@ export function UnsoldStockPanel({
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
+
+  function printSheet() {
+    if (!rows.length) return;
+    const win = window.open("", "_blank");
+    if (!win) return;
+    const origin = originBadgeLabel("unsold_stock");
+    const rangeLabel = from && to ? `${from} — ${to}` : from || to || "—";
+    const rowsHtml = rows
+      .map((row, index) => {
+        const defectText = defectsAr(row.review?.defects || [], row.review?.defectOther || "") || "—";
+        return `<tr>
+          <td style="text-align:center">${index + 1}</td>
+          <td>${row.day || "—"}</td>
+          <td dir="ltr">${row.trackingNumber || "—"}</td>
+          <td>${row.productName || row.product || "—"}</td>
+          <td dir="ltr">${row.productCode || "—"}</td>
+          <td>${defectText}</td>
+          <td>${row.note || "—"}</td>
+          <td>${row.statusLabel || "—"}</td>
+          <td>${origin}</td>
+        </tr>`;
+      })
+      .join("");
+    win.document.write(`<!doctype html><html dir="rtl"><head><title>شيت مخزون معيب</title>
+      <style>
+        body{font-family:Tahoma,Arial,sans-serif;padding:12px;color:#000}
+        table{width:100%;border-collapse:collapse;font-size:11px}
+        th,td{border:1px solid #000;padding:5px;text-align:right;vertical-align:top}
+        h1{font-size:18px;text-align:center;margin:0 0 6px}
+        .meta{text-align:center;font-size:12px;font-weight:bold;margin:0 0 12px}
+        .sign{margin-top:28px;font-size:13px;font-weight:bold;line-height:2}
+        @page{size:A4 landscape;margin:8mm}
+      </style></head><body>
+      <h1>شيت مخزون معيب — مخزن أونلاين</h1>
+      <p class="meta">${rangeLabel} · عدد القطع: ${rows.length}</p>
+      <table><thead><tr>
+        <th>مسلسل</th><th>اليوم</th><th>رقم التتبع</th><th>المنتج</th><th>الكود</th>
+        <th>نوع العيب</th><th>ملاحظة</th><th>الحالة</th><th>المصدر</th>
+      </tr></thead><tbody>${rowsHtml}</tbody></table>
+      <div class="sign">
+        <div>مسئول المخزن: ........................ &nbsp;&nbsp; استلام الصيانة: ........................</div>
+        <div>التاريخ: ..../..../........ &nbsp;&nbsp; التوقيع: ........................</div>
+      </div>
+      </body></html>`);
+    win.document.close();
+    win.focus();
+    win.print();
+  }
 
   useEffect(() => {
     const term = query.trim();
@@ -1134,8 +1186,16 @@ export function UnsoldStockPanel({
       </div>
 
       <section className="rounded-2xl border border-black/10 bg-white">
-        <div className="border-b border-black/5 px-4 py-3 text-sm font-extrabold text-[#14213D]">
-          شيت مخزون معيب في المدى ({rows.length})
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-black/5 px-4 py-3">
+          <p className="text-sm font-extrabold text-[#14213D]">شيت مخزون معيب في المدى ({rows.length})</p>
+          <button
+            type="button"
+            disabled={!rows.length}
+            onClick={printSheet}
+            className="rounded-full bg-[#14213D] px-4 py-1.5 text-xs font-extrabold text-white disabled:opacity-50"
+          >
+            طباعة الشيت
+          </button>
         </div>
         {rows.length === 0 ? (
           <p className="px-4 py-6 text-center text-sm font-bold text-[#14213D]/50">لا توجد قطع مسجّلة في المدى.</p>
