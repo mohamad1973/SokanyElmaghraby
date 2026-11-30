@@ -1,4 +1,5 @@
 export const SC_CUSTOMER_REQUESTS = [
+  { id: "inspect_return", label: "استرجاع للفحص" },
   { id: "inspect_return_to_customer", label: "استرجاع للفحص ويعود للعميل" },
   { id: "cash_refund", label: "استرجاع بمقابل نقدي" },
   { id: "exchange_new", label: "استبدال بجديد" },

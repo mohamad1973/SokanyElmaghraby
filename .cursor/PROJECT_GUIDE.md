@@ -491,6 +491,7 @@
 
 | الموضوع | ماذا فُعل | Commit / ملفات |
 |---------|-----------|----------------|
+| طلب العميل: استرجاع للفحص | أول خيار في دروب داون التكت `inspect_return` ثم الاختيارات السابقة | `sc-customer-request.ts` |
 | طباعة شيت مخزون معيب في المدى | زر طباعة جدول A4 (تتبع/منتج/عيب/ملاحظة/حالة) + توقيعات للصيانة من تاب مخزون معيب | `maintenance-panels.tsx`, `maintenance-client.tsx` |
 | مؤمن: قيمة شحنات فاضية للملغي | حساب مؤمن زي تميمة (`waybillOrSettlementCollectSplit` + keepCancelled)؛ Woo fallback لما waybill=0 والملغي (مثل #157113) | `mona-courier.ts`, `order-window.ts` |
 | فيندور: صور + تعديل + موافقة | رفع صورة (تسجيل/داشبورد)، إلزام productImageUrl، PATCH إعادة إرسال، NEEDS_REVISION + صورة وموافقة فيندور في group-buy | `vendor-image-upload.ts`, `vendor-product-image-field.tsx`, `api/vendor/*`, `admin/group-buy/*` |
