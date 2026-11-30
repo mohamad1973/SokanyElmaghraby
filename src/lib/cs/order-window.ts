@@ -255,6 +255,11 @@ type FulfillmentMoneySnap = {
   waybillTotal?: unknown;
   wooTotal?: unknown;
   total?: unknown;
+  paymentMethod?: unknown;
+  paymentMethodId?: unknown;
+  paymentState?: unknown;
+  wooStatus?: unknown;
+  datePaid?: unknown;
 };
 
 /**
@@ -291,8 +296,38 @@ export function baseTotalFromSnapshot(
   const woo = parseMoneyAmount(snap.wooTotal ?? snap.total);
   if (hasWaybillTotal(snap)) {
     const waybill = parseMoneyAmount(snap.waybillTotal);
-    // Prepaid/Fawry: waybill COD is often 0 while goods value stays on Woo total.
-    if (waybill === 0 && woo > 0) return woo;
+    // Prepaid/Fawry often stamps waybill COD as 0 while goods value stays on Woo.
+    // Only fall back when payment actually completed. Awaiting online/Fawry + approved
+    // full discount legitimately has waybillTotal 0 — keep 0 so AWB COD prints 0.
+    if (waybill === 0 && woo > 0) {
+      const wooStatus = snap.wooStatus == null ? null : String(snap.wooStatus);
+      const paymentState = effectivePaymentState({
+        paymentMethod: snap.paymentMethod == null ? null : String(snap.paymentMethod),
+        paymentMethodId: snap.paymentMethodId == null ? null : String(snap.paymentMethodId),
+        wooStatus,
+        datePaid: snap.datePaid == null ? null : String(snap.datePaid),
+        paymentState:
+          snap.paymentState === "paid" ||
+          snap.paymentState === "awaiting_payment" ||
+          snap.paymentState === "cod"
+            ? snap.paymentState
+            : null,
+      });
+      if (paymentState === "paid") return woo;
+      // Cancelled/failed sheets still need goods value (Mona/Temima); keep COD 0 only for
+      // live awaiting online/Fawry with approved full-discount AWB.
+      const status = String(wooStatus || "").toLowerCase().trim();
+      if (
+        status === "cancelled" ||
+        status === "canceled" ||
+        status === "failed" ||
+        status === "refunded" ||
+        status === "trash"
+      ) {
+        return woo;
+      }
+      return 0;
+    }
     return waybill;
   }
   return woo;
@@ -409,6 +444,7 @@ function isCancelledWooStatus(wooStatus?: string | null, statusFallback?: string
  * - cancelled/failed/refunded/trash → never website prepaid; full goods on COD net
  * - Fawry/online prepaid (net 0) only when Woo status is completed
  * - processing/pending online → still collectible
+ * - approved discount already baked into split → do not reinflate COD to pre-discount goods
  */
 export function applyWebsiteCollectRules(
   split: { deposit: number; net: number },
@@ -418,6 +454,8 @@ export function applyWebsiteCollectRules(
     paymentMethod?: string | null;
     paymentMethodId?: string | null;
     settlementDepositOverride?: number | null;
+    /** When true, keep post-discount split (including COD 0) for incomplete online/Fawry. */
+    discountApproved?: boolean;
   },
 ) {
   const wooStatus = String(input.wooStatus || input.status || "")
@@ -439,6 +477,9 @@ export function applyWebsiteCollectRules(
     if (goodsTotal > 0) return { deposit: goodsTotal, net: 0 };
     return split;
   }
+
+  // Approved discount already reduced (or zeroed) the collectible amount — honor it.
+  if (input.discountApproved) return split;
 
   // Not completed: undo website-"paid" zeroing so COD prints / settles as collectible.
   if (!hasOverride) {
@@ -468,23 +509,13 @@ export function waybillOrSettlementCollectSplit(input: {
     wooTotal?: unknown;
     waybillTotal?: unknown;
   };
-  const fawry = isFawryMethod(snap.paymentMethod, snap.paymentMethodId);
-  let orderTotalDelta = input.orderTotalDelta;
-  let discountApprovalStatus = input.discountApprovalStatus;
-  // Agents often approve a full-order discount so the COD waybill prints at 0.
-  // That must not wipe goods value for Fawry.
-  if (fawry) {
-    const base = baseTotalFromSnapshot(snap);
-    const delta = Number(orderTotalDelta);
-    const discountOk =
-      String(discountApprovalStatus || "").toLowerCase() === "approved" &&
-      Number.isFinite(delta) &&
-      delta < 0;
-    if (discountOk && base + delta <= 0) {
-      orderTotalDelta = null;
-      discountApprovalStatus = null;
-    }
-  }
+  const orderTotalDelta = input.orderTotalDelta;
+  const discountApprovalStatus = input.discountApprovalStatus;
+  const delta = Number(orderTotalDelta);
+  const discountApproved =
+    String(discountApprovalStatus || "").toLowerCase() === "approved" &&
+    Number.isFinite(delta) &&
+    delta < 0;
 
   const split = sheetCollectedSplit(
     sheetSplitFromConfirmation({
@@ -501,6 +532,7 @@ export function waybillOrSettlementCollectSplit(input: {
     paymentMethod: snap.paymentMethod,
     paymentMethodId: snap.paymentMethodId,
     settlementDepositOverride: input.settlementDepositOverride,
+    discountApproved,
   });
 }
 

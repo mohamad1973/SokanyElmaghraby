@@ -8,8 +8,7 @@ import {
   cairoTodayYmd,
   cairoYmdBounds,
   cairoYmdFromIso,
-  sheetCollectedSplit,
-  sheetSplitFromConfirmation,
+  waybillOrSettlementCollectSplit,
 } from "@/lib/cs/order-window";
 import { captureDeskReturnFromConfirmation } from "@/lib/cs/bosta-return-capture";
 import { cashAmountOf } from "@/lib/cs/temima-settlement";
@@ -162,17 +161,17 @@ function cardFrom(row: OrderRow, answers: AnswerRow[]): MonaOrderCard {
     row.monaSupervisorResult === "delivered" || row.monaSupervisorResult === "refused" || row.monaSupervisorResult === "postponed"
       ? row.monaSupervisorResult
       : null;
-  const moneySplit = sheetCollectedSplit(
-    sheetSplitFromConfirmation({
-      customerSnapshot: snap,
-      depositAmount: row.depositAmount,
-      depositPaid: Boolean(row.depositPaid),
-      depositApprovalStatus: row.depositApprovalStatus,
-      orderTotalDelta: row.orderTotalDelta,
-      discountApprovalStatus: row.discountApprovalStatus,
-      freshPaymentState: true,
-    }),
-  );
+  // Align with Temima: keep cancelled goods value; prepaid/cancelled via applyWebsiteCollectRules.
+  const moneySplit = waybillOrSettlementCollectSplit({
+    customerSnapshot: snap,
+    depositAmount: row.depositAmount,
+    depositPaid: Boolean(row.depositPaid),
+    depositApprovalStatus: row.depositApprovalStatus,
+    orderTotalDelta: row.orderTotalDelta,
+    discountApprovalStatus: row.discountApprovalStatus,
+    keepCancelledValue: true,
+    freshPaymentState: true,
+  });
   const orderTotal = moneySplit.deposit + moneySplit.net;
   return {
     id,
