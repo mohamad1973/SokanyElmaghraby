@@ -1,7 +1,7 @@
 import "server-only";
 
 import type { AdminOrder } from "@/lib/orders";
-import { getAdminOrder, getAdminOrders } from "@/lib/orders";
+import { getAdminOrder, getWooAdminOrders } from "@/lib/orders";
 import { getPrismaClient } from "@/lib/db";
 import {
   CS_CHECKLIST_ITEMS,
@@ -294,7 +294,7 @@ async function runSyncRecentOrdersForCs(_options?: { perPage?: number }) {
   let pageOneOrders: AdminOrder[] = [];
 
   async function pullPage(page: number) {
-    const result = await getAdminOrders({ perPage: String(SYNC_PAGE_SIZE), page: String(page) });
+    const result = await getWooAdminOrders({ perPage: String(SYNC_PAGE_SIZE), page: String(page) });
     if (result.error) return { error: result.error, rawCount: 0, imported: 0 };
     const saved = await importWooOrdersForCs(prisma!, result.orders);
     imported += saved.imported;
@@ -509,6 +509,33 @@ function queueLikePattern(query: string) {
   return `%${query.trim().slice(0, 80).replace(/[\\%_]/g, "")}%`;
 }
 
+/** Split free-text search into tokens (space-separated). Cap keeps SQL bounded. */
+export function splitCsSearchTokens(query: string, max = 20) {
+  return String(query || "")
+    .trim()
+    .split(/\s+/)
+    .map((part) => part.trim())
+    .filter((part) => part.length > 0)
+    .slice(0, max);
+}
+
+function tokenMatchSqlClause() {
+  return `(
+      wooOrderNumber LIKE ?
+      OR trackingNumber LIKE ?
+      OR CAST(customerSnapshot AS CHAR) LIKE ?
+      OR fulfillmentKind LIKE ?
+      OR EXISTS (
+        SELECT 1 FROM CsSokanyWaybill w
+        WHERE w.confirmationId = CsOrderConfirmation.id AND w.tracking LIKE ?
+      )
+      OR EXISTS (
+        SELECT 1 FROM CsOrderConfirmation p
+        WHERE p.id = CsOrderConfirmation.parentConfirmationId AND p.wooOrderNumber LIKE ?
+      )
+    )`;
+}
+
 export async function listCsConfirmationsForViewer(opts: {
   agentId: number;
   isSupervisor: boolean;
@@ -685,6 +712,8 @@ export async function listCsQueuePage(opts: {
   agentId: number;
   isSupervisor: boolean;
   seeAll?: boolean;
+  /** Home-confirm desk: hide saved/cancelled; keep open + لم يرد across days. */
+  homeConfirmOnly?: boolean;
   dateFrom?: string;
   dateTo?: string;
   dateBasis?: string;
@@ -708,6 +737,7 @@ export async function listCsQueuePage(opts: {
   await ensureSokanyAwbTables();
 
   const seeAll = Boolean(opts.isSupervisor || opts.seeAll);
+  const homeConfirmOnly = Boolean(opts.homeConfirmOnly) && !seeAll;
   const pageSize = opts.all ? 5000 : Math.min(CS_QUEUE_PAGE_SIZE, Math.max(1, opts.limit || CS_QUEUE_PAGE_SIZE));
   const page = opts.all ? 1 : Math.max(1, Math.floor(opts.page || 1));
   const offset = (page - 1) * pageSize;
@@ -724,6 +754,12 @@ export async function listCsQueuePage(opts: {
   const status = QUEUE_STATUSES.has(opts.status || "") ? String(opts.status) : "all";
   const fromBounds = isQueueYmd(dateFrom) ? cairoYmdBounds(dateFrom) : null;
   const toBounds = isQueueYmd(dateTo) ? cairoYmdBounds(dateTo) : null;
+
+  // Home desk never works saved/cancelled rows — they leave her queue permanently.
+  if (homeConfirmOnly && (status === "CONFIRMED" || status === "CANCELLED")) {
+    return { items: [], total: 0, page, pageSize, hasMore: false };
+  }
+
   const sheetMode =
     !query &&
     status === "CONFIRMED" &&
@@ -745,22 +781,20 @@ export async function listCsQueuePage(opts: {
     };
   }
   if (query) {
-    const pattern = queueLikePattern(query);
-    where.push(`(
-      wooOrderNumber LIKE ?
-      OR trackingNumber LIKE ?
-      OR CAST(customerSnapshot AS CHAR) LIKE ?
-      OR fulfillmentKind LIKE ?
-      OR EXISTS (
-        SELECT 1 FROM CsSokanyWaybill w
-        WHERE w.confirmationId = CsOrderConfirmation.id AND w.tracking LIKE ?
-      )
-      OR EXISTS (
-        SELECT 1 FROM CsOrderConfirmation p
-        WHERE p.id = CsOrderConfirmation.parentConfirmationId AND p.wooOrderNumber LIKE ?
-      )
-    )`);
-    params.push(pattern, pattern, pattern, pattern, pattern, pattern);
+    const tokens = splitCsSearchTokens(query);
+    if (tokens.length <= 1) {
+      const pattern = queueLikePattern(tokens[0] || query);
+      where.push(tokenMatchSqlClause());
+      params.push(pattern, pattern, pattern, pattern, pattern, pattern);
+    } else {
+      const parts: string[] = [];
+      for (const token of tokens) {
+        const pattern = queueLikePattern(token);
+        parts.push(tokenMatchSqlClause());
+        params.push(pattern, pattern, pattern, pattern, pattern, pattern);
+      }
+      where.push(`(${parts.join(" OR ")})`);
+    }
   }
   if (!query && status === "DISTRIBUTED") {
     where.push("assignedAgentId IS NOT NULL");
@@ -774,6 +808,8 @@ export async function listCsQueuePage(opts: {
       )`);
       params.push(fromBounds.start, toBounds.endExclusive);
     }
+  } else if (!query && homeConfirmOnly) {
+    // Open home work + لم يرد carry across days; do not clip by dateCreated window.
   } else if (!query && isQueueYmd(dateFrom) && isQueueYmd(dateTo)) {
     if (opts.warehouse === "down" && fromBounds && toBounds) {
       where.push("invoiceNumberAt >= ? AND invoiceNumberAt < ?");
@@ -782,16 +818,32 @@ export async function listCsQueuePage(opts: {
       where.push("confirmedAt >= ? AND confirmedAt < ?");
       params.push(fromBounds.start, toBounds.endExclusive);
     } else if (seeAll) {
-      where.push(
-        "LEFT(JSON_UNQUOTE(JSON_EXTRACT(customerSnapshot, '$.dateCreated')), 10) >= ? AND LEFT(JSON_UNQUOTE(JSON_EXTRACT(customerSnapshot, '$.dateCreated')), 10) <= ?",
-      );
-      params.push(dateFrom, dateTo);
+      // Include return/exchange children created today even if snapshot.dateCreated was copied from an older parent.
+      if (fromBounds && toBounds) {
+        where.push(`(
+          (LEFT(JSON_UNQUOTE(JSON_EXTRACT(customerSnapshot, '$.dateCreated')), 10) >= ? AND LEFT(JSON_UNQUOTE(JSON_EXTRACT(customerSnapshot, '$.dateCreated')), 10) <= ?)
+          OR (
+            fulfillmentKind IN ('return', 'exchange')
+            AND confirmedAt >= ? AND confirmedAt < ?
+          )
+        )`);
+        params.push(dateFrom, dateTo, fromBounds.start, toBounds.endExclusive);
+      } else {
+        where.push(
+          "LEFT(JSON_UNQUOTE(JSON_EXTRACT(customerSnapshot, '$.dateCreated')), 10) >= ? AND LEFT(JSON_UNQUOTE(JSON_EXTRACT(customerSnapshot, '$.dateCreated')), 10) <= ?",
+        );
+        params.push(dateFrom, dateTo);
+      }
     } else if (fromBounds && toBounds) {
       where.push(`(
         (LEFT(JSON_UNQUOTE(JSON_EXTRACT(customerSnapshot, '$.dateCreated')), 10) >= ? AND LEFT(JSON_UNQUOTE(JSON_EXTRACT(customerSnapshot, '$.dateCreated')), 10) <= ?)
         OR (confirmedAt >= ? AND confirmedAt < ?)
         OR (startedAt >= ? AND startedAt < ?)
         OR (handedToCarrierAt >= ? AND handedToCarrierAt < ?)
+        OR (
+          fulfillmentKind IN ('return', 'exchange')
+          AND confirmedAt >= ? AND confirmedAt < ?
+        )
       )`);
       params.push(
         dateFrom,
@@ -802,10 +854,20 @@ export async function listCsQueuePage(opts: {
         toBounds.endExclusive,
         fromBounds.start,
         toBounds.endExclusive,
+        fromBounds.start,
+        toBounds.endExclusive,
       );
     }
   }
-  if (!query && status !== "all" && status !== "DISTRIBUTED") {
+  if (homeConfirmOnly) {
+    if (status === "PENDING" || status === "IN_PROGRESS" || status === "FAILED_CONTACT") {
+      where.push("status = ?");
+      params.push(status);
+    } else {
+      // all / DISTRIBUTED / anything else → open home desk statuses only
+      where.push("status IN ('PENDING', 'IN_PROGRESS', 'FAILED_CONTACT')");
+    }
+  } else if (!query && status !== "all" && status !== "DISTRIBUTED") {
     where.push("status = ?");
     params.push(status);
   }
@@ -1311,16 +1373,22 @@ function waybillSnapshot(
   // Keep original Woo total for COD/delta math; expose waybillTotal for local print.
   const rawBase = Number(String(next.wooTotal || next.total || "").replace(/,/g, ""));
   if (Number.isFinite(rawBase) && !next.wooTotal) next.wooTotal = String(rawBase);
+  const base = Number(String(next.wooTotal || next.total || "").replace(/,/g, ""));
+  const delta = Number(opts?.orderTotalDelta);
+  const approvedDelta = Number.isFinite(delta) && delta < 0 ? delta : 0;
   if (invoiceTotal) {
-    const absolute = Number(invoiceTotal.replace(/,/g, ""));
-    if (Number.isFinite(absolute)) next.waybillTotal = String(Math.max(0, absolute));
-  } else {
-    const base = Number(String(next.wooTotal || next.total || "").replace(/,/g, ""));
-    const delta = Number(opts?.orderTotalDelta);
-    if (Number.isFinite(base)) {
-      const adjusted = Math.max(0, base + (Number.isFinite(delta) ? delta : 0));
-      next.waybillTotal = String(adjusted);
+    // Strip currency text ("1500 EGP") before parsing.
+    const absolute = Number(String(invoiceTotal).replace(/,/g, "").replace(/[^\d.]/g, ""));
+    if (Number.isFinite(absolute)) {
+      // Auto-prefill equals Woo total — still apply approved discount. Manual override kept as-is.
+      const looksLikeWooPrefill =
+        Number.isFinite(base) && Math.abs(absolute - base) < 0.02;
+      next.waybillTotal = String(
+        Math.max(0, looksLikeWooPrefill && approvedDelta < 0 ? base + approvedDelta : absolute),
+      );
     }
+  } else if (Number.isFinite(base)) {
+    next.waybillTotal = String(Math.max(0, base + approvedDelta));
   }
   return next;
 }
@@ -1440,6 +1508,8 @@ async function pushBostaIfNeeded(input: {
   depositAmount?: number | null;
   depositPaid?: boolean | null;
   depositApprovalStatus?: string | null;
+  agentId?: number | null;
+  actorName?: string | null;
 }) {
   if (input.shippingCompany !== "bosta") return null;
   if (!input.allowCreate && !input.trackingNumber) return null;
@@ -1462,6 +1532,17 @@ async function pushBostaIfNeeded(input: {
     input.depositApprovalStatus !== undefined
       ? input.depositApprovalStatus
       : input.row.depositApprovalStatus || null;
+  let actorName = String(input.actorName || "").trim();
+  if (!actorName && input.agentId) {
+    try {
+      const { getCsAgentById } = await import("@/lib/cs/agents");
+      const agent = await getCsAgentById(input.agentId);
+      actorName = String(agent?.name || "").trim();
+    } catch {
+      actorName = "";
+    }
+  }
+  const hadTracking = Boolean(String(input.trackingNumber || "").trim());
   const state = await syncCsBostaWaybill({
     confirmationId: input.row.id,
     wooOrderId: input.row.wooOrderId,
@@ -1476,6 +1557,7 @@ async function pushBostaIfNeeded(input: {
     depositAmount,
     depositPaid,
     depositApprovalStatus,
+    actorName: actorName || null,
   });
   if (state?.trackingNumber && !state.bostaSyncError) {
     const prisma = getPrismaClient();
@@ -1484,6 +1566,27 @@ async function pushBostaIfNeeded(input: {
         where: { id: input.row.id },
         data: { waybillPrinted: false } as never,
       });
+    }
+    if (input.agentId) {
+      try {
+        const { recordOrderActivity } = await import("@/lib/cs/order-activity");
+        const isCreate = !hadTracking && Boolean(state.trackingNumber);
+        await recordOrderActivity({
+          confirmationId: input.row.id,
+          actorAgentId: input.agentId,
+          action: "shipping",
+          detail: isCreate
+            ? actorName
+              ? `إنشاء بوليصة بوسطة · ${actorName}`
+              : "إنشاء بوليصة بوسطة"
+            : actorName
+              ? `تحديث بوليصة بوسطة · ${actorName}`
+              : "تحديث بوليصة بوسطة",
+          trackingNumber: state.trackingNumber,
+        });
+      } catch (error) {
+        console.error("[cs] pushBosta activity failed", error);
+      }
     }
   }
   return state;
@@ -1991,7 +2094,11 @@ export async function saveCsConfirmation(input: {
       value: answer.value,
       note: answer.note,
     }));
-    const followAnswers = editSaved && input.answers?.length ? input.answers : storedAnswers;
+    // Admin always; desk staff (Bosta + Temima/Eid/Momen) may refresh answers into snapshot after save.
+    const shippingCode = String(row.shippingCompany || "").trim();
+    const allowAnswerEdit =
+      editSaved || usesSokanyWaybillPrint(shippingCode) || shippingCode === "bosta";
+    const followAnswers = allowAnswerEdit && input.answers?.length ? input.answers : storedAnswers;
     const followDelta =
       input.orderTotalDelta !== undefined
         ? parseOrderTotalDelta(input.orderTotalDelta)
@@ -2008,7 +2115,7 @@ export async function saveCsConfirmation(input: {
       where: { id: input.id },
       data: data as never,
     });
-    if (editSaved && input.answers?.length && !post?.refundPaid) {
+    if (allowAnswerEdit && input.answers?.length && !post?.refundPaid) {
       await persistChecklistAnswers(input.id, input.answers);
     }
     try {
@@ -2056,6 +2163,7 @@ export async function saveCsConfirmation(input: {
           bostaStatus: typed.bostaStatus || null,
           bostaShippingFee: Number.isFinite(followFee) ? followFee : null,
           allowCreate: true,
+          agentId: input.agentId,
         });
     if (!post?.refundPaid) await applySheetChoice();
     const sokany = post?.refundPaid
@@ -2230,6 +2338,7 @@ export async function saveCsConfirmation(input: {
       bostaStatus: typed.bostaStatus || null,
       bostaShippingFee: Number.isFinite(draftFee) ? draftFee : null,
       allowCreate: false,
+      agentId: input.agentId,
     });
     return {
       ok: true as const,
@@ -2383,6 +2492,7 @@ export async function saveCsConfirmation(input: {
     bostaStatus: typed.bostaStatus || null,
     bostaShippingFee: Number.isFinite(savedFee) ? savedFee : null,
     allowCreate: true,
+    agentId: input.agentId,
   });
 
   await applySheetChoice();
@@ -2653,6 +2763,8 @@ export async function resolveCsViewer(agentId: number) {
       isScManager: false,
       isScStaff: false,
       isAgent: false,
+      isStaff: false,
+      isStaffOnly: false,
       isHomeConfirm: false,
       isHomeConfirmOnly: false,
       canAccessScCenters: false,

@@ -480,6 +480,11 @@ function DeskTicketModal({
                 <p>حالة الدفع: {cashPayoutPathLabel(ticket.cashPayoutPath)}</p>
                 {ticket.cashPayoutPath === "accounts" ? (
                   <div className="mt-1 space-y-1 text-xs">
+                    <p className="font-extrabold text-emerald-800">
+                      {ticket.cashRefundStatus === "paid"
+                        ? "العميل استرد فلوسه"
+                        : "العميل هيسترد فلوسه — بانتظار حسابات الصيانة"}
+                    </p>
                     <p>
                       {cashRefundStatusLabel(ticket.cashRefundStatus) || "—"}
                       {ticket.cashRefundNet != null ? ` · صافي ${ticket.cashRefundNet} ج.م` : ""}

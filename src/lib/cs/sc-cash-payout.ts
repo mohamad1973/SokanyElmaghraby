@@ -143,6 +143,8 @@ export async function setScCashPayoutPath(
     instapayName?: string | null;
     customerName?: string | null;
     note?: string | null;
+    /** Company wallet/instapay account the refund is paid from (deposit-like). */
+    fromAccount?: string | null;
   },
 ) {
   const prisma = getPrismaClient();
@@ -201,7 +203,12 @@ export async function setScCashPayoutPath(
   const customerName = String(input.customerName || row.customerName || "")
     .trim()
     .slice(0, 191);
-  const note = String(input.note || "").trim().slice(0, 2000) || null;
+  const fromAccount = String(input.fromAccount || "").trim().slice(0, 191);
+  if (!fromAccount) {
+    return { ok: false as const, message: "اختَر حساب الشركة المحوِّل منه." };
+  }
+  const userNote = String(input.note || "").trim();
+  const note = [`من حساب الشركة: ${fromAccount}`, userNote].filter(Boolean).join("\n").slice(0, 2000);
 
   await prisma.$executeRawUnsafe(
     `UPDATE ScTicket SET

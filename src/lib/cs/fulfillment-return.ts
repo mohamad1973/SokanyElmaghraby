@@ -194,9 +194,6 @@ export async function createFulfillmentFromOrder(input: {
     include: { answers: true },
   });
   if (!parent) return { ok: false as const, message: "الأوردر الأصلي غير موجود." };
-  if (parent.status !== CS_CONFIRMATION_STATUS.CONFIRMED && !parent.confirmedAt) {
-    return { ok: false as const, message: "الأوردر الأصلي لازم يكون محفوظ أولاً." };
-  }
 
   const parentTyped = parent as {
     shippingCompany?: string | null;
@@ -262,6 +259,28 @@ export async function createFulfillmentFromOrder(input: {
     return { ok: false as const, message: "بيانات العميل ناقصة (الاسم/التليفون/العنوان/المحافظة)." };
   }
 
+  const parentSaved =
+    parent.status === CS_CONFIRMATION_STATUS.CONFIRMED || Boolean(parent.confirmedAt);
+  if (!parentSaved) {
+    const canSoftConfirm =
+      Boolean(input.allowAnyParent) &&
+      (Boolean(parent.wooOrderId) || (phone.length >= 8 && address.length >= 3));
+    if (!canSoftConfirm) {
+      return {
+        ok: false as const,
+        message: "كمّل بيانات الأوردر أو احفظه من شيت التأكيد أولًا قبل الاسترجاع/الاستبدال.",
+      };
+    }
+    await prisma.csOrderConfirmation.update({
+      where: { id: parent.id },
+      data: {
+        status: CS_CONFIRMATION_STATUS.CONFIRMED,
+        confirmedAt: parent.confirmedAt || new Date(),
+        confirmedByAgentId: parent.confirmedByAgentId || input.agentId,
+      },
+    });
+  }
+
   const entered = signedMoney(input.collectAmount);
   // A return is a payout to the customer even if the amount was typed without a minus.
   const settlement = settlementOf(input.kind === "return" ? -Math.abs(entered) : entered);
@@ -322,7 +341,9 @@ export async function createFulfillmentFromOrder(input: {
     paymentState: "cod" as const,
     wooStatus: "processing",
     datePaid: null,
-    dateCreated: String(parentSnap.dateCreated || "").trim() || now.toISOString(),
+    // Child appears on today's orders roll; keep parent date for reference.
+    dateCreated: now.toISOString(),
+    parentDateCreated: String(parentSnap.dateCreated || "").trim() || null,
     number: wooOrderNumber,
     items,
     fulfillmentKind: input.kind,

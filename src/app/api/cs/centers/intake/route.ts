@@ -117,6 +117,7 @@ export async function POST(request: Request) {
     toMethod?: string | null;
     instapayName?: string | null;
     customerName?: string | null;
+    fromAccount?: string | null;
   } = {};
   try {
     body = (await request.json()) as typeof body;
@@ -230,6 +231,7 @@ export async function POST(request: Request) {
       instapayName: body.instapayName,
       customerName: body.customerName,
       note: body.note,
+      fromAccount: body.fromAccount,
     });
     if (!saved.ok) return NextResponse.json({ message: saved.message }, { status: 400 });
     return NextResponse.json({ ok: true, net: "net" in saved ? saved.net : undefined });

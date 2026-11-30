@@ -762,6 +762,175 @@ export function ReceiveAndShelfPanel({
   );
 }
 
+type CashPayoutRow = {
+  ticketId: number;
+  productName: string;
+  customerName: string;
+  toPhone: string;
+  toMethodLabel: string;
+  instapayName: string;
+  amount: number;
+  shippingDeduct: number;
+  net: number;
+  status: string;
+  statusLabel: string;
+  note: string;
+  wooOrderNumber: string;
+  centerName: string;
+  requestedAt: string | null;
+};
+
+function CashPayoutAccountsSection() {
+  const [status, setStatus] = useState<"pending" | "paid" | "all">("pending");
+  const [rows, setRows] = useState<CashPayoutRow[]>([]);
+  const [loading, setLoading] = useState(false);
+  const [busyId, setBusyId] = useState<number | null>(null);
+  const [message, setMessage] = useState("");
+
+  async function load(nextStatus = status) {
+    setLoading(true);
+    setMessage("");
+    try {
+      const res = await fetch(`/api/cs/cash-payout-report?status=${nextStatus}`, { cache: "no-store" });
+      const body = (await res.json()) as { message?: string; rows?: CashPayoutRow[] };
+      if (!res.ok) {
+        setMessage(body.message || "تعذر تحميل المرتدات.");
+        setRows([]);
+        return;
+      }
+      setRows(Array.isArray(body.rows) ? body.rows : []);
+    } catch {
+      setMessage("تعذر تحميل المرتدات.");
+      setRows([]);
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  useEffect(() => {
+    void load();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [status]);
+
+  async function markPaid(ticketId: number) {
+    setBusyId(ticketId);
+    setMessage("");
+    try {
+      const res = await fetch("/api/cs/cash-payout-report", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "mark-paid", ticketId }),
+      });
+      const body = (await res.json()) as { message?: string };
+      if (!res.ok) {
+        setMessage(body.message || "تعذر تعليم المدفوع.");
+        return;
+      }
+      setMessage("اتعلّم المرتد كمدفوع.");
+      await load();
+    } catch {
+      setMessage("تعذر تعليم المدفوع.");
+    } finally {
+      setBusyId(null);
+    }
+  }
+
+  return (
+    <section className="space-y-3 rounded-2xl border border-[#0D9488]/30 bg-white p-4 shadow-sm">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div>
+          <h3 className="text-sm font-extrabold text-[#14213D]">مرتد نقدي — مطلوب ندفعلهم</h3>
+          <p className="text-xs font-bold text-[#14213D]/65">
+            تحويلات حسابات الشركة للعميل من تذاكر الاستقبال. علّم مدفوع بعد التحويل.
+          </p>
+        </div>
+        <div className="flex flex-wrap gap-1">
+          {([
+            ["pending", "معلّق"],
+            ["paid", "مدفوع"],
+            ["all", "الكل"],
+          ] as const).map(([id, label]) => (
+            <button
+              key={id}
+              type="button"
+              onClick={() => setStatus(id)}
+              className={`rounded-full px-3 py-1 text-xs font-extrabold ${
+                status === id ? "bg-[#0D9488] text-white" : "bg-[#F5F5F0] text-[#14213D]"
+              }`}
+            >
+              {label}
+            </button>
+          ))}
+          <button
+            type="button"
+            onClick={() => void load()}
+            className="rounded-full bg-[#14213D] px-3 py-1 text-xs font-extrabold text-white"
+          >
+            تحديث
+          </button>
+        </div>
+      </div>
+      {message ? <p className="text-xs font-bold text-[#14213D]">{message}</p> : null}
+      {loading ? <p className="text-xs font-bold text-[#14213D]/60">جارٍ التحميل…</p> : null}
+      <ul className="space-y-2">
+        {rows.map((row) => (
+          <li
+            key={row.ticketId}
+            className="rounded-xl bg-[#F5F5F0] px-3 py-2 text-sm font-bold text-[#14213D]"
+          >
+            <div className="flex flex-wrap items-start justify-between gap-2">
+              <div className="space-y-0.5">
+                <p className="font-extrabold">
+                  تكت #{row.ticketId}
+                  {row.wooOrderNumber ? ` · أوردر #${row.wooOrderNumber}` : ""}
+                  {row.centerName ? ` · ${row.centerName}` : ""}
+                </p>
+                <p>
+                  {row.customerName}
+                  {row.toPhone ? (
+                    <>
+                      {" "}
+                      · <span dir="ltr">{row.toPhone}</span>
+                    </>
+                  ) : null}
+                  {row.toMethodLabel ? ` · ${row.toMethodLabel}` : ""}
+                  {row.instapayName ? ` · ${row.instapayName}` : ""}
+                </p>
+                <p>
+                  صافي {row.net} ج.م
+                  {row.amount ? ` (مرتد ${row.amount}` : ""}
+                  {row.shippingDeduct ? ` − شحن ${row.shippingDeduct}` : ""}
+                  {row.amount ? ")" : ""}
+                  {row.statusLabel ? ` · ${row.statusLabel}` : ""}
+                </p>
+                {row.productName ? <p className="text-xs text-[#14213D]/70">{row.productName}</p> : null}
+                {row.note ? <p className="text-xs text-[#14213D]/70 whitespace-pre-wrap">{row.note}</p> : null}
+              </div>
+              {row.status === "pending" ? (
+                <button
+                  type="button"
+                  disabled={busyId === row.ticketId}
+                  onClick={() => void markPaid(row.ticketId)}
+                  className="rounded-full bg-emerald-700 px-3 py-1.5 text-xs font-extrabold text-white disabled:opacity-60"
+                >
+                  {busyId === row.ticketId ? "…" : "تعليمفوع"}
+                </button>
+              ) : (
+                <span className="rounded-full bg-emerald-100 px-2 py-1 text-[10px] font-extrabold text-emerald-900">
+                  استرد
+                </span>
+              )}
+            </div>
+          </li>
+        ))}
+        {!loading && !rows.length ? (
+          <li className="text-xs font-bold text-[#14213D]/50">مفيش مرتدات في الحالة دي.</li>
+        ) : null}
+      </ul>
+    </section>
+  );
+}
+
 export function AccountingPanel({ rows }: { rows: PanelRow[] }) {
   const second = rows.filter(
     (row) =>
@@ -821,6 +990,7 @@ export function AccountingPanel({ rows }: { rows: PanelRow[] }) {
 
   return (
     <div className="space-y-4 p-4" dir="rtl">
+      <CashPayoutAccountsSection />
       <p className="text-sm font-bold text-[#14213D]/70">
         قوائم للترحيل على ERP المستقل (أوتليت وهالك) — بدون تحويل داخلي لمخزن العاشر.
       </p>

@@ -20,6 +20,14 @@ import {
   isScCustomerRequestId,
 } from "@/lib/cs/sc-customer-request";
 
+/** Same company accounts as deposit (money leaves from here to the customer). */
+const CASH_FROM_OPTIONS = [
+  { phone: "01000260262", method: "wallet" as const, label: "01000260262 — محفظة" },
+  { phone: "01000260262", method: "instapay" as const, label: "01000260262 — انستا" },
+  { phone: "01037333490", method: "wallet" as const, label: "01037333490 — محفظة" },
+  { phone: "01037333490", method: "instapay" as const, label: "01037333490 — انستا" },
+];
+
 type Access = {
   isAdmin?: boolean;
   isManager: boolean;
@@ -383,6 +391,7 @@ export function ScDeskClient() {
     toPhone: "",
     toMethod: "wallet" as "wallet" | "instapay",
     instapayName: "",
+    fromAccount: "",
     amount: 0,
     shippingDeduct: 0,
     note: "",
@@ -833,6 +842,11 @@ export function ScDeskClient() {
                     <p>{cashPayoutPathLabel(selected.cashPayoutPath)}</p>
                     {selected.cashPayoutPath === "accounts" ? (
                       <div className="mt-1 space-y-1 text-xs">
+                        <p className="font-extrabold text-emerald-800">
+                          {selected.cashRefundStatus === "paid"
+                            ? "العميل استرد فلوسه (مدفوع من حسابات الصيانة)"
+                            : "العميل هيسترد فلوسه — بانتظار حسابات الصيانة"}
+                        </p>
                         <p>
                           الحالة: {cashRefundStatusLabel(selected.cashRefundStatus) || "—"}
                           {selected.cashRefundNet != null ? ` · صافي ${selected.cashRefundNet} ج.م` : ""}
@@ -870,40 +884,50 @@ export function ScDeskClient() {
                 {access &&
                 (access.canReceive || access.canRefund || access.canInspect || access.isManager) &&
                 !(selected.cashRefundStatus === "paid" && !access.isAdmin) ? (
-                  <div className="flex flex-wrap gap-3">
+                  <div className="flex flex-wrap gap-4">
                     <label className="flex items-center gap-2 text-xs font-extrabold text-[#14213D]">
                       <input
-                        type="radio"
-                        name={`cash-path-${selected.id}`}
+                        type="checkbox"
                         className="size-4 accent-[#FCA311]"
                         checked={selected.cashPayoutPath === "carrier"}
                         disabled={loading}
-                        onChange={() =>
+                        onChange={(e) => {
+                          if (!e.target.checked) return;
                           void post(
                             { action: "cash-payout", ticketId: selected.id, path: "carrier" },
                             "اتسجّل مرتد شركة الشحن.",
-                          )
-                        }
+                          );
+                        }}
                       />
-                      مرتد نقدي تبع شركة الشحن
+                      من شركة الشحن
                     </label>
                     <label className="flex items-center gap-2 text-xs font-extrabold text-[#14213D]">
                       <input
-                        type="radio"
-                        name={`cash-path-${selected.id}`}
+                        type="checkbox"
                         className="size-4 accent-[#FCA311]"
-                        checked={selected.cashPayoutPath === "accounts"}
+                        checked={selected.cashPayoutPath === "accounts" || cashModalOpen}
                         disabled={loading}
-                        onChange={() => {
+                        onChange={(e) => {
+                          if (!e.target.checked) return;
+                          const priorFrom = String(selected.cashRefundNote || "")
+                            .split("\n")
+                            .find((line) => line.startsWith("من حساب الشركة:"))
+                            ?.replace("من حساب الشركة:", "")
+                            .trim();
                           setCashForm({
                             customerName: selected.cashRefundCustomerName || selected.customerName || "",
                             toPhone: selected.cashRefundToPhone || selected.customerPhone || "",
                             toMethod:
                               selected.cashRefundToMethod === "instapay" ? "instapay" : "wallet",
                             instapayName: selected.cashRefundInstapayName || "",
+                            fromAccount: priorFrom || CASH_FROM_OPTIONS[0]?.label || "",
                             amount: Number(selected.cashRefundAmount) || 0,
                             shippingDeduct: Number(selected.cashRefundShippingDeduct) || 0,
-                            note: selected.cashRefundNote || "",
+                            note: String(selected.cashRefundNote || "")
+                              .split("\n")
+                              .filter((line) => !line.startsWith("من حساب الشركة:"))
+                              .join("\n")
+                              .trim(),
                           });
                           setCashModalOpen(true);
                           void fetch("/api/cs/centers/intake", {
@@ -928,7 +952,7 @@ export function ScDeskClient() {
                             .catch(() => undefined);
                         }}
                       />
-                      مرتد نقدي (حساباتنا)
+                      من حسابات الشركة
                     </label>
                   </div>
                 ) : null}
@@ -1248,11 +1272,25 @@ export function ScDeskClient() {
       {cashModalOpen && selected ? (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4" dir="rtl">
           <div className="max-h-[90vh] w-full max-w-md overflow-y-auto rounded-2xl bg-white p-4 shadow-xl">
-            <p className="text-sm font-extrabold text-[#14213D]">مرتد نقدي — بيانات التحويل للعميل</p>
+            <p className="text-sm font-extrabold text-[#14213D]">مرتد نقدي — بيانات التحويل (زي الديبوزت)</p>
             <p className="mt-1 text-xs font-bold text-[#14213D]/70">
-              زي الديبوزت لكن التحويل من حساباتنا للعميل. بعد الحفظ يدخل تقرير مطلوب ندفعلهم.
+              التحويل من حساب الشركة للعميل. بعد الحفظ يظهر في حسابات الصيانة للدفع.
             </p>
             <div className="mt-3 space-y-2">
+              <label className="block text-xs font-extrabold text-[#14213D]">
+                من حساب الشركة
+                <select
+                  className={`${FIELD} mt-1`}
+                  value={cashForm.fromAccount}
+                  onChange={(e) => setCashForm({ ...cashForm, fromAccount: e.target.value })}
+                >
+                  {CASH_FROM_OPTIONS.map((opt) => (
+                    <option key={opt.label} value={opt.label}>
+                      {opt.label}
+                    </option>
+                  ))}
+                </select>
+              </label>
               <label className="block text-xs font-extrabold text-[#14213D]">
                 اسم العميل
                 <input
@@ -1337,7 +1375,7 @@ export function ScDeskClient() {
             <div className="mt-4 flex flex-wrap gap-2">
               <button
                 type="button"
-                disabled={loading}
+                disabled={loading || !cashForm.fromAccount}
                 className="h-10 rounded-xl bg-[#FCA311] px-4 text-sm font-extrabold text-black disabled:opacity-60"
                 onClick={async () => {
                   const ok = await post(
@@ -1351,14 +1389,15 @@ export function ScDeskClient() {
                       toMethod: cashForm.toMethod,
                       instapayName: cashForm.instapayName,
                       customerName: cashForm.customerName,
+                      fromAccount: cashForm.fromAccount,
                       note: cashForm.note,
                     },
-                    "اتسجّل المرتد في مطلوب ندفعلهم.",
+                    "اتسجّل المرتد في حسابات الصيانة.",
                   );
                   if (ok) setCashModalOpen(false);
                 }}
               >
-                حفظ وإرسال للمحاسبة
+                حفظ وإرسال لحسابات الصيانة
               </button>
               <button
                 type="button"
