@@ -1032,6 +1032,18 @@ export function serializeCsQueueItem(row: {
   const parentWooOrderNumber = String(
     (raw as { parentWooOrderNumber?: string } | null)?.parentWooOrderNumber || "",
   ).trim() || null;
+  const partialRaw = (raw as { partialDelivery?: Record<string, unknown> } | null)?.partialDelivery;
+  const partialDelivery =
+    partialRaw && typeof partialRaw === "object"
+      ? {
+          successTotal:
+            partialRaw.successTotal == null ? null : Number(partialRaw.successTotal),
+          refuseTotal: partialRaw.refuseTotal == null ? null : Number(partialRaw.refuseTotal),
+          refusedChildId:
+            partialRaw.refusedChildId == null ? null : Number(partialRaw.refusedChildId),
+          refusedWooOrderNumber: String(partialRaw.refusedWooOrderNumber || "").trim() || null,
+        }
+      : null;
 
   return {
     id: row.id,
@@ -1047,6 +1059,7 @@ export function serializeCsQueueItem(row: {
     fulfillmentKind,
     parentConfirmationId: parentConfirmationId || null,
     parentWooOrderNumber,
+    partialDelivery,
     depositAmount: serializeDepositAmount(row.depositAmount),
     depositPaid: Boolean(row.depositPaid),
     depositPayMethod: normalizeDepositPayMethod(row.depositPayMethod),

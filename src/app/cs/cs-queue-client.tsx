@@ -20,6 +20,7 @@ import {
   type CsPaymentState,
 } from "@/lib/cs/order-window";
 import { OrderSalahiaChip } from "@/components/cs/order-salahia";
+import { PartialDeliveryModal } from "@/components/cs/partial-delivery-modal";
 import { parseWooOrderNumber } from "@/lib/cs/assignments-client";
 import {
   formatCutoffClock12,
@@ -43,6 +44,12 @@ export type CsQueueItem = {
   fulfillmentKind?: "return" | "exchange" | null;
   parentConfirmationId?: number | null;
   parentWooOrderNumber?: string | null;
+  partialDelivery?: {
+    successTotal: number | null;
+    refuseTotal: number | null;
+    refusedChildId: number | null;
+    refusedWooOrderNumber: string | null;
+  } | null;
   depositAmount?: number | null;
   depositPaid?: boolean;
   depositApprovalStatus?: string | null;
@@ -145,6 +152,17 @@ function formatOrderNames(item: CsQueueItem) {
 
 function sheetPieceCount(item: CsQueueItem) {
   return (item.customerSnapshot?.items || []).reduce((sum, line) => sum + lineQuantity(line.quantity), 0);
+}
+
+function sheetLineCount(item: CsQueueItem) {
+  return (item.customerSnapshot?.items || []).filter((line) => String(line.name || "").trim()).length;
+}
+
+function orderItemsBadgeLabel(item: CsQueueItem) {
+  const lines = sheetLineCount(item);
+  const pieces = sheetPieceCount(item);
+  if (!lines && !pieces) return "";
+  return `${lines} أصناف · ${pieces} قطعة`;
 }
 
 function sheetDepositNet(item: CsQueueItem) {
@@ -493,8 +511,8 @@ function searchableText(item: CsQueueItem) {
     .toLowerCase();
 }
 
-function matchesSearchQuery(item: CsQueueItem, rawQuery: string) {
-  const q = rawQuery.trim().toLowerCase();
+function matchesOneSearchToken(item: CsQueueItem, rawToken: string) {
+  const q = rawToken.trim().toLowerCase();
   if (!q) return true;
   const hay = searchableText(item);
   if (hay.includes(q)) return true;
@@ -505,6 +523,16 @@ function matchesSearchQuery(item: CsQueueItem, rawQuery: string) {
     if (String(item.wooOrderNumber).includes(qDigits) || String(item.wooOrderId).includes(qDigits)) return true;
   }
   return false;
+}
+
+function matchesSearchQuery(item: CsQueueItem, rawQuery: string) {
+  const tokens = rawQuery
+    .trim()
+    .split(/\s+/)
+    .map((part) => part.trim())
+    .filter(Boolean);
+  if (!tokens.length) return true;
+  return tokens.some((token) => matchesOneSearchToken(item, token));
 }
 
 function normalizeFilterStatus(status: string) {
@@ -869,6 +897,8 @@ export function CsQueueClient({
   const [addOrders, setAddOrders] = useState("");
   const [addMatches, setAddMatches] = useState<TemimaAddMatch[]>([]);
   const [selectedAddIds, setSelectedAddIds] = useState<number[]>([]);
+  const [selectedWaybillIds, setSelectedWaybillIds] = useState<number[]>([]);
+  const [bulkWaybillBusy, setBulkWaybillBusy] = useState(false);
   const [addSearchState, setAddSearchState] = useState<"idle" | "loading" | "done">("idle");
   const addSearchSeq = useRef(0);
   const [sheetEditBusy, setSheetEditBusy] = useState(false);
@@ -877,6 +907,7 @@ export function CsQueueClient({
   const [extraCarriers, setExtraCarriers] = useState<Array<{ code: string; nameAr: string }>>([]);
   const [savingHandId, setSavingHandId] = useState<number | null>(null);
   const [markingId, setMarkingId] = useState<number | null>(null);
+  const [partialTarget, setPartialTarget] = useState<{ id: number; wooOrderNumber: string } | null>(null);
   const [editingStatusId, setEditingStatusId] = useState<number | null>(null);
   const reopenArmed = useRef<{ id: number; at: number } | null>(null);
 
@@ -1111,6 +1142,108 @@ export function CsQueueClient({
     }
     return list;
   }, [baseFiltered, dupMeta, draft.duplicates, isSupervisor, isCourierSupervisor, sheetTab]);
+
+  const visibleWaybillIds = useMemo(() => filtered.map((item) => item.id), [filtered]);
+  const allVisibleWaybillsSelected =
+    visibleWaybillIds.length > 0 && visibleWaybillIds.every((id) => selectedWaybillIds.includes(id));
+
+  function toggleWaybillSelect(id: number) {
+    setSelectedWaybillIds((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
+  }
+
+  function toggleSelectAllVisibleWaybills() {
+    setSelectedWaybillIds((prev) => {
+      if (visibleWaybillIds.length && visibleWaybillIds.every((id) => prev.includes(id))) {
+        return prev.filter((id) => !visibleWaybillIds.includes(id));
+      }
+      return [...new Set([...prev, ...visibleWaybillIds])];
+    });
+  }
+
+  async function printSelectedWaybills() {
+    if (bulkWaybillBusy || !selectedWaybillIds.length) return;
+    setBulkWaybillBusy(true);
+    setMessage("");
+    try {
+      const res = await fetch("/api/cs/waybills/bulk-print", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ confirmationIds: selectedWaybillIds }),
+      });
+      const data = (await res.json().catch(() => ({}))) as {
+        message?: string;
+        sokany?: Array<{ confirmationId: number; packageIndex: number | null }>;
+        bosta?: Array<{ confirmationId: number; tracking: string }>;
+        skipped?: Array<{ confirmationId: number; wooOrderNumber: string; reason: string }>;
+      };
+      if (!res.ok) {
+        setMessage(data.message || "تعذر تجهيز طباعة البوالص.");
+        return;
+      }
+      const sokany = Array.isArray(data.sokany) ? data.sokany : [];
+      const bosta = Array.isArray(data.bosta) ? data.bosta : [];
+      const skipped = Array.isArray(data.skipped) ? data.skipped : [];
+      let opened = 0;
+
+      if (sokany.length) {
+        const items = sokany
+          .map((row) =>
+            row.packageIndex ? `${row.confirmationId}:${row.packageIndex}` : String(row.confirmationId),
+          )
+          .join(",");
+        const popup = window.open(
+          `/cs/print/sokany-awb/batch?items=${encodeURIComponent(items)}`,
+          "sokany-awb-batch",
+          "noopener,noreferrer,width=520,height=780",
+        );
+        if (popup) opened += sokany.length;
+        else setMessage("المتصفح منع نافذة طباعة سوكاني. اسمح بالنوافذ المنبثقة.");
+      }
+
+      if (bosta.length) {
+        const pdfRes = await fetch("/api/cs/waybills/bulk-bosta-awb", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            trackings: bosta.map((row) => row.tracking),
+            confirmationIds: [...new Set(bosta.map((row) => row.confirmationId))],
+          }),
+        });
+        if (!pdfRes.ok) {
+          const err = (await pdfRes.json().catch(() => ({}))) as { message?: string };
+          setMessage(err.message || "تعذر طباعة بوالص بوسطة.");
+        } else {
+          const blob = await pdfRes.blob();
+          const url = URL.createObjectURL(blob);
+          const popup = window.open(url, "bosta-awb-batch", "noopener,noreferrer,width=720,height=900");
+          if (popup) {
+            opened += bosta.length;
+            window.setTimeout(() => {
+              try {
+                popup.print();
+              } catch {
+                /* ignore */
+              }
+            }, 700);
+          } else {
+            setMessage("المتصفح منع نافذة طباعة بوسطة. اسمح بالنوافذ المنبثقة.");
+          }
+        }
+      }
+
+      const skipText = skipped.length
+        ? ` · تخطي ${skipped.length}${skipped[0] ? ` (مثل #${skipped[0].wooOrderNumber})` : ""}`
+        : "";
+      if (opened || skipped.length) {
+        setMessage(`طباعة بوالص: جاهز ${opened}${skipText}`);
+      } else if (!sokany.length && !bosta.length) {
+        setMessage(skipped[0]?.reason || "مفيش بوالص جاهزة للطباعة في المحدد.");
+      }
+    } finally {
+      setBulkWaybillBusy(false);
+    }
+  }
+
 
   const printRows = useMemo(() => {
     const source = sheetPrintRows
@@ -1986,7 +2119,7 @@ export function CsQueueClient({
           <input
             value={draft.query}
             onChange={(e) => patchDraft({ query: e.target.value })}
-            placeholder="بحث: موبايل، اسم، عنوان، منتج..."
+            placeholder="بحث: موبايل / تراك / أوردر — مسافة بين الأرقام…"
             className={`${FILTER_CONTROL} col-span-2 sm:col-span-3 lg:col-span-2 xl:col-span-2`}
           />
           <select
@@ -2010,14 +2143,20 @@ export function CsQueueClient({
                 <option value="COURIER_POSTPONED">تأجيل</option>
                 <option value="UNDISTRIBUTED">لم يوزع</option>
               </>
+            ) : isHomeConfirmOnly ? (
+              <>
+                <option value="PENDING">جديد</option>
+                <option value="IN_PROGRESS">جاري</option>
+                <option value="FAILED_CONTACT">لم يرد</option>
+              </>
             ) : (
               <>
-            <option value="PENDING">جديد</option>
-            <option value="IN_PROGRESS">جاري</option>
-            <option value="CONFIRMED">تم الحفظ</option>
-            <option value="FAILED_CONTACT">لم يرد</option>
-            <option value="CANCELLED">لاغى</option>
-            <option value="DISTRIBUTED">موزع</option>
+                <option value="PENDING">جديد</option>
+                <option value="IN_PROGRESS">جاري</option>
+                <option value="CONFIRMED">تم الحفظ</option>
+                <option value="FAILED_CONTACT">لم يرد</option>
+                <option value="CANCELLED">لاغى</option>
+                <option value="DISTRIBUTED">موزع</option>
               </>
             )}
           </select>
@@ -2233,6 +2372,27 @@ export function CsQueueClient({
       {message ? (
         <p className="no-print rounded-xl bg-[#14213D] px-3 py-2 text-sm font-bold text-white">{message}</p>
       ) : null}
+
+      <div className="no-print flex flex-wrap items-center gap-2 rounded-2xl bg-white px-3 py-2 shadow ring-1 ring-[#14213D]/10">
+        <label className="flex items-center gap-2 text-xs font-extrabold text-[#14213D]">
+          <input
+            type="checkbox"
+            className="size-4 accent-[#FCA311]"
+            checked={allVisibleWaybillsSelected}
+            onChange={() => toggleSelectAllVisibleWaybills()}
+          />
+          تعليم الكل ({visibleWaybillIds.length})
+        </label>
+        <span className="text-xs font-bold text-[#14213D]/70">محدد: {selectedWaybillIds.length}</span>
+        <button
+          type="button"
+          disabled={bulkWaybillBusy || !selectedWaybillIds.length}
+          onClick={() => void printSelectedWaybills()}
+          className="h-9 rounded-lg bg-[#059669] px-3 text-xs font-extrabold text-white disabled:opacity-60"
+        >
+          {bulkWaybillBusy ? "جاري التجهيز…" : "طباعة بوالص"}
+        </button>
+      </div>
 
       {sheetTab === "sheet" && sheetDay && (canEditTemimaSheet || canReopenTemimaSheet || isCourierSupervisor || sheetFrozen) ? (
         <form
@@ -2530,12 +2690,27 @@ export function CsQueueClient({
                   }`}
                 >
                   <div className="flex flex-col gap-0.5">
+                    <label className="mb-0.5 flex w-fit items-center gap-1 text-[10px] font-extrabold text-[#14213D]/70">
+                      <input
+                        type="checkbox"
+                        className="size-4 accent-[#FCA311]"
+                        checked={selectedWaybillIds.includes(item.id)}
+                        onChange={() => toggleWaybillSelect(item.id)}
+                        aria-label="اختيار للطباعة"
+                      />
+                      طباعة
+                    </label>
                     <span className={`w-fit rounded-full px-2 py-0.5 text-[11px] ${meta.className}`}>{meta.label}</span>
                     {returnedPostponed ? (
                       <span className="text-xs font-extrabold text-orange-800">مؤجل</span>
                     ) : null}
                     <span className="flex flex-wrap items-center gap-2 text-base font-extrabold">
                       #{item.wooOrderNumber}
+                      {orderItemsBadgeLabel(item) ? (
+                        <span className="rounded-full bg-[#14213D]/10 px-2 py-0.5 text-[10px] font-extrabold text-[#14213D]">
+                          {orderItemsBadgeLabel(item)}
+                        </span>
+                      ) : null}
                       <OrderSalahiaChip confirmationId={item.id} />
                       {item.fulfillmentKind ? (
                         <span className="rounded-full bg-[#FCA311]/25 px-2 py-0.5 text-[10px] font-extrabold text-[#14213D]">
@@ -2616,6 +2791,29 @@ export function CsQueueClient({
                             </button>
                           );
                         })}
+                        {!item.parentConfirmationId && !item.partialDelivery ? (
+                          <button
+                            type="button"
+                            disabled={!canPressOfficial || markingId === item.id}
+                            onClick={() =>
+                              setPartialTarget({ id: item.id, wooOrderNumber: item.wooOrderNumber })
+                            }
+                            className="rounded-lg bg-[#14213D] px-2 py-1 text-[11px] font-extrabold text-white disabled:opacity-60"
+                          >
+                            تسليم جزئي
+                          </button>
+                        ) : null}
+                        {item.partialDelivery ? (
+                          <span className="rounded-lg bg-[#FCA311]/30 px-2 py-1 text-[11px] font-extrabold text-[#14213D]">
+                            جزئي
+                            {item.partialDelivery.successTotal != null
+                              ? ` · نجاح ${item.partialDelivery.successTotal}`
+                              : ""}
+                            {item.partialDelivery.refusedWooOrderNumber
+                              ? ` · رفض #${item.partialDelivery.refusedWooOrderNumber}`
+                              : ""}
+                          </span>
+                        ) : null}
                       </div>
                     ) : null}
                     {item.status === "CONFIRMED" && item.confirmedAt ? (
@@ -3087,6 +3285,17 @@ export function CsQueueClient({
           }
         }
       `}</style>
+      <PartialDeliveryModal
+        open={Boolean(partialTarget)}
+        confirmationId={partialTarget?.id || 0}
+        wooOrderNumber={partialTarget?.wooOrderNumber}
+        apiPath="/api/cs/courier-dispatch"
+        onClose={() => setPartialTarget(null)}
+        onSaved={(text) => {
+          setMessage(text);
+          window.location.reload();
+        }}
+      />
     </div>
   );
 }

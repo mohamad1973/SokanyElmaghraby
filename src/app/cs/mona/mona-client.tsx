@@ -3,6 +3,8 @@
 import Link from "next/link";
 import { Fragment, useCallback, useEffect, useRef, useState } from "react";
 
+import { PartialDeliveryModal } from "@/components/cs/partial-delivery-modal";
+
 type Outcome = "delivered" | "refused" | "postponed";
 
 type OrderCard = {
@@ -32,6 +34,12 @@ type OrderCard = {
   fulfillmentKind?: "return" | "exchange" | null;
   parentConfirmationId?: number | null;
   parentWooOrderNumber?: string | null;
+  partialDelivery?: {
+    successTotal: number | null;
+    refuseTotal: number | null;
+    refusedChildId: number | null;
+    refusedWooOrderNumber: string | null;
+  } | null;
 };
 
 type LedgerLine = {
@@ -479,6 +487,7 @@ function CourierInvoice({
   onDraft,
   onSaveDay,
   onOfficial,
+  onPartial,
   onUnassign,
   onLarge,
   onInvoice,
@@ -497,6 +506,7 @@ function CourierInvoice({
     amounts: { collected: number | null; shipping: number | null; remitted: number | null },
   ) => void;
   onOfficial?: (confirmationId: number, result: "delivered" | "refused" | "postponed" | null) => void;
+  onPartial?: (order: OrderCard) => void;
   onUnassign?: (confirmationId: number) => void;
   onLarge?: (confirmationId: number, isLarge: boolean) => void;
   onInvoice?: (confirmationId: number, invoiceNumber: string) => void;
@@ -648,6 +658,23 @@ function CourierInvoice({
                           <option value="refused">الغاء</option>
                           <option value="postponed">مؤجل</option>
                         </select>
+                        {!order.parentConfirmationId && !order.partialDelivery && !order.official ? (
+                          <button
+                            type="button"
+                            onClick={() => onPartial?.(order)}
+                            className="mt-1 rounded-lg bg-[#14213D] px-2 py-1 text-[10px] font-extrabold text-white"
+                          >
+                            تسليم جزئي
+                          </button>
+                        ) : null}
+                        {order.partialDelivery ? (
+                          <span className="mt-1 block w-fit rounded bg-[#FCA311]/30 px-1.5 py-0.5 text-[10px] font-extrabold text-[#14213D]">
+                            جزئي
+                            {order.partialDelivery.refusedWooOrderNumber
+                              ? ` · #${order.partialDelivery.refusedWooOrderNumber}`
+                              : ""}
+                          </span>
+                        ) : null}
                         {order.outcome === "delivered" ? (
                           <span className="mt-1 block w-fit rounded bg-emerald-100 px-1.5 py-0.5 text-[10px] font-extrabold text-emerald-900">
                             تم بنجاح
@@ -787,6 +814,15 @@ function OrderDetails({ order }: { order: OrderCard }) {
         </ul>
       ) : null}
       <p className="font-extrabold">تحصيل {egp(order.cashAmount)} ج.م</p>
+      {order.partialDelivery ? (
+        <p className="text-xs font-extrabold text-[#14213D]">
+          تسليم جزئي
+          {order.partialDelivery.successTotal != null ? ` · نجاح ${order.partialDelivery.successTotal}` : ""}
+          {order.partialDelivery.refusedWooOrderNumber
+            ? ` · رفض #${order.partialDelivery.refusedWooOrderNumber}`
+            : ""}
+        </p>
+      ) : null}
     </div>
   );
 }
@@ -795,10 +831,12 @@ function CourierCard({
   order,
   onPost,
   canAct,
+  onPartial,
 }: {
   order: OrderCard;
   onPost: (body: Record<string, unknown>) => Promise<boolean>;
   canAct: boolean;
+  onPartial: (order: OrderCard) => void;
 }) {
   const [reason, setReason] = useState("");
   const [askingRefuse, setAskingRefuse] = useState(false);
@@ -820,6 +858,15 @@ function CourierCard({
         <p className="text-sm font-extrabold text-red-800">تم الرفض{order.refusalReason ? `: ${order.refusalReason}` : ""}</p>
       ) : null}
       {order.outcome === "postponed" ? <p className="text-sm font-extrabold text-orange-800">تأجيل</p> : null}
+      {order.partialDelivery ? (
+        <p className="text-xs font-extrabold text-[#14213D]">
+          تسليم جزئي
+          {order.partialDelivery.successTotal != null ? ` · نجاح ${order.partialDelivery.successTotal}` : ""}
+          {order.partialDelivery.refusedWooOrderNumber
+            ? ` · رفض #${order.partialDelivery.refusedWooOrderNumber}`
+            : ""}
+        </p>
+      ) : null}
       {locked ? null : (
         <div className="flex flex-wrap gap-2">
           <button
@@ -829,6 +876,15 @@ function CourierCard({
           >
             تم التسليم
           </button>
+          {!order.parentConfirmationId && !order.partialDelivery ? (
+            <button
+              type="button"
+              onClick={() => onPartial(order)}
+              className="rounded-xl bg-[#14213D] px-3 py-2 text-sm font-extrabold text-white"
+            >
+              تسليم جزئي
+            </button>
+          ) : null}
           <button
             type="button"
             onClick={() => setAskingRefuse((open) => !open)}
@@ -967,6 +1023,7 @@ export function MonaCourierPanel({
   const [dayDrafts, setDayDrafts] = useState<Record<string, DayDraft>>({});
   /** Courier phone: defaults to today; not persisted across visits. */
   const [courierDay, setCourierDay] = useState(cairoToday);
+  const [partialTarget, setPartialTarget] = useState<{ id: number; wooOrderNumber: string } | null>(null);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -1192,6 +1249,7 @@ export function MonaCourierPanel({
                     rememberOfficial(confirmationId, previous.official, previous.isLarge);
                   });
                 }}
+                onPartial={(order) => setPartialTarget({ id: order.id, wooOrderNumber: order.wooOrderNumber })}
                 onLarge={(confirmationId, isLarge) => void post({ action: "large", confirmationId, isLarge })}
                 onUnassign={(confirmationId) => void post({ action: "unassign", confirmationId, courierId: line.courierId })}
               />
@@ -1273,13 +1331,30 @@ export function MonaCourierPanel({
       {mode === "courier" ? (
         <div className="grid gap-3">
           {orders.map((order) => (
-            <CourierCard key={order.id} order={order} onPost={post} canAct />
+            <CourierCard
+              key={order.id}
+              order={order}
+              onPost={post}
+              canAct
+              onPartial={(item) => setPartialTarget({ id: item.id, wooOrderNumber: item.wooOrderNumber })}
+            />
           ))}
         </div>
       ) : null}
       {mode === "courier" && desk && !orders.length ? (
         <p className="text-sm font-bold text-[#14213D]/70">مفيش أوردرات في اليوم ده.</p>
       ) : null}
+      <PartialDeliveryModal
+        open={Boolean(partialTarget)}
+        confirmationId={partialTarget?.id || 0}
+        wooOrderNumber={partialTarget?.wooOrderNumber}
+        apiPath="/api/cs/mona-couriers"
+        onClose={() => setPartialTarget(null)}
+        onSaved={(text) => {
+          setMessage(text);
+          void load();
+        }}
+      />
     </section>
   );
 }

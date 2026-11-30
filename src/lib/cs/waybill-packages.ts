@@ -1,0 +1,746 @@
+import "server-only";
+
+import { getPrismaClient } from "@/lib/db";
+import { waybillOrSettlementCollectSplit } from "@/lib/cs/order-window";
+import { usesSokanyWaybillPrint } from "@/lib/cs/sokany-waybill-types";
+import {
+  buildSokanyTracking,
+  code128Svg,
+  ensureSokanyAwbTables,
+  getCsCarrierByCode,
+  toSokanyPrintPayload,
+} from "@/lib/cs/sokany-waybill";
+import { stampCsActorOnNotes } from "@/lib/cs/bosta-waybill";
+import { createBostaDelivery } from "@/lib/shipping/bosta-client";
+import { getAdminOrder } from "@/lib/orders";
+
+export type WaybillPackageLine = {
+  index: number;
+  name: string;
+  quantity: number;
+  lineTotal: number;
+  sku: string;
+};
+
+export type WaybillPackageAllocation = {
+  lineIndex: number;
+  quantity: number;
+};
+
+export type WaybillPackageRow = {
+  id: number;
+  confirmationId: number;
+  packageIndex: number;
+  tracking: string;
+  carrierCode: string;
+  provider: "bosta" | "sokany";
+  cod: number;
+  description: string;
+  itemsCount: number;
+  lines: WaybillPackageLine[];
+  bostaDeliveryId: string | null;
+  status: string;
+  printedAt: string | null;
+  packageCount: number;
+};
+
+export function catalogTotalUnits(lines: WaybillPackageLine[]) {
+  return lines.reduce((sum, line) => sum + Math.max(1, Math.floor(Number(line.quantity) || 1)), 0);
+}
+
+function sliceCatalogLine(line: WaybillPackageLine, quantity: number): WaybillPackageLine {
+  const qty = Math.max(1, Math.floor(quantity));
+  const unit = line.quantity > 0 ? line.lineTotal / line.quantity : 0;
+  return {
+    index: line.index,
+    name: line.name,
+    quantity: qty,
+    lineTotal: Math.round(unit * qty * 100) / 100,
+    sku: line.sku,
+  };
+}
+
+let tableReady: Promise<void> | null = null;
+
+export async function ensureWaybillPackageTable() {
+  if (!tableReady) {
+    tableReady = (async () => {
+      const prisma = getPrismaClient();
+      if (!prisma) return;
+      await prisma.$executeRawUnsafe(`
+        CREATE TABLE IF NOT EXISTS \`CsWaybillPackage\` (
+          \`id\` INT NOT NULL AUTO_INCREMENT,
+          \`confirmationId\` INT NOT NULL,
+          \`packageIndex\` INT NOT NULL,
+          \`tracking\` VARCHAR(64) NOT NULL,
+          \`carrierCode\` VARCHAR(32) NOT NULL,
+          \`provider\` VARCHAR(16) NOT NULL,
+          \`cod\` DECIMAL(12,2) NOT NULL DEFAULT 0,
+          \`description\` TEXT NOT NULL,
+          \`itemsCount\` INT NOT NULL DEFAULT 1,
+          \`lines\` JSON NOT NULL,
+          \`bostaDeliveryId\` VARCHAR(64) NULL,
+          \`status\` VARCHAR(24) NOT NULL DEFAULT 'draft',
+          \`printedAt\` DATETIME(3) NULL,
+          \`createdAt\` DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+          \`updatedAt\` DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3) ON UPDATE CURRENT_TIMESTAMP(3),
+          PRIMARY KEY (\`id\`),
+          UNIQUE KEY \`CsWaybillPackage_tracking_key\` (\`tracking\`),
+          UNIQUE KEY \`CsWaybillPackage_conf_pkg\` (\`confirmationId\`, \`packageIndex\`),
+          INDEX \`CsWaybillPackage_confirmationId_idx\` (\`confirmationId\`)
+        ) DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci
+      `);
+      try {
+        await prisma.$executeRawUnsafe(
+          `ALTER TABLE \`CsWaybillPackage\` ADD COLUMN \`printedAt\` DATETIME(3) NULL`,
+        );
+      } catch {
+        /* column already exists */
+      }
+    })().catch((error) => {
+      tableReady = null;
+      throw error;
+    });
+  }
+  await tableReady;
+}
+
+function moneyOf(value: unknown) {
+  const n = Number(String(value ?? "").replace(/,/g, "").replace(/[^\d.-]/g, ""));
+  return Number.isFinite(n) && n >= 0 ? Math.round(n * 100) / 100 : 0;
+}
+
+export function extractOrderLines(snapshot: Record<string, unknown> | null | undefined): WaybillPackageLine[] {
+  const items = Array.isArray(snapshot?.items) ? (snapshot!.items as Array<Record<string, unknown>>) : [];
+  const lines: WaybillPackageLine[] = [];
+  items.forEach((item, index) => {
+    if (!item || typeof item !== "object") return;
+    const role = String(item.role || "").trim();
+    if (role === "returning") return;
+    const name = String(item.name || "").replace(/\s+/g, " ").trim();
+    if (!name) return;
+    const quantity = Math.max(1, Math.floor(Number(item.quantity) || 1));
+    let lineTotal = moneyOf(item.total);
+    if (lineTotal <= 0) {
+      const unit = moneyOf(item.price ?? item.unitPrice);
+      lineTotal = Math.round(unit * quantity * 100) / 100;
+    }
+    lines.push({
+      index,
+      name,
+      quantity,
+      lineTotal,
+      sku: String(item.sku || "").trim(),
+    });
+  });
+  return lines;
+}
+
+export function allocatePackageCods(
+  packages: Array<{ lines: WaybillPackageLine[] }>,
+  netCollect: number,
+): number[] {
+  const net = Math.max(0, Math.round(Number(netCollect) * 100) / 100);
+  const weights = packages.map((pkg) => {
+    const sum = pkg.lines.reduce((acc, line) => acc + Math.max(0, line.lineTotal), 0);
+    return sum > 0 ? sum : pkg.lines.reduce((acc, line) => acc + Math.max(1, line.quantity), 0);
+  });
+  const weightTotal = weights.reduce((a, b) => a + b, 0);
+  if (weightTotal <= 0 || packages.length === 0) return packages.map(() => 0);
+  const codes: number[] = [];
+  let assigned = 0;
+  for (let i = 0; i < packages.length; i += 1) {
+    if (i === packages.length - 1) {
+      codes.push(Math.round((net - assigned) * 100) / 100);
+      break;
+    }
+    const share = Math.round(((net * weights[i]) / weightTotal) * 100) / 100;
+    codes.push(share);
+    assigned += share;
+  }
+  return codes;
+}
+
+function describeLines(lines: WaybillPackageLine[]) {
+  const parts = lines.map((line) => (line.quantity > 1 ? `${line.name} ×${line.quantity}` : line.name));
+  const count = lines.reduce((acc, line) => acc + line.quantity, 0);
+  return {
+    description: parts.join(" — ").replace(/\s+/g, " ").trim().slice(0, 500) || "شحنة مقسّمة",
+    itemsCount: Math.max(1, count || 1),
+  };
+}
+
+export function buildPackageTracking(input: {
+  provider: "bosta" | "sokany";
+  carrierCode: string;
+  wooOrderNumber: string;
+  packageIndex: number;
+}) {
+  const order = String(input.wooOrderNumber || "").replace(/^#/, "").replace(/\s+/g, "").slice(0, 28) || "0";
+  if (input.provider === "sokany") {
+    const base = buildSokanyTracking(input.carrierCode, order);
+    return `${base}-P${input.packageIndex}`;
+  }
+  return `WB-${order}-P${input.packageIndex}`;
+}
+
+function mapRow(row: {
+  id: number | bigint;
+  confirmationId: number | bigint;
+  packageIndex: number | bigint;
+  tracking: string;
+  carrierCode: string;
+  provider: string;
+  cod: unknown;
+  description: string;
+  itemsCount: number | bigint;
+  lines: unknown;
+  bostaDeliveryId: string | null;
+  status: string;
+  printedAt?: Date | string | null;
+  packageCount?: number;
+}): WaybillPackageRow {
+  let lines: WaybillPackageLine[] = [];
+  try {
+    const parsed = typeof row.lines === "string" ? JSON.parse(row.lines) : row.lines;
+    if (Array.isArray(parsed)) lines = parsed as WaybillPackageLine[];
+  } catch {
+    lines = [];
+  }
+  const printedRaw = row.printedAt;
+  const printedAt =
+    printedRaw instanceof Date
+      ? printedRaw.toISOString()
+      : printedRaw
+        ? String(printedRaw)
+        : null;
+  return {
+    id: Number(row.id),
+    confirmationId: Number(row.confirmationId),
+    packageIndex: Number(row.packageIndex),
+    tracking: row.tracking,
+    carrierCode: row.carrierCode,
+    provider: row.provider === "bosta" ? "bosta" : "sokany",
+    cod: moneyOf(row.cod),
+    description: row.description || "",
+    itemsCount: Number(row.itemsCount) || 1,
+    lines,
+    bostaDeliveryId: row.bostaDeliveryId || null,
+    status: row.status || "draft",
+    printedAt,
+    packageCount: row.packageCount || 0,
+  };
+}
+
+export async function listWaybillPackages(confirmationId: number) {
+  const prisma = getPrismaClient();
+  if (!prisma) return [] as WaybillPackageRow[];
+  await ensureWaybillPackageTable();
+  const rows = await prisma.$queryRawUnsafe<
+    Array<{
+      id: number;
+      confirmationId: number;
+      packageIndex: number;
+      tracking: string;
+      carrierCode: string;
+      provider: string;
+      cod: unknown;
+      description: string;
+      itemsCount: number;
+      lines: unknown;
+      bostaDeliveryId: string | null;
+      status: string;
+      printedAt?: Date | string | null;
+    }>
+  >(
+    `SELECT * FROM \`CsWaybillPackage\` WHERE \`confirmationId\` = ? ORDER BY \`packageIndex\` ASC`,
+    confirmationId,
+  );
+  const count = rows.length;
+  return rows.map((row) => mapRow({ ...row, packageCount: count }));
+}
+
+function normalizePackageInput(
+  pkg: { allocations?: WaybillPackageAllocation[]; lineIndexes?: number[] },
+  catalog: WaybillPackageLine[],
+): WaybillPackageAllocation[] {
+  if (Array.isArray(pkg.allocations) && pkg.allocations.length) {
+    return pkg.allocations
+      .map((row) => ({
+        lineIndex: Number(row.lineIndex),
+        quantity: Math.max(0, Math.floor(Number(row.quantity) || 0)),
+      }))
+      .filter((row) => Number.isFinite(row.lineIndex) && row.quantity > 0);
+  }
+  // Backward compatible: whole-line assignment → full catalog quantity.
+  const indexes = Array.isArray(pkg.lineIndexes) ? pkg.lineIndexes.map(Number) : [];
+  return indexes
+    .map((lineIndex) => {
+      const line = catalog.find((row) => row.index === lineIndex);
+      if (!line) return null;
+      return { lineIndex, quantity: line.quantity };
+    })
+    .filter((row): row is WaybillPackageAllocation => Boolean(row));
+}
+
+export async function saveWaybillPackages(input: {
+  confirmationId: number;
+  packages: Array<{ allocations?: WaybillPackageAllocation[]; lineIndexes?: number[] }>;
+}) {
+  const prisma = getPrismaClient();
+  if (!prisma) return { ok: false as const, message: "قاعدة البيانات غير متصلة." };
+  await ensureWaybillPackageTable();
+  await ensureSokanyAwbTables();
+
+  const confirmationId = Number(input.confirmationId);
+  if (!Number.isInteger(confirmationId) || confirmationId <= 0) {
+    return { ok: false as const, message: "الأوردر غير موجود." };
+  }
+
+  const row = await prisma.csOrderConfirmation.findUnique({
+    where: { id: confirmationId },
+    select: {
+      id: true,
+      status: true,
+      shippingCompany: true,
+      wooOrderNumber: true,
+      customerSnapshot: true,
+      depositAmount: true,
+      depositPaid: true,
+      depositApprovalStatus: true,
+      orderTotalDelta: true,
+      discountApprovalStatus: true,
+    } as never,
+  });
+  if (!row) return { ok: false as const, message: "الأوردر غير موجود." };
+  const typed = row as {
+    status: string;
+    shippingCompany: string | null;
+    wooOrderNumber: string;
+    customerSnapshot: unknown;
+    depositAmount?: unknown;
+    depositPaid?: boolean | null;
+    depositApprovalStatus?: string | null;
+    orderTotalDelta?: unknown;
+    discountApprovalStatus?: string | null;
+  };
+  if (typed.status === "CANCELLED" || typed.status === "FAILED_CONTACT") {
+    return { ok: false as const, message: "مش هينفع تقسيم بوليصة لأوردر ملغى أو لم يرد." };
+  }
+  const snap = (typed.customerSnapshot || {}) as Record<string, unknown>;
+  if (String(snap.fulfillmentKind || "").trim()) {
+    return { ok: false as const, message: "تقسيم البوليصة للتوصيل العادي فقط." };
+  }
+  const carrierCode = String(typed.shippingCompany || "").trim();
+  if (!carrierCode) return { ok: false as const, message: "حدّد شركة الشحن أولاً." };
+  const provider: "bosta" | "sokany" = usesSokanyWaybillPrint(carrierCode) ? "sokany" : "bosta";
+
+  const catalog = extractOrderLines(snap);
+  if (catalogTotalUnits(catalog) < 2) {
+    return { ok: false as const, message: "التقسيم يحتاج قطعتين على الأقل (صنفين أو كمية أكتر من 1)." };
+  }
+  if (!Array.isArray(input.packages) || input.packages.length < 2) {
+    return { ok: false as const, message: "اختَر حزمتين على الأقل." };
+  }
+
+  const allocatedByLine = new Map<number, number>();
+  const builtPkgs: Array<{ lines: WaybillPackageLine[] }> = [];
+  for (const pkg of input.packages) {
+    const allocations = normalizePackageInput(pkg, catalog);
+    const lines: WaybillPackageLine[] = [];
+    for (const alloc of allocations) {
+      const catalogLine = catalog.find((line) => line.index === alloc.lineIndex);
+      if (!catalogLine) return { ok: false as const, message: "فيه صنف مش موجود في الأوردر." };
+      lines.push(sliceCatalogLine(catalogLine, alloc.quantity));
+      allocatedByLine.set(alloc.lineIndex, (allocatedByLine.get(alloc.lineIndex) || 0) + alloc.quantity);
+    }
+    if (!lines.length) return { ok: false as const, message: "كل حزمة لازم فيها منتج واحد على الأقل." };
+    builtPkgs.push({ lines });
+  }
+  for (const line of catalog) {
+    const used = allocatedByLine.get(line.index) || 0;
+    if (used !== line.quantity) {
+      return {
+        ok: false as const,
+        message: `وزّع كل كمية «${line.name}» (${used}/${line.quantity}).`,
+      };
+    }
+  }
+
+  const net = waybillOrSettlementCollectSplit({
+    customerSnapshot: snap,
+    depositAmount: typed.depositAmount,
+    depositPaid: typed.depositPaid,
+    depositApprovalStatus: typed.depositApprovalStatus,
+    orderTotalDelta: typed.orderTotalDelta,
+    discountApprovalStatus: typed.discountApprovalStatus,
+    keepCancelledValue: true,
+    freshPaymentState: true,
+  }).net;
+  const cods = allocatePackageCods(builtPkgs, net);
+  const codSum = Math.round(cods.reduce((a, b) => a + b, 0) * 100) / 100;
+  if (Math.abs(codSum - net) > 0.02) {
+    return { ok: false as const, message: "مجموع قيم البوالص لازم يساوي قيمة الأوردر." };
+  }
+
+  const existing = await listWaybillPackages(confirmationId);
+  const lockedOnCarrier = existing.filter(
+    (pkg) =>
+      Boolean(pkg.bostaDeliveryId) ||
+      /picked|transit|deliver|return|terminat|cancel/i.test(pkg.status),
+  );
+  if (lockedOnCarrier.length) {
+    return {
+      ok: false as const,
+      message:
+        "فيه بوليصة مقسّمة اتعملت على بوسطة أو اتلمّت. امسحها من بوسطة الأول، أو امسح المسودات فقط من هنا.",
+    };
+  }
+
+  await prisma.$executeRawUnsafe(`DELETE FROM \`CsWaybillPackage\` WHERE \`confirmationId\` = ?`, confirmationId);
+
+  const packageCount = builtPkgs.length;
+  for (let i = 0; i < builtPkgs.length; i += 1) {
+    const packageIndex = i + 1;
+    const lines = builtPkgs[i].lines;
+    const meta = describeLines(lines);
+    const tracking = buildPackageTracking({
+      provider,
+      carrierCode,
+      wooOrderNumber: typed.wooOrderNumber,
+      packageIndex,
+    });
+    await prisma.$executeRawUnsafe(
+      `INSERT INTO \`CsWaybillPackage\`
+        (\`confirmationId\`, \`packageIndex\`, \`tracking\`, \`carrierCode\`, \`provider\`, \`cod\`,
+         \`description\`, \`itemsCount\`, \`lines\`, \`bostaDeliveryId\`, \`status\`, \`printedAt\`, \`createdAt\`, \`updatedAt\`)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, 'draft', NULL, NOW(3), NOW(3))`,
+      confirmationId,
+      packageIndex,
+      tracking,
+      carrierCode,
+      provider,
+      cods[i],
+      meta.description,
+      meta.itemsCount,
+      JSON.stringify(lines),
+    );
+  }
+
+  const packages = await listWaybillPackages(confirmationId);
+  return {
+    ok: true as const,
+    packages,
+    netCollect: net,
+    packageCount,
+  };
+}
+
+export async function clearWaybillPackages(confirmationId: number) {
+  const prisma = getPrismaClient();
+  if (!prisma) return { ok: false as const, message: "قاعدة البيانات غير متصلة." };
+  await ensureWaybillPackageTable();
+  const existing = await listWaybillPackages(confirmationId);
+  const created = existing.filter((pkg) => pkg.provider === "bosta" && Boolean(pkg.bostaDeliveryId));
+  const drafts = existing.filter((pkg) => !(pkg.provider === "bosta" && Boolean(pkg.bostaDeliveryId)));
+  if (!drafts.length && created.length) {
+    return {
+      ok: false as const,
+      message: "فيه بوالص بوسطة متسجّلة. امسح التقسيم من بوسطة أولاً لو محتاج.",
+    };
+  }
+  if (created.length) {
+    for (const pkg of drafts) {
+      await prisma.$executeRawUnsafe(`DELETE FROM \`CsWaybillPackage\` WHERE \`id\` = ?`, pkg.id);
+    }
+    const remaining = await listWaybillPackages(confirmationId);
+    return {
+      ok: true as const,
+      remaining,
+      message: `اتمسحت المسودات. فيه ${created.length} بوليصة بوسطة لسه موجودة.`,
+    };
+  }
+  await prisma.$executeRawUnsafe(`DELETE FROM \`CsWaybillPackage\` WHERE \`confirmationId\` = ?`, confirmationId);
+  return { ok: true as const };
+}
+
+export async function markWaybillPackagePrinted(input: {
+  confirmationId: number;
+  packageIndex: number;
+}) {
+  const prisma = getPrismaClient();
+  if (!prisma) return { ok: false as const, message: "قاعدة البيانات غير متصلة." };
+  await ensureWaybillPackageTable();
+  const packages = await listWaybillPackages(input.confirmationId);
+  const pkg = packages.find((row) => row.packageIndex === input.packageIndex);
+  if (!pkg) return { ok: false as const, message: "الحزمة غير موجودة." };
+  await prisma.$executeRawUnsafe(
+    `UPDATE \`CsWaybillPackage\`
+     SET \`printedAt\` = NOW(3), \`status\` = 'printed', \`updatedAt\` = NOW(3)
+     WHERE \`id\` = ?`,
+    pkg.id,
+  );
+  const refreshed = (await listWaybillPackages(input.confirmationId)).find(
+    (row) => row.packageIndex === input.packageIndex,
+  );
+  return { ok: true as const, package: refreshed || { ...pkg, status: "printed", printedAt: new Date().toISOString() } };
+}
+
+export async function createWaybillPackageDelivery(input: {
+  confirmationId: number;
+  packageIndex: number;
+  /** When true, create a new Bosta delivery even if this package already has one. */
+  force?: boolean;
+  /** CS agent display name stamped into Bosta notes. */
+  actorName?: string | null;
+}) {
+  const prisma = getPrismaClient();
+  if (!prisma) return { ok: false as const, message: "قاعدة البيانات غير متصلة." };
+  await ensureWaybillPackageTable();
+
+  const packages = await listWaybillPackages(input.confirmationId);
+  const pkg = packages.find((row) => row.packageIndex === input.packageIndex);
+  if (!pkg) return { ok: false as const, message: "الحزمة غير موجودة." };
+  const force = Boolean(input.force);
+
+  const confirmation = await prisma.csOrderConfirmation.findUnique({
+    where: { id: input.confirmationId },
+    select: {
+      wooOrderId: true,
+      wooOrderNumber: true,
+      customerSnapshot: true,
+      invoiceNumber: true,
+      shippingCompany: true,
+    } as never,
+  });
+  if (!confirmation) return { ok: false as const, message: "الأوردر غير موجود." };
+  const typed = confirmation as {
+    wooOrderId: number;
+    wooOrderNumber: string;
+    customerSnapshot: unknown;
+    invoiceNumber?: string | null;
+    shippingCompany: string | null;
+  };
+  const snap = (typed.customerSnapshot || {}) as Record<string, unknown>;
+  const packageCount = packages.length;
+
+  if (pkg.provider === "sokany") {
+    await ensureSokanyAwbTables();
+    const carrier = await getCsCarrierByCode(pkg.carrierCode);
+    if (!carrier || carrier.waybillProvider !== "sokany") {
+      return { ok: false as const, message: "شركة الشحن مش بوليصة سوكاني." };
+    }
+    // Keep CsSokanyWaybill in sync for this package tracking (upsert by tracking).
+    const existing = await prisma.$queryRawUnsafe<Array<{ id: number }>>(
+      `SELECT id FROM CsSokanyWaybill WHERE tracking = ? LIMIT 1`,
+      pkg.tracking,
+    );
+    const printSnap = {
+      ...snap,
+      items: pkg.lines.map((line) => ({
+        name: line.name,
+        quantity: line.quantity,
+        total: String(line.lineTotal),
+        sku: line.sku,
+      })),
+      waybillPackageIndex: pkg.packageIndex,
+      waybillPackageCount: packageCount,
+      waybillPackageLabel: `مقسّم · جزء ${pkg.packageIndex} من ${packageCount}`,
+    };
+    if (existing[0]) {
+      await prisma.$executeRawUnsafe(
+        `UPDATE CsSokanyWaybill
+         SET description = ?, itemsCount = ?, cod = ?, snapshot = ?, invoiceNumber = COALESCE(?, invoiceNumber), updatedAt = NOW(3)
+         WHERE tracking = ?`,
+        pkg.description,
+        pkg.itemsCount,
+        pkg.cod,
+        JSON.stringify(printSnap),
+        typed.invoiceNumber || null,
+        pkg.tracking,
+      );
+    } else {
+      await prisma.$executeRawUnsafe(
+        `INSERT INTO CsSokanyWaybill
+          (tracking, confirmationId, carrierCode, kind, cod, returnFee, description, itemsCount, snapshot, invoiceNumber, barcodePayload, status, createdAt, updatedAt)
+         VALUES (?, ?, ?, 'delivery', ?, ?, ?, ?, ?, ?, ?, 'created', NOW(3), NOW(3))`,
+        pkg.tracking,
+        input.confirmationId,
+        pkg.carrierCode,
+        pkg.cod,
+        carrier.defaultReturnFee,
+        pkg.description,
+        pkg.itemsCount,
+        JSON.stringify(printSnap),
+        typed.invoiceNumber || null,
+        pkg.tracking,
+      );
+    }
+    await prisma.$executeRawUnsafe(
+      `UPDATE \`CsWaybillPackage\` SET \`status\` = 'created', \`updatedAt\` = NOW(3) WHERE \`id\` = ?`,
+      pkg.id,
+    );
+    return {
+      ok: true as const,
+      package: { ...pkg, status: "created" },
+      printUrl: `/cs/print/sokany-awb/${input.confirmationId}?package=${pkg.packageIndex}`,
+      tracking: pkg.tracking,
+    };
+  }
+
+  // Bosta package — already created unless force recreate.
+  if (
+    !force &&
+    (pkg.bostaDeliveryId || (pkg.status !== "draft" && pkg.tracking && !pkg.tracking.startsWith("WB-")))
+  ) {
+    return {
+      ok: true as const,
+      package: pkg,
+      tracking: pkg.tracking,
+      alreadyExists: true as const,
+      message: "بوليصة بوسطة الجزء دي موجودة.",
+    };
+  }
+
+  const order = await getAdminOrder(String(typed.wooOrderId));
+  if (!order) return { ok: false as const, message: "تعذر تحميل الأوردر من المتجر." };
+
+  const wooClean = String(typed.wooOrderNumber).replace(/^#/, "");
+  const orderNumber = force
+    ? `${wooClean}-P${pkg.packageIndex}-R${Date.now().toString(36)}`
+    : `${wooClean}-P${pkg.packageIndex}`;
+  const businessRef = `Woocommerce_${orderNumber}`;
+  // Reuse createBostaDelivery with override via a patched order shape.
+  const created = await createBostaDelivery(
+    {
+      ...order,
+      total: String(pkg.cod),
+      items: pkg.lines.map((line) => ({
+        id: line.index,
+        name: line.name,
+        quantity: line.quantity,
+        total: String(line.lineTotal),
+        sku: line.sku,
+        price: String(line.lineTotal / Math.max(1, line.quantity)),
+      })),
+      number: orderNumber,
+      customerName: String(snap.customerName || order.customerName || ""),
+      phone: String(snap.phone || order.phone || ""),
+      address: String(snap.address || order.address || ""),
+      governorate: String(snap.governorate || order.governorate || ""),
+      area: String(snap.area || order.area || ""),
+    } as never,
+    pkg.cod,
+    {
+      notes: stampCsActorOnNotes(
+        `جزء ${pkg.packageIndex} من ${packageCount} · أوردر #${wooClean} · ${pkg.description}`,
+        input.actorName,
+      ),
+    },
+  );
+
+  // createBostaDelivery uses Woocommerce_${number} from order.number — we passed -P{n} suffix.
+  // If create failed, surface message.
+  if (!created.ok || !created.trackingNumber) {
+    return { ok: false as const, message: created.message || "تعذر إنشاء بوليصة بوسطة للجزء." };
+  }
+
+  await prisma.$executeRawUnsafe(
+    `UPDATE \`CsWaybillPackage\`
+     SET \`tracking\` = ?, \`bostaDeliveryId\` = ?, \`status\` = 'created', \`printedAt\` = NULL, \`updatedAt\` = NOW(3)
+     WHERE \`id\` = ?`,
+    created.trackingNumber,
+    created.deliveryId || null,
+    pkg.id,
+  );
+
+  // Also stamp first package tracking on confirmation for card display when empty.
+  const confTrack = await prisma.csOrderConfirmation.findUnique({
+    where: { id: input.confirmationId },
+    select: { trackingNumber: true },
+  });
+  if (!String((confTrack as { trackingNumber?: string | null } | null)?.trackingNumber || "").trim()) {
+    await prisma.csOrderConfirmation.update({
+      where: { id: input.confirmationId },
+      data: { trackingNumber: created.trackingNumber } as never,
+    });
+  }
+
+  const refreshed = (await listWaybillPackages(input.confirmationId)).find(
+    (row) => row.packageIndex === pkg.packageIndex,
+  );
+  return {
+    ok: true as const,
+    package: refreshed || { ...pkg, tracking: created.trackingNumber, status: "created", bostaDeliveryId: created.deliveryId || null },
+    tracking: created.trackingNumber,
+    businessReference: businessRef,
+    message: `تم إنشاء بوليصة بوسطة · جزء ${pkg.packageIndex} من ${packageCount}.`,
+  };
+}
+
+export async function loadSokanyPackagePrint(confirmationId: number, packageIndex: number) {
+  const prisma = getPrismaClient();
+  if (!prisma) return { ok: false as const, message: "قاعدة البيانات غير متصلة." };
+  const created = await createWaybillPackageDelivery({ confirmationId, packageIndex });
+  if (!created.ok) return created;
+
+  const packages = await listWaybillPackages(confirmationId);
+  const pkg = packages.find((row) => row.packageIndex === packageIndex);
+  if (!pkg) return { ok: false as const, message: "الحزمة غير موجودة." };
+
+  const confirmation = await prisma.csOrderConfirmation.findUnique({
+    where: { id: confirmationId },
+    select: { wooOrderNumber: true, customerSnapshot: true, invoiceNumber: true },
+  });
+  if (!confirmation) return { ok: false as const, message: "الأوردر غير موجود." };
+
+  const carrier = (await getCsCarrierByCode(pkg.carrierCode)) || {
+    id: 0,
+    code: pkg.carrierCode,
+    nameAr: pkg.carrierCode,
+    waybillProvider: "sokany" as const,
+    printHubLabel: `مندوب ${pkg.carrierCode}`,
+    returnAddress: "",
+    senderName: "Sokany Elmaghraby",
+    allowOpenPackage: true,
+    defaultReturnFee: 75,
+    isActive: true,
+  };
+
+  const snap = (confirmation.customerSnapshot || {}) as Record<string, unknown>;
+  const waybill = {
+    tracking: pkg.tracking,
+    kind: "delivery",
+    cod: pkg.cod,
+    returnFee: carrier.defaultReturnFee,
+    description: `${pkg.description} · مقسّم جزء ${pkg.packageIndex} من ${packages.length}`,
+    itemsCount: pkg.itemsCount,
+    snapshot: {
+      ...snap,
+      items: pkg.lines.map((line) => ({
+        name: line.name,
+        quantity: line.quantity,
+        total: String(line.lineTotal),
+        sku: line.sku,
+      })),
+      waybillPackageIndex: pkg.packageIndex,
+      waybillPackageCount: packages.length,
+      waybillPackageLabel: `مقسّم · جزء ${pkg.packageIndex} من ${packages.length}`,
+    },
+    invoiceNumber: (confirmation as { invoiceNumber?: string | null }).invoiceNumber || null,
+    barcodePayload: pkg.tracking,
+    createdAt: new Date().toISOString(),
+  };
+
+  const payload = toSokanyPrintPayload(waybill, carrier, confirmation.wooOrderNumber);
+  payload.notes = [payload.notes, `مقسّم · جزء ${pkg.packageIndex} من ${packages.length}`]
+    .filter(Boolean)
+    .join(" · ");
+  payload.barcodeSvg = code128Svg(pkg.tracking);
+  payload.tracking = pkg.tracking;
+  payload.cod = pkg.cod;
+  payload.description = waybill.description;
+  payload.itemsCount = pkg.itemsCount;
+
+  return { ok: true as const, payload, carrier, package: pkg };
+}

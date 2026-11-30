@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 
+import { PartialDeliveryModal } from "@/components/cs/partial-delivery-modal";
 import { cairoTodayYmd } from "@/lib/cs/order-window";
 
 import { TrackingScanBox } from "../tracking-scan";
@@ -28,6 +29,13 @@ type OrderCard = {
   courierId: number | null;
   courierName: string;
   matches: number[];
+  parentConfirmationId?: number | null;
+  partialDelivery?: {
+    successTotal: number | null;
+    refuseTotal: number | null;
+    refusedChildId: number | null;
+    refusedWooOrderNumber: string | null;
+  } | null;
 };
 
 type CourierRow = { id: number; name: string; areas: string[] };
@@ -85,7 +93,15 @@ function OrderDetails({ order }: { order: OrderCard }) {
   );
 }
 
-function CourierCard({ order, onPost }: { order: OrderCard; onPost: (body: Record<string, unknown>) => Promise<void> }) {
+function CourierCard({
+  order,
+  onPost,
+  onPartial,
+}: {
+  order: OrderCard;
+  onPost: (body: Record<string, unknown>) => Promise<void>;
+  onPartial: (order: OrderCard) => void;
+}) {
   const [reason, setReason] = useState("");
   const [askingRefuse, setAskingRefuse] = useState(false);
   const tone =
@@ -100,9 +116,21 @@ function CourierCard({ order, onPost }: { order: OrderCard; onPost: (body: Recor
       {order.outcome === "delivered" ? <p className="text-base font-extrabold text-emerald-800">تم بنجاح</p> : null}
       {order.outcome === "refused" ? <p className="text-sm font-extrabold text-red-800">تم الرفض{order.refusalReason ? `: ${order.refusalReason}` : ""}</p> : null}
       {order.outcome === "postponed" ? <p className="text-sm font-extrabold text-orange-800">تأجيل</p> : null}
+      {order.partialDelivery ? (
+        <p className="text-xs font-extrabold text-[#14213D]">
+          تسليم جزئي
+          {order.partialDelivery.successTotal != null ? ` · نجاح ${order.partialDelivery.successTotal}` : ""}
+          {order.partialDelivery.refusedWooOrderNumber
+            ? ` · رفض #${order.partialDelivery.refusedWooOrderNumber}`
+            : ""}
+        </p>
+      ) : null}
       {locked ? null : (
         <div className="flex flex-wrap gap-2">
           <button type="button" onClick={() => void onPost({ action: "deliver", confirmationId: order.id, outcome: "delivered" })} className="rounded-xl bg-emerald-700 px-3 py-2 text-sm font-extrabold text-white">تم التسليم</button>
+          {!order.parentConfirmationId && !order.partialDelivery ? (
+            <button type="button" onClick={() => onPartial(order)} className="rounded-xl bg-[#14213D] px-3 py-2 text-sm font-extrabold text-white">تسليم جزئي</button>
+          ) : null}
           <button type="button" onClick={() => setAskingRefuse((open) => !open)} className="rounded-xl bg-red-700 px-3 py-2 text-sm font-extrabold text-white">رفض الاستلام</button>
           <button type="button" onClick={() => void onPost({ action: "deliver", confirmationId: order.id, outcome: "postponed" })} className="rounded-xl bg-orange-500 px-3 py-2 text-sm font-extrabold text-black">تأجيل</button>
         </div>
@@ -133,6 +161,7 @@ export function CouriersClient({
   const [collectedDraft, setCollectedDraft] = useState("");
   const [day, setDay] = useState(cairoTodayYmd());
   const [editingStatusId, setEditingStatusId] = useState<number | null>(null);
+  const [partialTarget, setPartialTarget] = useState<{ id: number; wooOrderNumber: string } | null>(null);
   const reopenArmed = useRef<{ id: number; at: number } | null>(null);
   const load = useCallback(async () => {
     setLoading(true);
@@ -238,7 +267,25 @@ export function CouriersClient({
             مفيش أوردرات موزعة {mode === "admin" ? "للمندوب ده" : "لك"} في اليوم ده.
           </p>
         ) : null}
-        {mine.map((order) => <CourierCard key={order.id} order={order} onPost={post} />)}
+        {mine.map((order) => (
+          <CourierCard
+            key={order.id}
+            order={order}
+            onPost={post}
+            onPartial={(item) => setPartialTarget({ id: item.id, wooOrderNumber: item.wooOrderNumber })}
+          />
+        ))}
+        <PartialDeliveryModal
+          open={Boolean(partialTarget)}
+          confirmationId={partialTarget?.id || 0}
+          wooOrderNumber={partialTarget?.wooOrderNumber}
+          apiPath="/api/cs/courier-dispatch"
+          onClose={() => setPartialTarget(null)}
+          onSaved={(text) => {
+            setMessage(text);
+            void load();
+          }}
+        />
       </div>
     );
   }
@@ -374,12 +421,42 @@ export function CouriersClient({
                     </button>
                   );
                 })}
+                {(!order.official || order.official === "postpone") &&
+                !order.parentConfirmationId &&
+                !order.partialDelivery ? (
+                  <button
+                    type="button"
+                    onClick={() => setPartialTarget({ id: order.id, wooOrderNumber: order.wooOrderNumber })}
+                    className="rounded-xl bg-[#14213D] px-3 py-2 text-xs font-extrabold text-white"
+                  >
+                    تسليم جزئي
+                  </button>
+                ) : null}
+                {order.partialDelivery ? (
+                  <span className="rounded-lg bg-[#FCA311]/30 px-2 py-1 text-[10px] font-extrabold text-[#14213D]">
+                    جزئي
+                    {order.partialDelivery.refusedWooOrderNumber
+                      ? ` · #${order.partialDelivery.refusedWooOrderNumber}`
+                      : ""}
+                  </span>
+                ) : null}
               </div>
             ) : null}
             <button type="button" onClick={() => void post({ action: "unassign", confirmationId: order.id })} className="justify-self-start rounded-xl border border-[#14213D]/20 px-3 py-1.5 text-xs font-extrabold text-[#14213D]">إرجاع للتوزيع</button>
           </article>
         ))}
       </section>
+      <PartialDeliveryModal
+        open={Boolean(partialTarget)}
+        confirmationId={partialTarget?.id || 0}
+        wooOrderNumber={partialTarget?.wooOrderNumber}
+        apiPath="/api/cs/courier-dispatch"
+        onClose={() => setPartialTarget(null)}
+        onSaved={(text) => {
+          setMessage(text);
+          void load();
+        }}
+      />
     </div>
   );
 }

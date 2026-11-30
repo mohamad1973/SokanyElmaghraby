@@ -491,6 +491,7 @@
 
 | الموضوع | ماذا فُعل | Commit / ملفات |
 |---------|-----------|----------------|
+| تسليم جزئي تميمة/مؤمن/مندوب | بوباب أصناف (نجاح/رفض)؛ أب بقيمة النجاح + ابن رفض `-P#`؛ أكشن `partial-delivery`؛ تحديث `waybillTotal` وتجميد شيت تميمة | `partial-delivery.ts`, `partial-delivery-modal.tsx`, `courier-dispatch`, `mona-couriers`, queue/couriers/mona clients |
 | بوليصة بوسطة محافظة القاهرة بالغلط | تقوية مطابقة المدينة؛ تحديث لا يحتفظ بـ cityId قديم؛ snap يحافظ على محافظة الموقع | `bosta-client.ts`, `bosta-waybill.ts` |
 | حالة الدفع ومرتد نقدي على التكت | مسار حصري (شركة شحن / حساباتنا) + بوباب تحويل + تقرير مطلوب ندفعلهم وتعليم مدفوع | `sc-cash-payout.ts`, `desk-client.tsx`, `cash-payout-report`, `reports-*` |
 | طلب العميل: استرجاع للفحص | أول خيار في دروب داون التكت `inspect_return` ثم الاختيارات السابقة | `sc-customer-request.ts` |

@@ -46,6 +46,13 @@ export type CourierOrderCard = {
   courierName: string;
   matches: number[];
   official: "" | "collect" | "return" | "postpone";
+  parentConfirmationId?: number | null;
+  partialDelivery?: {
+    successTotal: number | null;
+    refuseTotal: number | null;
+    refusedChildId: number | null;
+    refusedWooOrderNumber: string | null;
+  } | null;
 };
 
 export type CourierRosterRow = {
@@ -89,6 +96,13 @@ function cardFromRow(row: {
     area?: string;
     total?: string;
     waybillTotal?: string;
+    parentConfirmationId?: number;
+    partialDelivery?: {
+      successTotal?: unknown;
+      refuseTotal?: unknown;
+      refusedChildId?: unknown;
+      refusedWooOrderNumber?: unknown;
+    };
     items?: Array<{ name?: string; quantity?: number }>;
   };
   const extra = row.answers.find((item) => item.itemKey === "extra_phone");
@@ -131,6 +145,24 @@ function cardFromRow(row: {
     courierId: row.courierAgentId,
     courierName: row.courierAgent?.name || "",
     official: "",
+    parentConfirmationId:
+      (row as { parentConfirmationId?: number | null }).parentConfirmationId == null &&
+      snap.parentConfirmationId == null
+        ? null
+        : Number(
+            (row as { parentConfirmationId?: number | null }).parentConfirmationId ??
+              snap.parentConfirmationId,
+          ) || null,
+    partialDelivery: (() => {
+      const partial = snap.partialDelivery;
+      if (!partial || typeof partial !== "object") return null;
+      return {
+        successTotal: partial.successTotal == null ? null : Number(partial.successTotal),
+        refuseTotal: partial.refuseTotal == null ? null : Number(partial.refuseTotal),
+        refusedChildId: partial.refusedChildId == null ? null : Number(partial.refusedChildId),
+        refusedWooOrderNumber: String(partial.refusedWooOrderNumber || "").trim() || null,
+      };
+    })(),
   };
 }
 
@@ -182,6 +214,7 @@ async function loadSheetRows(today: string) {
       courierAssignedAt: true,
       shippingCompany: true,
       handedToCarrier: true,
+      parentConfirmationId: true,
       courierAgent: { select: { id: true, name: true } },
       answers: { where: { itemKey: { in: [...CARD_KEYS] } }, select: { itemKey: true, value: true, note: true } },
     },
@@ -251,6 +284,7 @@ async function loadCourierDay(courierId: number, dayYmd?: string) {
       confirmedAt: true,
       handedToCarrierAt: true,
       courierAssignedAt: true,
+      parentConfirmationId: true,
       courierAgent: { select: { id: true, name: true } },
       answers: { where: { itemKey: { in: [...CARD_KEYS] } }, select: { itemKey: true, value: true, note: true } },
     },

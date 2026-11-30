@@ -80,6 +80,12 @@ export type MonaOrderCard = {
   fulfillmentKind?: "return" | "exchange" | null;
   parentConfirmationId?: number | null;
   parentWooOrderNumber?: string | null;
+  partialDelivery?: {
+    successTotal: number | null;
+    refuseTotal: number | null;
+    refusedChildId: number | null;
+    refusedWooOrderNumber: string | null;
+  } | null;
 };
 
 export type MonaDayAccount = {
@@ -148,6 +154,12 @@ function cardFrom(row: OrderRow, answers: AnswerRow[]): MonaOrderCard {
     fulfillmentKind?: string;
     parentConfirmationId?: number;
     parentWooOrderNumber?: string;
+    partialDelivery?: {
+      successTotal?: unknown;
+      refuseTotal?: unknown;
+      refusedChildId?: unknown;
+      refusedWooOrderNumber?: unknown;
+    };
     items?: Array<{ name?: string; quantity?: number; price?: number | string; total?: number | string }>;
   };
   const id = Number(row.id);
@@ -233,6 +245,23 @@ function cardFrom(row: OrderRow, answers: AnswerRow[]): MonaOrderCard {
         ? null
         : Number(row.parentConfirmationId ?? snap.parentConfirmationId) || null,
     parentWooOrderNumber: String(snap.parentWooOrderNumber || "").trim() || null,
+    partialDelivery: (() => {
+      const partial = snap.partialDelivery as
+        | {
+            successTotal?: unknown;
+            refuseTotal?: unknown;
+            refusedChildId?: unknown;
+            refusedWooOrderNumber?: unknown;
+          }
+        | undefined;
+      if (!partial || typeof partial !== "object") return null;
+      return {
+        successTotal: partial.successTotal == null ? null : Number(partial.successTotal),
+        refuseTotal: partial.refuseTotal == null ? null : Number(partial.refuseTotal),
+        refusedChildId: partial.refusedChildId == null ? null : Number(partial.refusedChildId),
+        refusedWooOrderNumber: String(partial.refusedWooOrderNumber || "").trim() || null,
+      };
+    })(),
   };
 }
 

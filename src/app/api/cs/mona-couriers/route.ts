@@ -3,6 +3,7 @@ import { NextResponse } from "next/server";
 import { ensureCsTables } from "@/lib/cs/agents";
 import { resolveCsViewer } from "@/lib/cs/confirmations";
 import { assignMonaOrder, loadMonaDesk, markMonaLarge, markMonaOutcome, markMonaSupervisorResult, recordMonaRemit, saveMonaCourierAdjust, saveMonaDayAccount, unassignMonaOrder } from "@/lib/cs/mona-courier";
+import { applyPartialDelivery, listPartialDeliveryLines } from "@/lib/cs/partial-delivery";
 import { requireCsSession } from "@/lib/session-guards";
 
 async function accessOrNull() {
@@ -50,8 +51,31 @@ export async function POST(request: Request) {
     shipping?: number;
     remitted?: number | null;
     dayYmd?: string;
+    marks?: Array<{ index: number; outcome: "delivered" | "refused" }>;
   } | null;
   if (!body?.action) return NextResponse.json({ message: "الطلب ناقص." }, { status: 400 });
+
+  if (body.action === "partial-lines") {
+    const confirmationId = Number(body.confirmationId);
+    if (!confirmationId) return NextResponse.json({ message: "الأوردر ناقص." }, { status: 400 });
+    const listed = await listPartialDeliveryLines(confirmationId);
+    return NextResponse.json(listed.ok ? listed : { message: listed.message }, { status: listed.ok ? 200 : 400 });
+  }
+
+  if (body.action === "partial-delivery") {
+    const confirmationId = Number(body.confirmationId);
+    if (!confirmationId) return NextResponse.json({ message: "الأوردر ناقص." }, { status: 400 });
+    const channel = access.viewer.isMonaCourier && !access.supervisor ? "mona_courier" : "mona";
+    const saved = await applyPartialDelivery({
+      confirmationId,
+      agentId: access.session.user.csAgentId!,
+      marks: Array.isArray(body.marks) ? body.marks : [],
+      channel,
+      courierId: access.viewer.isMonaCourier ? access.session.user.csAgentId! : body.courierId,
+      reason: body.reason,
+    });
+    return NextResponse.json(saved.ok ? saved : { message: saved.message }, { status: saved.ok ? 200 : 400 });
+  }
 
   if (body.action === "assign") {
     if (!access.supervisor) return NextResponse.json({ message: "غير مصرح." }, { status: 403 });

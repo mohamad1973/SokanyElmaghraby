@@ -8,6 +8,7 @@ import {
   saveCourierCashDay,
   unassignCourierOrder,
 } from "@/lib/cs/courier-dispatch";
+import { applyPartialDelivery, listPartialDeliveryLines } from "@/lib/cs/partial-delivery";
 import { applySupervisorOrderResult, clearSupervisorOrderResult } from "@/lib/cs/temima-settlement";
 import { ensureCsTables } from "@/lib/cs/agents";
 import { resolveCsViewer } from "@/lib/cs/confirmations";
@@ -49,8 +50,37 @@ export async function POST(request: Request) {
     outcome?: string;
     reason?: string;
     amount?: number;
+    marks?: Array<{ index: number; outcome: "delivered" | "refused" }>;
   } | null;
   if (!body?.action) return NextResponse.json({ message: "طلب ناقص." }, { status: 400 });
+
+  if (body.action === "partial-lines") {
+    const confirmationId = Number(body.confirmationId);
+    if (!confirmationId) return NextResponse.json({ message: "الأوردر ناقص." }, { status: 400 });
+    const listed = await listPartialDeliveryLines(confirmationId);
+    return NextResponse.json(listed.ok ? listed : { message: listed.message }, { status: listed.ok ? 200 : 400 });
+  }
+
+  if (body.action === "partial-delivery") {
+    const confirmationId = Number(body.confirmationId);
+    if (!confirmationId) return NextResponse.json({ message: "الأوردر ناقص." }, { status: 400 });
+    const isFieldCourier = Boolean(access.viewer.isCourier) && !access.viewer.isCourierSupervisor && !access.viewer.isAdmin;
+    const channel = isFieldCourier ? "temima_courier" : "temima";
+    const courierId = isFieldCourier
+      ? access.session.user.csAgentId!
+      : access.viewer.isAdmin && body.courierId
+        ? Number(body.courierId)
+        : access.session.user.csAgentId!;
+    const saved = await applyPartialDelivery({
+      confirmationId,
+      agentId: access.session.user.csAgentId!,
+      marks: Array.isArray(body.marks) ? body.marks : [],
+      channel,
+      courierId,
+      reason: body.reason,
+    });
+    return NextResponse.json(saved.ok ? saved : { message: saved.message }, { status: saved.ok ? 200 : 400 });
+  }
 
   if (body.action === "deliver") {
     const confirmationId = Number(body.confirmationId);
