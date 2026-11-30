@@ -45,6 +45,13 @@ export function csReportCatalog(flags: CsReportFlags): CsReportLink[] {
       show: flags.isSupervisor || flags.isAdmin || flags.isAccounting,
     },
     {
+      id: "cash-payouts",
+      label: "مطلوب ندفعلهم",
+      href: "/cs/reports?tab=cash-payouts",
+      description: "مرتد نقدي من حساباتنا بانتظار التحويل أو مدفوع",
+      show: flags.isSupervisor || flags.isAdmin || flags.isAccounting,
+    },
+    {
       id: "temima-returns",
       label: "مرتجعات تميمة",
       href: "/cs/settlement?tab=returns",

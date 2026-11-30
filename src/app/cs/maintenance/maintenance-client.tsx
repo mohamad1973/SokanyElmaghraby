@@ -7,6 +7,11 @@ import { OrderSalahiaChip } from "@/components/cs/order-salahia";
 import { PhotoLightbox } from "@/components/cs/photo-lightbox";
 import { ReturnTrackDrawer, ReturnTrackLine } from "@/components/cs/return-track-line";
 import { customReturnProductId } from "@/lib/cs/custom-return-product-id";
+import {
+  cashPayoutPathLabel,
+  cashRefundMethodLabel,
+  cashRefundStatusLabel,
+} from "@/lib/cs/sc-cash-payout-labels";
 import { customerRequestLabel } from "@/lib/cs/sc-customer-request";
 import { formatCairoOrderDateTime } from "@/lib/cs/order-window";
 
@@ -197,6 +202,16 @@ type DeskTicketDetail = {
   refundReason: string;
   hqDecision: string;
   hqNote: string;
+  cashPayoutPath?: string;
+  cashRefundAmount?: number | null;
+  cashRefundShippingDeduct?: number | null;
+  cashRefundNet?: number | null;
+  cashRefundToPhone?: string;
+  cashRefundToMethod?: string;
+  cashRefundInstapayName?: string;
+  cashRefundCustomerName?: string;
+  cashRefundStatus?: string;
+  cashRefundNote?: string;
   invoicePhotos: Photo[];
   productPhotos: Photo[];
   complaintPhotos?: Photo[];
@@ -459,6 +474,43 @@ function DeskTicketModal({
                 طلب {ticket.refundKind === "exchange" ? "استبدال" : "استرجاع"}: {ticket.refundReason}
                 {ticket.hqDecision ? ` · قرار: ${ticket.hqDecision === "approved" ? "موافقة" : "رفض"} ${ticket.hqNote}` : ""}
               </p>
+            ) : null}
+            {ticket.cashPayoutPath ? (
+              <div className="rounded-2xl bg-[#F5F5F0] px-3 py-3">
+                <p>حالة الدفع: {cashPayoutPathLabel(ticket.cashPayoutPath)}</p>
+                {ticket.cashPayoutPath === "accounts" ? (
+                  <div className="mt-1 space-y-1 text-xs">
+                    <p>
+                      {cashRefundStatusLabel(ticket.cashRefundStatus) || "—"}
+                      {ticket.cashRefundNet != null ? ` · صافي ${ticket.cashRefundNet} ج.م` : ""}
+                    </p>
+                    <p>
+                      {ticket.cashRefundCustomerName || ticket.customerName}
+                      {ticket.cashRefundToPhone ? (
+                        <>
+                          {" "}
+                          · <span dir="ltr">{ticket.cashRefundToPhone}</span>
+                        </>
+                      ) : null}
+                      {ticket.cashRefundToMethod
+                        ? ` · ${cashRefundMethodLabel(ticket.cashRefundToMethod)}`
+                        : ""}
+                      {ticket.cashRefundInstapayName ? ` · ${ticket.cashRefundInstapayName}` : ""}
+                    </p>
+                    {ticket.cashRefundAmount != null ? (
+                      <p>
+                        مرتد {ticket.cashRefundAmount}
+                        {ticket.cashRefundShippingDeduct
+                          ? ` − خصم شحن ${ticket.cashRefundShippingDeduct}`
+                          : ""}
+                      </p>
+                    ) : null}
+                    {ticket.cashRefundNote ? <p>ملاحظة: {ticket.cashRefundNote}</p> : null}
+                  </div>
+                ) : (
+                  <p className="mt-1 text-xs text-[#14213D]/70">العميل استلم المرتد من شركة الشحن.</p>
+                )}
+              </div>
             ) : null}
             {ticket.techSpecs ? (
               <p>

@@ -208,12 +208,26 @@ async function createScCenterTables() {
     "ALTER TABLE `ScTicket` ADD COLUMN `fulfillmentConfirmationId` INT NULL",
     "ALTER TABLE `ScTicket` ADD COLUMN `waybillCarrier` VARCHAR(64) NOT NULL DEFAULT ''",
     "ALTER TABLE `ScTicket` ADD COLUMN `waybillTracking` VARCHAR(191) NOT NULL DEFAULT ''",
+    "ALTER TABLE `ScTicket` ADD COLUMN `cashPayoutPath` VARCHAR(16) NULL",
+    "ALTER TABLE `ScTicket` ADD COLUMN `cashRefundAmount` DECIMAL(12,2) NULL",
+    "ALTER TABLE `ScTicket` ADD COLUMN `cashRefundShippingDeduct` DECIMAL(12,2) NULL",
+    "ALTER TABLE `ScTicket` ADD COLUMN `cashRefundNet` DECIMAL(12,2) NULL",
+    "ALTER TABLE `ScTicket` ADD COLUMN `cashRefundToPhone` VARCHAR(32) NULL",
+    "ALTER TABLE `ScTicket` ADD COLUMN `cashRefundToMethod` VARCHAR(16) NULL",
+    "ALTER TABLE `ScTicket` ADD COLUMN `cashRefundInstapayName` VARCHAR(191) NULL",
+    "ALTER TABLE `ScTicket` ADD COLUMN `cashRefundCustomerName` VARCHAR(191) NULL",
+    "ALTER TABLE `ScTicket` ADD COLUMN `cashRefundStatus` VARCHAR(16) NULL",
+    "ALTER TABLE `ScTicket` ADD COLUMN `cashRefundRequestedAt` DATETIME(3) NULL",
+    "ALTER TABLE `ScTicket` ADD COLUMN `cashRefundPaidAt` DATETIME(3) NULL",
+    "ALTER TABLE `ScTicket` ADD COLUMN `cashRefundPaidByAgentId` INT NULL",
+    "ALTER TABLE `ScTicket` ADD COLUMN `cashRefundNote` TEXT NULL",
+    "ALTER TABLE `ScTicket` ADD INDEX `ScTicket_cashRefundStatus_idx` (`cashRefundStatus`)",
   ]) {
     try {
       await prisma.$executeRawUnsafe(sql);
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
-      if (!/Duplicate column|already exists|1060/i.test(message)) {
+      if (!/Duplicate column|already exists|1060|Duplicate key name|1061/i.test(message)) {
         console.warn("[sc] ticket column:", message.slice(0, 200));
       }
     }

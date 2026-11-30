@@ -491,6 +491,7 @@
 
 | الموضوع | ماذا فُعل | Commit / ملفات |
 |---------|-----------|----------------|
+| حالة الدفع ومرتد نقدي على التكت | مسار حصري (شركة شحن / حساباتنا) + بوباب تحويل + تقرير مطلوب ندفعلهم وتعليم مدفوع | `sc-cash-payout.ts`, `desk-client.tsx`, `cash-payout-report`, `reports-*` |
 | طلب العميل: استرجاع للفحص | أول خيار في دروب داون التكت `inspect_return` ثم الاختيارات السابقة | `sc-customer-request.ts` |
 | طباعة شيت مخزون معيب في المدى | زر طباعة جدول A4 (تتبع/منتج/عيب/ملاحظة/حالة) + توقيعات للصيانة من تاب مخزون معيب | `maintenance-panels.tsx`, `maintenance-client.tsx` |
 | مؤمن: قيمة شحنات فاضية للملغي | حساب مؤمن زي تميمة (`waybillOrSettlementCollectSplit` + keepCancelled)؛ Woo fallback لما waybill=0 والملغي (مثل #157113) | `mona-courier.ts`, `order-window.ts` |

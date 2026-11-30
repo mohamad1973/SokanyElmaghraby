@@ -4,6 +4,7 @@ import Link from "next/link";
 
 import { csReportCatalog, type CsReportFlags } from "@/lib/cs/reports-catalog";
 
+import { CashPayoutReportClient } from "./cash-payout-report-client";
 import { HomeConfirmReportClient } from "./home-confirm-report-client";
 import { MissingInvoiceReportClient } from "./missing-invoice-report-client";
 import { ReportsOverview } from "./reports-overview";
@@ -13,7 +14,7 @@ export function ReportsHub({
   overview,
   flags,
 }: {
-  tab: "overview" | "home-confirm" | "missing-invoice";
+  tab: "overview" | "home-confirm" | "missing-invoice" | "cash-payouts";
   overview: {
     byStatus: Array<{ status: string; count: number }>;
     byAgent: Array<{ name: string; count: number; confirmed: number }>;
@@ -24,6 +25,7 @@ export function ReportsHub({
   const links = csReportCatalog(flags);
   const canLeadTabs = flags.isSupervisor || flags.isAdmin;
   const canMissingInvoice = flags.isSupervisor || flags.isAdmin || flags.isAccounting;
+  const canCashPayouts = flags.isSupervisor || flags.isAdmin || flags.isAccounting;
 
   return (
     <div className="space-y-4" dir="rtl">
@@ -77,13 +79,27 @@ export function ReportsHub({
             بدون فاتورة
           </Link>
         ) : null}
+        {canCashPayouts ? (
+          <Link
+            href="/cs/reports?tab=cash-payouts"
+            className={`h-9 rounded-lg px-3 text-xs font-extrabold leading-9 ${
+              tab === "cash-payouts" ? "bg-[#14213D] text-white" : "bg-[#E5E5E5] text-[#14213D]"
+            }`}
+          >
+            مطلوب ندفعلهم
+          </Link>
+        ) : null}
       </div>
       {tab === "home-confirm" && canLeadTabs ? (
         <HomeConfirmReportClient />
       ) : tab === "missing-invoice" && canMissingInvoice ? (
         <MissingInvoiceReportClient />
+      ) : tab === "cash-payouts" && canCashPayouts ? (
+        <CashPayoutReportClient />
       ) : canLeadTabs ? (
         <ReportsOverview {...overview} />
+      ) : canCashPayouts ? (
+        <CashPayoutReportClient />
       ) : canMissingInvoice ? (
         <MissingInvoiceReportClient />
       ) : null}

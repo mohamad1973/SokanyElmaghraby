@@ -2,6 +2,12 @@ import { NextResponse } from "next/server";
 
 import { loadScOrg, resolveScAccess } from "@/lib/cs/sc-centers";
 import {
+  markScCashPayoutPaid,
+  setScCashPayoutPath,
+  suggestCashRefundAmount,
+  type CashPayoutPath,
+} from "@/lib/cs/sc-cash-payout";
+import {
   SC_DEFECTS,
   SC_PURCHASE_SOURCES,
   SC_TICKET_STATUS,
@@ -104,6 +110,13 @@ export async function POST(request: Request) {
     reason?: string;
     decision?: "approved" | "rejected";
     note?: string;
+    path?: CashPayoutPath;
+    amount?: number | null;
+    shippingDeduct?: number | null;
+    toPhone?: string | null;
+    toMethod?: string | null;
+    instapayName?: string | null;
+    customerName?: string | null;
   } = {};
   try {
     body = (await request.json()) as typeof body;
@@ -202,6 +215,45 @@ export async function POST(request: Request) {
     });
     if (!saved.ok) return NextResponse.json({ message: saved.message }, { status: 400 });
     return NextResponse.json(saved);
+  }
+
+  if (action === "cash-payout") {
+    const path = body.path === "carrier" || body.path === "accounts" ? body.path : null;
+    if (!path) return NextResponse.json({ message: "اختَر مسار المرتد النقدي." }, { status: 400 });
+    const saved = await setScCashPayoutPath(ctx.access, ctx.agentId, {
+      ticketId: Number(body.ticketId),
+      path,
+      amount: body.amount,
+      shippingDeduct: body.shippingDeduct,
+      toPhone: body.toPhone,
+      toMethod: body.toMethod,
+      instapayName: body.instapayName,
+      customerName: body.customerName,
+      note: body.note,
+    });
+    if (!saved.ok) return NextResponse.json({ message: saved.message }, { status: 400 });
+    return NextResponse.json({ ok: true, net: "net" in saved ? saved.net : undefined });
+  }
+
+  if (action === "cash-payout-paid") {
+    const saved = await markScCashPayoutPaid(ctx.agentId, Number(body.ticketId));
+    if (!saved.ok) return NextResponse.json({ message: saved.message }, { status: 400 });
+    return NextResponse.json({ ok: true });
+  }
+
+  if (action === "cash-payout-suggest") {
+    const loaded = await loadScTicket(ctx.access, Number(body.ticketId));
+    if (!loaded.ok) return NextResponse.json({ message: loaded.message }, { status: 404 });
+    const amount = await suggestCashRefundAmount({
+      confirmationId: loaded.ticket.confirmationId,
+      wooOrderNumber: loaded.ticket.wooOrderNumber,
+    });
+    return NextResponse.json({
+      ok: true,
+      amount,
+      customerName: loaded.ticket.customerName,
+      phone: loaded.ticket.customerPhone,
+    });
   }
 
   return NextResponse.json({ message: "طلب ناقص." }, { status: 400 });

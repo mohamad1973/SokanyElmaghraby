@@ -10,12 +10,18 @@ import {
 } from "@/components/cs/numbered-notes-field";
 import { PhotoLightbox } from "@/components/cs/photo-lightbox";
 import {
+  cashPayoutPathLabel,
+  cashRefundMethodLabel,
+  cashRefundStatusLabel,
+} from "@/lib/cs/sc-cash-payout-labels";
+import {
   SC_CUSTOMER_REQUESTS,
   customerRequestLabel,
   isScCustomerRequestId,
 } from "@/lib/cs/sc-customer-request";
 
 type Access = {
+  isAdmin?: boolean;
   isManager: boolean;
   canInspect: boolean;
   canTech: boolean;
@@ -63,6 +69,18 @@ type Ticket = {
   fulfillmentConfirmationId: number | null;
   waybillCarrier: string;
   waybillTracking: string;
+  cashPayoutPath?: string;
+  cashRefundAmount?: number | null;
+  cashRefundShippingDeduct?: number | null;
+  cashRefundNet?: number | null;
+  cashRefundToPhone?: string;
+  cashRefundToMethod?: string;
+  cashRefundInstapayName?: string;
+  cashRefundCustomerName?: string;
+  cashRefundStatus?: string;
+  cashRefundRequestedAt?: string | null;
+  cashRefundPaidAt?: string | null;
+  cashRefundNote?: string;
   status: string;
   statusLabel: string;
   createdAt: string | null;
@@ -359,6 +377,16 @@ export function ScDeskClient() {
   const [form, setForm] = useState(emptyForm());
   const [hits, setHits] = useState<Array<{ id: number; name: string; displayCode: string; sku: string }>>([]);
   const [selected, setSelected] = useState<Ticket | null>(null);
+  const [cashModalOpen, setCashModalOpen] = useState(false);
+  const [cashForm, setCashForm] = useState({
+    customerName: "",
+    toPhone: "",
+    toMethod: "wallet" as "wallet" | "instapay",
+    instapayName: "",
+    amount: 0,
+    shippingDeduct: 0,
+    note: "",
+  });
   const [quote, setQuote] = useState({
     techSpecs: "",
     inWarranty: false,
@@ -798,6 +826,114 @@ export function ScDeskClient() {
                 </p>
               ) : null}
 
+              <div className="space-y-2 border-t border-[#14213D]/10 pt-3">
+                <h3 className="text-sm font-extrabold text-[#14213D]">حالة الدفع</h3>
+                {selected.cashPayoutPath ? (
+                  <div className="rounded-xl bg-[#F5F5F0] px-3 py-2 text-sm font-bold text-[#14213D]">
+                    <p>{cashPayoutPathLabel(selected.cashPayoutPath)}</p>
+                    {selected.cashPayoutPath === "accounts" ? (
+                      <div className="mt-1 space-y-1 text-xs">
+                        <p>
+                          الحالة: {cashRefundStatusLabel(selected.cashRefundStatus) || "—"}
+                          {selected.cashRefundNet != null ? ` · صافي ${selected.cashRefundNet} ج.م` : ""}
+                        </p>
+                        <p>
+                          {selected.cashRefundCustomerName || selected.customerName}
+                          {selected.cashRefundToPhone ? (
+                            <>
+                              {" "}
+                              · <span dir="ltr">{selected.cashRefundToPhone}</span>
+                            </>
+                          ) : null}
+                          {selected.cashRefundToMethod
+                            ? ` · ${cashRefundMethodLabel(selected.cashRefundToMethod)}`
+                            : ""}
+                          {selected.cashRefundInstapayName ? ` · ${selected.cashRefundInstapayName}` : ""}
+                        </p>
+                        {selected.cashRefundAmount != null ? (
+                          <p>
+                            مرتد {selected.cashRefundAmount} ج.م
+                            {selected.cashRefundShippingDeduct
+                              ? ` − خصم شحن ${selected.cashRefundShippingDeduct}`
+                              : ""}
+                          </p>
+                        ) : null}
+                        {selected.cashRefundNote ? <p>ملاحظة: {selected.cashRefundNote}</p> : null}
+                      </div>
+                    ) : (
+                      <p className="mt-1 text-xs text-[#14213D]/70">العميل استلم المرتد من شركة الشحن.</p>
+                    )}
+                  </div>
+                ) : (
+                  <p className="text-xs font-bold text-[#14213D]/60">لم تُحدَّد حالة الدفع بعد.</p>
+                )}
+                {access &&
+                (access.canReceive || access.canRefund || access.canInspect || access.isManager) &&
+                !(selected.cashRefundStatus === "paid" && !access.isAdmin) ? (
+                  <div className="flex flex-wrap gap-3">
+                    <label className="flex items-center gap-2 text-xs font-extrabold text-[#14213D]">
+                      <input
+                        type="radio"
+                        name={`cash-path-${selected.id}`}
+                        className="size-4 accent-[#FCA311]"
+                        checked={selected.cashPayoutPath === "carrier"}
+                        disabled={loading}
+                        onChange={() =>
+                          void post(
+                            { action: "cash-payout", ticketId: selected.id, path: "carrier" },
+                            "اتسجّل مرتد شركة الشحن.",
+                          )
+                        }
+                      />
+                      مرتد نقدي تبع شركة الشحن
+                    </label>
+                    <label className="flex items-center gap-2 text-xs font-extrabold text-[#14213D]">
+                      <input
+                        type="radio"
+                        name={`cash-path-${selected.id}`}
+                        className="size-4 accent-[#FCA311]"
+                        checked={selected.cashPayoutPath === "accounts"}
+                        disabled={loading}
+                        onChange={() => {
+                          setCashForm({
+                            customerName: selected.cashRefundCustomerName || selected.customerName || "",
+                            toPhone: selected.cashRefundToPhone || selected.customerPhone || "",
+                            toMethod:
+                              selected.cashRefundToMethod === "instapay" ? "instapay" : "wallet",
+                            instapayName: selected.cashRefundInstapayName || "",
+                            amount: Number(selected.cashRefundAmount) || 0,
+                            shippingDeduct: Number(selected.cashRefundShippingDeduct) || 0,
+                            note: selected.cashRefundNote || "",
+                          });
+                          setCashModalOpen(true);
+                          void fetch("/api/cs/centers/intake", {
+                            method: "POST",
+                            headers: { "Content-Type": "application/json" },
+                            body: JSON.stringify({ action: "cash-payout-suggest", ticketId: selected.id }),
+                          })
+                            .then(async (res) => {
+                              const body = (await res.json()) as {
+                                amount?: number;
+                                customerName?: string;
+                                phone?: string;
+                              };
+                              if (!res.ok) return;
+                              setCashForm((prev) => ({
+                                ...prev,
+                                amount: prev.amount > 0 ? prev.amount : Number(body.amount) || 0,
+                                customerName: prev.customerName || body.customerName || "",
+                                toPhone: prev.toPhone || body.phone || "",
+                              }));
+                            })
+                            .catch(() => undefined);
+                        }}
+                      />
+                      مرتد نقدي (حساباتنا)
+                    </label>
+                  </div>
+                ) : null}
+              </div>
+
               {access?.canTech && ["intake", "quoted"].includes(selected.status) ? (
                 <div className="space-y-2 border-t border-[#14213D]/10 pt-3">
                   <textarea className={`${FIELD} h-20 py-2`} placeholder="مواصفات وتقييم الفني" value={quote.techSpecs} onChange={(e) => setQuote({ ...quote, techSpecs: e.target.value })} />
@@ -1109,6 +1245,132 @@ export function ScDeskClient() {
           </div>
         </div>
       )}
+      {cashModalOpen && selected ? (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4" dir="rtl">
+          <div className="max-h-[90vh] w-full max-w-md overflow-y-auto rounded-2xl bg-white p-4 shadow-xl">
+            <p className="text-sm font-extrabold text-[#14213D]">مرتد نقدي — بيانات التحويل للعميل</p>
+            <p className="mt-1 text-xs font-bold text-[#14213D]/70">
+              زي الديبوزت لكن التحويل من حساباتنا للعميل. بعد الحفظ يدخل تقرير مطلوب ندفعلهم.
+            </p>
+            <div className="mt-3 space-y-2">
+              <label className="block text-xs font-extrabold text-[#14213D]">
+                اسم العميل
+                <input
+                  className={`${FIELD} mt-1`}
+                  value={cashForm.customerName}
+                  onChange={(e) => setCashForm({ ...cashForm, customerName: e.target.value })}
+                />
+              </label>
+              <label className="block text-xs font-extrabold text-[#14213D]">
+                رقم الموبايل للتحويل
+                <input
+                  className={`${FIELD} mt-1`}
+                  dir="ltr"
+                  value={cashForm.toPhone}
+                  onChange={(e) => setCashForm({ ...cashForm, toPhone: e.target.value })}
+                />
+              </label>
+              <div className="flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  className={`rounded-full px-3 py-1.5 text-xs font-extrabold ${
+                    cashForm.toMethod === "wallet" ? "bg-[#0D9488] text-white" : "bg-[#F5F5F0] text-[#14213D]"
+                  }`}
+                  onClick={() => setCashForm({ ...cashForm, toMethod: "wallet" })}
+                >
+                  محفظة
+                </button>
+                <button
+                  type="button"
+                  className={`rounded-full px-3 py-1.5 text-xs font-extrabold ${
+                    cashForm.toMethod === "instapay" ? "bg-[#0D9488] text-white" : "bg-[#F5F5F0] text-[#14213D]"
+                  }`}
+                  onClick={() => setCashForm({ ...cashForm, toMethod: "instapay" })}
+                >
+                  انستا باي
+                </button>
+              </div>
+              {cashForm.toMethod === "instapay" ? (
+                <label className="block text-xs font-extrabold text-[#14213D]">
+                  اسم الحساب
+                  <input
+                    className={`${FIELD} mt-1`}
+                    value={cashForm.instapayName}
+                    onChange={(e) => setCashForm({ ...cashForm, instapayName: e.target.value })}
+                  />
+                </label>
+              ) : null}
+              <label className="block text-xs font-extrabold text-[#14213D]">
+                قيمة المرتد
+                <input
+                  className={`${FIELD} mt-1`}
+                  type="number"
+                  min={0}
+                  step="0.01"
+                  value={cashForm.amount}
+                  onChange={(e) => setCashForm({ ...cashForm, amount: Number(e.target.value) || 0 })}
+                />
+              </label>
+              <label className="block text-xs font-extrabold text-[#14213D]">
+                خصم شحن (إن وجد)
+                <input
+                  className={`${FIELD} mt-1`}
+                  type="number"
+                  min={0}
+                  step="0.01"
+                  value={cashForm.shippingDeduct}
+                  onChange={(e) => setCashForm({ ...cashForm, shippingDeduct: Number(e.target.value) || 0 })}
+                />
+              </label>
+              <p className="text-xs font-extrabold text-emerald-800">
+                الصافي: {Math.max(0, Math.round((cashForm.amount - cashForm.shippingDeduct) * 100) / 100)} ج.م
+              </p>
+              <label className="block text-xs font-extrabold text-[#14213D]">
+                ملاحظة (اختياري)
+                <textarea
+                  className={`${FIELD} mt-1 min-h-16 py-2`}
+                  value={cashForm.note}
+                  onChange={(e) => setCashForm({ ...cashForm, note: e.target.value })}
+                />
+              </label>
+            </div>
+            <div className="mt-4 flex flex-wrap gap-2">
+              <button
+                type="button"
+                disabled={loading}
+                className="h-10 rounded-xl bg-[#FCA311] px-4 text-sm font-extrabold text-black disabled:opacity-60"
+                onClick={async () => {
+                  const ok = await post(
+                    {
+                      action: "cash-payout",
+                      ticketId: selected.id,
+                      path: "accounts",
+                      amount: cashForm.amount,
+                      shippingDeduct: cashForm.shippingDeduct,
+                      toPhone: cashForm.toPhone,
+                      toMethod: cashForm.toMethod,
+                      instapayName: cashForm.instapayName,
+                      customerName: cashForm.customerName,
+                      note: cashForm.note,
+                    },
+                    "اتسجّل المرتد في مطلوب ندفعلهم.",
+                  );
+                  if (ok) setCashModalOpen(false);
+                }}
+              >
+                حفظ وإرسال للمحاسبة
+              </button>
+              <button
+                type="button"
+                className="h-10 rounded-xl bg-[#E5E5E5] px-4 text-sm font-extrabold text-[#14213D]"
+                onClick={() => setCashModalOpen(false)}
+              >
+                إلغاء
+              </button>
+            </div>
+          </div>
+        </div>
+      ) : null}
       <PhotoLightbox url={previewUrl} onClose={() => setPreviewUrl(null)} />
     </div>
   );

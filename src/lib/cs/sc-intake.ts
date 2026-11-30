@@ -114,6 +114,19 @@ type TicketRow = {
   fulfillmentConfirmationId: number | null;
   waybillCarrier: string | null;
   waybillTracking: string | null;
+  cashPayoutPath: string | null;
+  cashRefundAmount: number | string | null;
+  cashRefundShippingDeduct: number | string | null;
+  cashRefundNet: number | string | null;
+  cashRefundToPhone: string | null;
+  cashRefundToMethod: string | null;
+  cashRefundInstapayName: string | null;
+  cashRefundCustomerName: string | null;
+  cashRefundStatus: string | null;
+  cashRefundRequestedAt: Date | string | null;
+  cashRefundPaidAt: Date | string | null;
+  cashRefundPaidByAgentId: number | null;
+  cashRefundNote: string | null;
   status: string;
   quotedAt: Date | string | null;
   acceptedAt: Date | string | null;
@@ -200,6 +213,21 @@ function mapTicket(
     fulfillmentConfirmationId: row.fulfillmentConfirmationId == null ? null : Number(row.fulfillmentConfirmationId),
     waybillCarrier: row.waybillCarrier || "",
     waybillTracking: row.waybillTracking || "",
+    cashPayoutPath: row.cashPayoutPath || "",
+    cashRefundAmount: row.cashRefundAmount == null ? null : Number(row.cashRefundAmount),
+    cashRefundShippingDeduct:
+      row.cashRefundShippingDeduct == null ? null : Number(row.cashRefundShippingDeduct),
+    cashRefundNet: row.cashRefundNet == null ? null : Number(row.cashRefundNet),
+    cashRefundToPhone: row.cashRefundToPhone || "",
+    cashRefundToMethod: row.cashRefundToMethod || "",
+    cashRefundInstapayName: row.cashRefundInstapayName || "",
+    cashRefundCustomerName: row.cashRefundCustomerName || "",
+    cashRefundStatus: row.cashRefundStatus || "",
+    cashRefundRequestedAt: iso(row.cashRefundRequestedAt),
+    cashRefundPaidAt: iso(row.cashRefundPaidAt),
+    cashRefundPaidByAgentId:
+      row.cashRefundPaidByAgentId == null ? null : Number(row.cashRefundPaidByAgentId),
+    cashRefundNote: row.cashRefundNote || "",
     status: row.status,
     statusLabel: SC_TICKET_STATUS[row.status] || row.status,
     quotedAt: iso(row.quotedAt),
@@ -221,7 +249,10 @@ const TICKET_SELECT = `
   t.defectOther, t.techSpecs, t.inWarranty, t.partAvailable, t.chargeType, t.cost, t.durationText, t.techNotes,
   t.refundKind, t.refundReason, t.hqDecision, t.hqNote, t.hqDecidedAt, t.complaintNote, t.customerRequest,
   t.staffProposal, t.managementNote, t.confirmationId, t.wooOrderNumber, t.fulfillmentConfirmationId,
-  t.waybillCarrier, t.waybillTracking, t.status, t.quotedAt, t.acceptedAt, t.createdAt,
+  t.waybillCarrier, t.waybillTracking, t.cashPayoutPath, t.cashRefundAmount, t.cashRefundShippingDeduct,
+  t.cashRefundNet, t.cashRefundToPhone, t.cashRefundToMethod, t.cashRefundInstapayName,
+  t.cashRefundCustomerName, t.cashRefundStatus, t.cashRefundRequestedAt, t.cashRefundPaidAt,
+  t.cashRefundPaidByAgentId, t.cashRefundNote, t.status, t.quotedAt, t.acceptedAt, t.createdAt,
   cu.name AS customerName, cu.phone AS customerPhone, cu.address AS customerAddress,
   c.name AS centerName
 `;

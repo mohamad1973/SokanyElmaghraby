@@ -252,12 +252,68 @@ model CsAgent {
   createdAt     DateTime               @default(now())
   updatedAt     DateTime               @updatedAt
   courierAreas  String?                @db.Text
+  department    String?                @db.VarChar(64)
+  workLocation  String?                @db.VarChar(32)
   confirmations CsOrderConfirmation[]  @relation("AssignedAgent")
   confirmedOrders CsOrderConfirmation[] @relation("ConfirmedByAgent")
   courierOrders CsOrderConfirmation[]  @relation("TemimaCourier")
   monaCourierOrders CsOrderConfirmation[] @relation("MonaCourier")
   assignments   CsOrderAssignment[]    @relation("AssignmentAgent")
   createdAssignments CsOrderAssignment[] @relation("AssignmentCreator")
+  dailyReports  CsDailyReport[]
+  employeeTasks CsEmployeeTask[]
+  jobProfile    CsJobProfile?
+}
+
+model CsJobProfile {
+  agentId           Int       @id
+  agent             CsAgent   @relation(fields: [agentId], references: [id], onDelete: Cascade)
+  status            String    @default("draft") @db.VarChar(32)
+  primaryNotes      String?   @db.Text
+  secondaryNotes    String?   @db.Text
+  submittedAt       DateTime?
+  approvedAt        DateTime?
+  approvedByAgentId Int?
+  createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @updatedAt
+}
+
+model CsEmployeeTask {
+  id               Int      @id @default(autoincrement())
+  agentId          Int
+  agent            CsAgent  @relation(fields: [agentId], references: [id], onDelete: Cascade)
+  sortOrder        Int      @default(1)
+  taskType         String   @default("primary") @db.VarChar(16)
+  taskName         String   @db.VarChar(255)
+  frequency        String   @default("يومي") @db.VarChar(32)
+  approxDailyCount String   @default("") @db.VarChar(64)
+  approxTime       String   @default("") @db.VarChar(64)
+  toolUsed         String   @default("") @db.VarChar(128)
+  qualityCheck     String   @db.Text
+  skillLevel       String   @default("") @db.VarChar(32)
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+
+  @@index([agentId], map: "CsEmployeeTask_agentId_idx")
+  @@index([taskType], map: "CsEmployeeTask_taskType_idx")
+}
+
+model CsDailyReport {
+  id           Int      @id @default(autoincrement())
+  agentId      Int
+  agent        CsAgent  @relation(fields: [agentId], references: [id], onDelete: Cascade)
+  reportDate   String   @db.VarChar(10)
+  doneToday    String   @db.Text
+  planTomorrow String   @db.Text
+  blockers     String   @db.Text
+  department   String?  @db.VarChar(64)
+  workLocation String?  @db.VarChar(32)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  @@unique([agentId, reportDate], map: "CsDailyReport_agent_date_key")
+  @@index([reportDate], map: "CsDailyReport_reportDate_idx")
+  @@index([agentId], map: "CsDailyReport_agentId_idx")
 }
 
 model CsOrderConfirmation {
@@ -828,6 +884,19 @@ model ScTicket {
   fulfillmentConfirmationId Int?
   waybillCarrier     String          @default("") @db.VarChar(64)
   waybillTracking    String          @default("") @db.VarChar(191)
+  cashPayoutPath     String?         @db.VarChar(16)
+  cashRefundAmount   Decimal?        @db.Decimal(12, 2)
+  cashRefundShippingDeduct Decimal?  @db.Decimal(12, 2)
+  cashRefundNet      Decimal?        @db.Decimal(12, 2)
+  cashRefundToPhone  String?         @db.VarChar(32)
+  cashRefundToMethod String?         @db.VarChar(16)
+  cashRefundInstapayName String?     @db.VarChar(191)
+  cashRefundCustomerName String?     @db.VarChar(191)
+  cashRefundStatus   String?         @db.VarChar(16)
+  cashRefundRequestedAt DateTime?
+  cashRefundPaidAt   DateTime?
+  cashRefundPaidByAgentId Int?
+  cashRefundNote     String?         @db.Text
   status             String          @default("intake") @db.VarChar(32)
   quotedAt           DateTime?
   acceptedAt         DateTime?
@@ -839,6 +908,7 @@ model ScTicket {
   @@index([customerId])
   @@index([centerId])
   @@index([status])
+  @@index([cashRefundStatus])
 }
 
 model ScTicketPhoto {
