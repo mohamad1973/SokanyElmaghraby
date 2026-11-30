@@ -516,7 +516,11 @@ export function buildBostaWebhookUrl() {
   return `${base}/api/webhooks/bosta/${getBostaWebhookSecret()}`;
 }
 
-export async function createBostaDelivery(order: AdminOrder, codAmount?: number): Promise<BostaDeliveryResult> {
+export async function createBostaDelivery(
+  order: AdminOrder,
+  codAmount?: number,
+  options?: { notes?: string },
+): Promise<BostaDeliveryResult> {
   const city = findBostaCity(order.governorate);
   if (!city) {
     return { ok: false, message: `المحافظة «${order.governorate || "—"}» غير معروفة عند بوسطة.` };
@@ -542,7 +546,7 @@ export async function createBostaDelivery(order: AdminOrder, codAmount?: number)
       phone: normalizePhone(order.phone),
     },
     businessReference: orderNumber ? `Woocommerce_${orderNumber}` : `Woocommerce_${order.id}`,
-    notes: `WooCommerce order #${order.number}`,
+    notes: String(options?.notes || "").trim() || `WooCommerce order #${order.number}`,
     webhookUrl: buildBostaWebhookUrl(),
   };
 
@@ -590,10 +594,88 @@ export async function getBostaDeliveryByTracking(trackingNumber: string) {
   return bostaFetch(`/deliveries/track/${encodeURIComponent(trackingNumber)}`);
 }
 
-export async function cancelBostaDelivery(deliveryId: string) {
-  return bostaFetch(`/deliveries/${encodeURIComponent(deliveryId)}/terminate`, {
-    method: "DELETE",
+/** Terminate an open Bosta delivery. Prefer trackingNumber (business path); deliveryId is fallback only. */
+export async function cancelBostaDelivery(input: {
+  trackingNumber?: string | null;
+  deliveryId?: string | null;
+}) {
+  const trackingNumber = String(input.trackingNumber || "").trim();
+  const deliveryId = String(input.deliveryId || "").trim();
+  if (trackingNumber) {
+    const byTracking = await bostaFetch(`/deliveries/business/${encodeURIComponent(trackingNumber)}/terminate`, {
+      method: "DELETE",
+    });
+    if (byTracking.ok || !deliveryId) return byTracking;
+  }
+  if (deliveryId) {
+    return bostaFetch(`/deliveries/${encodeURIComponent(deliveryId)}/terminate`, {
+      method: "DELETE",
+    });
+  }
+  return { ok: false as const, message: "رقم التتبع أو معرّف بوسطة ناقص للإلغاء." };
+}
+
+function isBostaTerminalStatus(status: string | null | undefined) {
+  return /delivered|returned|cancel|terminated|^45$|^46$|^48$|^49$/i.test(
+    String(status || "")
+      .trim()
+      .toLowerCase()
+      .replace(/[\s-]+/g, "_"),
+  );
+}
+
+/**
+ * If an open Bosta delivery exists for this Woo order reference, terminate it.
+ * Soft helper for Temima success — callers should not fail the parent action on rejection.
+ */
+export async function terminateBostaIfOpenForWooOrder(input: {
+  wooOrderId: number;
+  wooOrderNumber: string;
+}): Promise<{
+  ok: boolean;
+  skipped: boolean;
+  trackingNumber: string | null;
+  message: string;
+}> {
+  const lookup = await findBostaDeliveryByOrderReference({
+    wooOrderId: input.wooOrderId,
+    wooOrderNumber: input.wooOrderNumber,
   });
+  const trackingNumber = String(lookup.details?.trackingNumber || "").trim() || null;
+  if (!trackingNumber) {
+    return {
+      ok: true,
+      skipped: true,
+      trackingNumber: null,
+      message: lookup.error || "مفيش بوليصة بوسطة مرتبطة بالأوردر.",
+    };
+  }
+  if (isBostaTerminalStatus(lookup.details?.status)) {
+    return {
+      ok: true,
+      skipped: true,
+      trackingNumber,
+      message: `بوليصة بوسطة ${trackingNumber} منتهية بالفعل (${lookup.details?.status || ""}).`,
+    };
+  }
+  const result = await cancelBostaDelivery({
+    trackingNumber,
+    deliveryId: lookup.details?.deliveryId,
+  });
+  if (!result.ok) {
+    return {
+      ok: false,
+      skipped: false,
+      trackingNumber,
+      message: result.message || `تعذر إلغاء بوليصة بوسطة ${trackingNumber}.`,
+    };
+  }
+  return {
+    ok: true,
+    skipped: false,
+    trackingNumber,
+    message: `تم إلغاء بوليصة بوسطة ${trackingNumber}.`,
+  };
 }
 
 export async function listBostaCities() {
@@ -1129,7 +1211,7 @@ function matchBostaCityOption(cities: BostaCityOption[], governorate: string) {
       .map(normalizeArabicCityKey)
       .filter(Boolean),
   );
-  return (
+  const exact =
     cities.find((city) => {
       const live = findBostaCity(city.nameAr) || findBostaCity(city.nameEn);
       if (known && live?.code === known.code) return true;
@@ -1137,6 +1219,20 @@ function matchBostaCityOption(cities: BostaCityOption[], governorate: string) {
         wantedKeys.has(normalizeArabicCityKey(city.nameAr)) ||
         wantedKeys.has(normalizeArabicCityKey(city.nameEn))
       );
+    }) || null;
+  if (exact) return exact;
+
+  // Fuzzy: spelling drift between card Arabic and live Bosta city names.
+  return (
+    cities.find((city) => {
+      if (placesMatch(city.nameAr, governorate) || placesMatch(city.nameEn, governorate)) return true;
+      if (
+        known?.nameAr &&
+        (placesMatch(city.nameAr, known.nameAr) || placesMatch(city.nameEn, known.nameAr))
+      ) {
+        return true;
+      }
+      return false;
     }) || null
   );
 }
@@ -1262,6 +1358,13 @@ const LABEL_HEIGHT = (150 * 72) / 25.4;
 
 async function fitAwbToLabel(bytes: Uint8Array) {
   const source = await PDFDocument.load(bytes);
+  const pages = source.getPages();
+  if (pages.length === 1) {
+    const { width, height } = pages[0].getSize();
+    const nearWidth = Math.abs(width - LABEL_WIDTH) < 4;
+    const nearHeight = Math.abs(height - LABEL_HEIGHT) < 4;
+    if (nearWidth && nearHeight) return bytes;
+  }
   const output = await PDFDocument.create();
   const pageIndexes = source.getPageIndices();
   const embedded = await output.embedPdf(source, pageIndexes);
@@ -1293,8 +1396,12 @@ async function requestBostaAwb(tracking: string, method: "POST" | "GET") {
     },
     body: method === "POST" ? JSON.stringify({ trackingNumbers: tracking, requestedAwbType: "A6", lang: "ar" }) : undefined,
     cache: "no-store",
+    signal: AbortSignal.timeout(12000),
   });
 }
+
+const awbPdfCache = new Map<string, { at: number; bytes: Uint8Array }>();
+const AWB_PDF_CACHE_MS = 45_000;
 
 export async function fetchBostaAwbPdf(trackingNumber: string) {
   const tracking = trackingNumber.trim();
@@ -1302,14 +1409,62 @@ export async function fetchBostaAwbPdf(trackingNumber: string) {
   if (!hasBostaCredentials()) {
     return { ok: false as const, message: "مفتاح Bosta API غير موجود. أضف BOSTA_API_KEY في متغيرات البيئة." };
   }
+  const cached = awbPdfCache.get(tracking);
+  if (cached && Date.now() - cached.at < AWB_PDF_CACHE_MS) {
+    return { ok: true as const, bytes: cached.bytes };
+  }
   try {
-    const posted = await readAwbPdf(await requestBostaAwb(tracking, "POST"));
-    if (posted) return { ok: true as const, bytes: await fitAwbToLabel(posted) };
+    // Prefer GET (idempotent mass-awb); fall back to POST only if needed.
     const fetched = await readAwbPdf(await requestBostaAwb(tracking, "GET"));
-    if (fetched) return { ok: true as const, bytes: await fitAwbToLabel(fetched) };
+    if (fetched) {
+      const bytes = await fitAwbToLabel(fetched);
+      awbPdfCache.set(tracking, { at: Date.now(), bytes });
+      return { ok: true as const, bytes };
+    }
+    const posted = await readAwbPdf(await requestBostaAwb(tracking, "POST"));
+    if (posted) {
+      const bytes = await fitAwbToLabel(posted);
+      awbPdfCache.set(tracking, { at: Date.now(), bytes });
+      return { ok: true as const, bytes };
+    }
     return { ok: false as const, message: "بوسطة أنشأت البوليصة من غير ملف للطباعة." };
   } catch {
     return { ok: false as const, message: "تعذر الاتصال ببوسطة لطباعة البوليصة." };
+  }
+}
+
+/** Fetch and merge multiple Bosta A6 labels into one PDF. */
+export async function fetchBostaAwbPdfMany(trackingNumbers: string[]) {
+  const trackings = [...new Set(trackingNumbers.map((t) => String(t || "").trim()).filter(Boolean))].slice(0, 80);
+  if (!trackings.length) return { ok: false as const, message: "مفيش بوليصة بوسطة للطباعة." };
+  if (trackings.length === 1) return fetchBostaAwbPdf(trackings[0]);
+
+  const parts: Uint8Array[] = [];
+  const failed: string[] = [];
+  for (const tracking of trackings) {
+    const printed = await fetchBostaAwbPdf(tracking);
+    if (printed.ok) parts.push(printed.bytes);
+    else failed.push(tracking);
+  }
+  if (!parts.length) {
+    return { ok: false as const, message: "تعذر جلب بوالص بوسطة للطباعة." };
+  }
+  try {
+    const output = await PDFDocument.create();
+    for (const bytes of parts) {
+      const src = await PDFDocument.load(bytes);
+      const pages = await output.copyPages(src, src.getPageIndices());
+      pages.forEach((page) => output.addPage(page));
+    }
+    const merged = new Uint8Array(await output.save());
+    return {
+      ok: true as const,
+      bytes: merged,
+      printedCount: parts.length,
+      failedTrackings: failed,
+    };
+  } catch {
+    return { ok: false as const, message: "تعذر دمج ملفات بوسطة للطباعة." };
   }
 }
 
@@ -1323,21 +1478,34 @@ export async function updateCsBostaDelivery(trackingNumber: string, party: CsBos
   const citiesResult = await getBostaCityOptions();
   const cities = citiesResult.ok ? citiesResult.cities : [];
   const requestedCity = matchBostaCityOption(cities, party.governorate);
-  let cityToSend = before.cityId;
-  if (requestedCity?.id && requestedCity.id !== before.cityId) {
+  let cityToSend = "";
+  if (requestedCity?.id) {
+    // Always prefer the card governorate match — never keep a stale Cairo cityId.
     cityToSend = requestedCity.id;
-  } else if (!cityToSend && requestedCity?.id) {
-    cityToSend = requestedCity.id;
-  } else if (!cityToSend) {
+  } else {
     const mapped = findBostaCity(party.governorate);
-    if (!mapped) {
-      return {
-        ok: false as const,
-        locked: false,
-        message: `المحافظة «${party.governorate || "—"}» غير معروفة عند بوسطة.`,
-      };
+    if (mapped) {
+      const byMappedName = matchBostaCityOption(cities, mapped.nameAr);
+      cityToSend = byMappedName?.id || mapped.code;
+    } else {
+      const cardGov = String(party.governorate || "").trim();
+      const storedName = String(before.cityName || "").trim();
+      if (cardGov && storedName && !placesMatch(cardGov, storedName)) {
+        return {
+          ok: false as const,
+          locked: false,
+          message: `المحافظة على الكارت: ${cardGov} — مش متطابقة عند بوسطة.`,
+        };
+      }
+      if (!before.cityId) {
+        return {
+          ok: false as const,
+          locked: false,
+          message: `المحافظة «${party.governorate || "—"}» غير معروفة عند بوسطة.`,
+        };
+      }
+      cityToSend = before.cityId;
     }
-    cityToSend = mapped.code;
   }
 
   const areaChanged =
@@ -1443,6 +1611,42 @@ export async function updateCsBostaDelivery(trackingNumber: string, party: CsBos
       message: "بوسطة قبلت الطلب لكن العنوان أو التليفون ما تغيّروش على البوليصة.",
     };
   }
+
+  const expectedCod = Math.max(0, Math.round(Number(party.cod) * 100) / 100);
+  if (Number.isFinite(expectedCod)) {
+    const codPush = await updateBostaDeliveryCod(
+      trackingNumber,
+      expectedCod,
+      party.itemsCount,
+    );
+    if (!codPush.ok) {
+      const locked = /picked|not allowed|already|terminated|received|قفل/i.test(codPush.message);
+      return {
+        ok: false as const,
+        locked,
+        message: locked
+          ? "بوسطة قفلت تعديل قيمة التحصيل بعد استلام المندوب."
+          : codPush.message || "تعذر تحديث قيمة التحصيل عند بوسطة.",
+      };
+    }
+    const afterCod = await fetchCsBostaDelivery(trackingNumber);
+    const liveCod = afterCod.ok ? readBostaLiveDetails(afterCod.data).cod : null;
+    if (liveCod == null || Math.abs(liveCod - expectedCod) >= 1) {
+      return {
+        ok: false as const,
+        locked: false,
+        message: `قيمة التحصيل على بوسطة (${liveCod == null ? "—" : liveCod}) مش مطابقة للمطلوب (${expectedCod}).`,
+        raw: afterCod.ok ? afterCod.data : live.ok ? live.data : result.data,
+      };
+    }
+    return {
+      ok: true as const,
+      locked: false,
+      message: "تم تحديث بوليصة بوسطة.",
+      raw: afterCod.ok ? afterCod.data : live.ok ? live.data : result.data,
+    };
+  }
+
   return {
     ok: true as const,
     locked: false,

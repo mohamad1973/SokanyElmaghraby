@@ -26,6 +26,17 @@ import {
 
 type Snapshot = Record<string, unknown> | null;
 
+/** Append `CS: {name}` to Bosta notes so the desk agent is visible on the shipment. */
+export function stampCsActorOnNotes(notes: string | null | undefined, actorName?: string | null): string {
+  const name = String(actorName || "").trim();
+  const base = String(notes || "")
+    .replace(/(?:\s*[·—|-]\s*)?CS:\s*.+$/u, "")
+    .trim();
+  if (!name) return base;
+  const stamped = base ? `${base} · CS: ${name}` : `CS: ${name}`;
+  return stamped.slice(0, 280);
+}
+
 export type BostaWaybillState = {
   trackingNumber: string | null;
   bostaStatus: string | null;
@@ -112,8 +123,8 @@ export function snapshotWithWaybillParty(snapshot: Snapshot, answers: CsChecklis
   const name = textOf(answers, "customer_name");
   const phone = textOf(answers, "primary_phone");
   const address = textOf(answers, "address_complete");
-  const governorate = textOf(answers, "governorate_confirm");
-  const area = textOf(answers, "area_confirm");
+  const governorate = preferSiteLocation(next.governorate, textOf(answers, "governorate_confirm"));
+  const area = preferSiteLocation(next.area, textOf(answers, "area_confirm"));
   if (name) next.customerName = name;
   if (phone) next.phone = phone;
   if (address) next.address = address;
@@ -637,6 +648,8 @@ export async function syncCsBostaWaybill(input: {
   depositApprovalStatus?: string | null;
   /** When true, create/update AWB without forcing shippingCompany=bosta (desk-owned fulfillment). */
   preserveShippingCompany?: boolean;
+  /** CS agent display name stamped into Bosta `notes` (dashboard "created by" stays API-key owner). */
+  actorName?: string | null;
 }): Promise<BostaWaybillState> {
   if (input.shippingCompany !== "bosta" && !input.preserveShippingCompany) {
     return present({ trackingNumber: input.trackingNumber, bostaStatus: input.bostaStatus, bostaShippingFee: input.bostaShippingFee });
@@ -733,6 +746,11 @@ export async function syncCsBostaWaybill(input: {
     });
   }
 
+  const party = {
+    ...built.party,
+    notes: stampCsActorOnNotes(built.party.notes, input.actorName),
+  };
+
   if (trackingNumber && bostaStatusLocksEdits(bostaStatus)) {
     const message = "تم حفظ التعديل هنا. بوسطة قفلت تعديل البوليصة بعد استلام المندوب.";
     await writeConfirmation({
@@ -754,7 +772,7 @@ export async function syncCsBostaWaybill(input: {
   }
 
   if (trackingNumber) {
-    const updated = await updateCsBostaDelivery(trackingNumber, built.party);
+    const updated = await updateCsBostaDelivery(trackingNumber, party);
     const message = updated.ok
       ? "تم تحديث بوليصة بوسطة."
       : updated.message;
@@ -772,7 +790,7 @@ export async function syncCsBostaWaybill(input: {
         wooOrderNumber: input.wooOrderNumber,
         trackingNumber,
         status: bostaStatus,
-        party: built.party,
+        party,
         raw: updated.raw,
       });
     }
@@ -786,7 +804,7 @@ export async function syncCsBostaWaybill(input: {
     });
   }
 
-  const created = await createCsBostaDelivery(built.party);
+  const created = await createCsBostaDelivery(party);
   if (!created.ok || !created.trackingNumber) {
     const message = created.ok ? "بوسطة لم ترجع رقم تتبع." : created.message;
     await writeConfirmation({
@@ -833,7 +851,7 @@ export async function syncCsBostaWaybill(input: {
     trackingNumber: created.trackingNumber,
     deliveryId: created.deliveryId,
     status,
-    party: built.party,
+    party,
     raw,
   });
   return present({
@@ -862,15 +880,30 @@ export function snapshotWithLiveMerchandiseTotal(
   return next;
 }
 
-export function moneySnapshotWithWaybillTotal(snapshot: Snapshot, orderTotalDelta: number | null): Snapshot {
+export function moneySnapshotWithWaybillTotal(
+  snapshot: Snapshot,
+  orderTotalDelta: number | null,
+  opts?: { keepExistingIfNoDelta?: boolean },
+): Snapshot {
   const next: Record<string, unknown> = { ...(snapshot || {}) };
   const rawBase = Number(String(next.wooTotal || next.total || "").replace(/,/g, ""));
   if (Number.isFinite(rawBase) && !next.wooTotal) next.wooTotal = String(rawBase);
   const base = Number(String(next.wooTotal || next.total || "").replace(/,/g, ""));
   const delta = Number(orderTotalDelta);
-  if (Number.isFinite(base)) {
-    const adjusted = Math.max(0, base + (Number.isFinite(delta) ? delta : 0));
-    next.waybillTotal = String(adjusted);
+  const hasDelta = orderTotalDelta != null && Number.isFinite(delta);
+  const existingWaybill =
+    next.waybillTotal != null && String(next.waybillTotal).trim() !== ""
+      ? String(next.waybillTotal).trim()
+      : null;
+  if (!Number.isFinite(base)) return next;
+  if (hasDelta) {
+    // Apply approved (or explicit) delta onto Woo goods value.
+    next.waybillTotal = String(Math.max(0, base + delta));
+  } else if (opts?.keepExistingIfNoDelta && existingWaybill != null) {
+    // Print path: keep intentional waybillTotal (incl. "0") when delta columns are briefly missing.
+  } else {
+    // Sync/reject path: reset to Woo goods value.
+    next.waybillTotal = String(Math.max(0, base));
   }
   return next;
 }
@@ -1004,7 +1037,11 @@ export async function syncConfirmationMoneyToBosta(confirmationId: number): Prom
  */
 export async function ensureCsBostaWaybill(
   confirmationId: number,
-  opts?: { preserveShippingCompany?: boolean; answers?: CsChecklistAnswerInput[] },
+  opts?: {
+    preserveShippingCompany?: boolean;
+    answers?: CsChecklistAnswerInput[];
+    actorName?: string | null;
+  },
 ): Promise<{ ok: true; created: boolean; state: BostaWaybillState } | { ok: false; message: string }> {
   const prisma = getPrismaClient();
   if (!prisma || !Number.isInteger(confirmationId) || confirmationId <= 0) {
@@ -1067,6 +1104,7 @@ export async function ensureCsBostaWaybill(
     depositPaid: Boolean(typed.depositPaid),
     depositApprovalStatus: typed.depositApprovalStatus || null,
     preserveShippingCompany,
+    actorName: opts?.actorName,
   });
 
   if (!state.trackingNumber) {
