@@ -4,6 +4,7 @@ import { ensureBostaReturnCaptureTable } from "@/lib/cs/bosta-return-capture";
 import { ensureBostaReturnProductTable } from "@/lib/cs/bosta-return-product";
 import { ensureBostaReturnReviewTable } from "@/lib/cs/bosta-return-review";
 import { ensureMaintenanceLifecycleColumns } from "@/lib/cs/bosta-return-lifecycle";
+import { customReturnProductId } from "@/lib/cs/custom-return-product-id";
 import { cairoTodayYmd } from "@/lib/cs/order-window";
 import { getPrismaClient } from "@/lib/db";
 
@@ -45,8 +46,10 @@ export async function registerUnsoldStockDefects(input: {
   const prisma = getPrismaClient();
   if (!prisma) return { ok: false as const, message: "قاعدة البيانات غير متصلة.", count: 0 };
 
-  const productId = Number(input.productId);
   const productName = String(input.productName || "").trim().slice(0, 191);
+  const rawId = Number(input.productId);
+  const productId =
+    Number.isInteger(rawId) && rawId > 0 ? rawId : customReturnProductId(productName);
   const productCode = String(input.productCode || "").trim().slice(0, 64);
   const quantity = Math.min(50, Math.max(1, Math.floor(Number(input.quantity) || 0)));
   const note = String(input.note || "").trim().slice(0, 2000);
@@ -55,11 +58,11 @@ export async function registerUnsoldStockDefects(input: {
   const defectOther =
     defect === "other" ? String(input.defectOther || note || "").trim().slice(0, 500) : "";
 
-  if (!Number.isInteger(productId) || productId === 0) {
-    return { ok: false as const, message: "اختَر منتجًا.", count: 0 };
-  }
   if (productName.length < 2) {
     return { ok: false as const, message: "اسم المنتج ناقص.", count: 0 };
+  }
+  if (!Number.isInteger(productId) || productId === 0) {
+    return { ok: false as const, message: "اختَر منتجًا أو اكتب اسمًا واضحًا.", count: 0 };
   }
   if (!quantity) {
     return { ok: false as const, message: "حدّد الكمية (1–50).", count: 0 };

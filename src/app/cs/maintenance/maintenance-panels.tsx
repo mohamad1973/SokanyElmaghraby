@@ -1036,8 +1036,15 @@ export function UnsoldStockPanel({
     return () => window.clearTimeout(timer);
   }, [query, picked]);
 
+  const manualName = query.trim();
+  const canSaveManual = !picked && manualName.length >= 2;
+  const canSave = Boolean(picked) || canSaveManual;
+
   async function save() {
-    if (!picked) return;
+    const product =
+      picked ||
+      (canSaveManual ? { id: 0, name: manualName, code: "" } : null);
+    if (!product) return;
     if (defect === "other" && !defectOther.trim() && !note.trim()) {
       setError("اكتب وصف العيب عند اختيار «أخرى».");
       return;
@@ -1051,9 +1058,9 @@ export function UnsoldStockPanel({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           action: "unsold-stock",
-          productId: picked.id,
-          productName: picked.name,
-          productCode: picked.code,
+          productId: product.id,
+          productName: product.name,
+          productCode: product.code,
           quantity,
           note,
           defect,
@@ -1068,6 +1075,7 @@ export function UnsoldStockPanel({
       setNotice(`اتسجل ${body.count || quantity} قطعة من مخزن أونلاين ودخلوا فني الصيانة.`);
       setPicked(null);
       setQuery("");
+      setHits([]);
       setQuantity(1);
       setDefect("manufacturing");
       setDefectOther("");
@@ -1085,8 +1093,8 @@ export function UnsoldStockPanel({
       <div className="space-y-1">
         <h2 className="text-lg font-extrabold text-[#14213D]">مخزون معيب — مخزن أونلاين</h2>
         <p className="text-sm font-bold text-[#14213D]/70">
-          قطع على الرف / وارد بعيب (قبل التغليف) ولم تُبع. التسجيل يدوي من كتالوج الموقع، منفصل عن مرتجعات شركات الشحن،
-          والفني يشوف إنها من المخزن وليس من عميل.
+          قطع على الرف / وارد بعيب (قبل التغليف) ولم تُبع. اختَر من كتالوج الموقع أو اكتب اسم المنتج يدويًا لو مش
+          موجود؛ الكمية بدون شرط رصيد. منفصل عن مرتجعات شركات الشحن، والفني يشوف إنها من المخزن وليس من عميل.
         </p>
       </div>
       <div className="max-w-xl space-y-3 rounded-2xl bg-[#F5F5F0] p-4 ring-1 ring-black/5">
@@ -1098,7 +1106,7 @@ export function UnsoldStockPanel({
               setPicked(null);
               setQuery(e.target.value);
             }}
-            placeholder="اسم أو كود المنتج"
+            placeholder="اسم أو كود من الموقع — أو اكتب اسم يدوي"
             className="mt-1 w-full rounded-xl border border-black/10 bg-white px-3 py-2 text-sm font-bold"
           />
         </label>
@@ -1127,6 +1135,21 @@ export function UnsoldStockPanel({
             ))}
           </ul>
         ) : null}
+        {canSaveManual ? (
+          <button
+            type="button"
+            onClick={() => {
+              setPicked({ id: 0, name: manualName, code: "" });
+              setHits([]);
+            }}
+            className="rounded-full bg-white px-3 py-1.5 text-xs font-extrabold text-[#14213D] ring-1 ring-[#14213D]/20"
+          >
+            استخدم الاسم المكتوب: {manualName}
+          </button>
+        ) : null}
+        {picked && picked.id <= 0 ? (
+          <p className="text-xs font-bold text-[#14213D]/70">تسجيل يدوي (مش من كتالوج الموقع)</p>
+        ) : null}
         <label className="block text-xs font-extrabold text-[#14213D]">
           الكمية
           <input
@@ -1137,6 +1160,7 @@ export function UnsoldStockPanel({
             onChange={(e) => setQuantity(Math.min(50, Math.max(1, Number(e.target.value) || 1)))}
             className="mt-1 w-28 rounded-xl border border-black/10 bg-white px-3 py-2 text-sm font-bold"
           />
+          <span className="mt-1 block text-[11px] font-bold text-[#14213D]/55">بدون شرط رصيد على الموقع (1–50)</span>
         </label>
         <label className="block text-xs font-extrabold text-[#14213D]">
           نوع المشكلة
@@ -1177,7 +1201,7 @@ export function UnsoldStockPanel({
         {notice ? <p className="text-sm font-bold text-emerald-800">{notice}</p> : null}
         <button
           type="button"
-          disabled={!picked || saving}
+          disabled={!canSave || saving}
           onClick={() => void save()}
           className="rounded-full bg-[#E6B325] px-5 py-2 text-sm font-extrabold text-black disabled:opacity-50"
         >

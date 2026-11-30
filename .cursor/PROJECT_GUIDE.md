@@ -491,6 +491,7 @@
 
 | الموضوع | ماذا فُعل | Commit / ملفات |
 |---------|-----------|----------------|
+| مخزون معيب باسم يدوي | تسجيل بدون اختيار من كتالوج الموقع؛ `customReturnProductId`؛ كمية يدوية بدون شرط رصيد | `unsold-stock-intake.ts`, `maintenance-panels.tsx` |
 | تسليم جزئي تميمة/مؤمن/مندوب | بوباب أصناف (نجاح/رفض)؛ أب بقيمة النجاح + ابن رفض `-P#`؛ أكشن `partial-delivery`؛ تحديث `waybillTotal` وتجميد شيت تميمة | `partial-delivery.ts`, `partial-delivery-modal.tsx`, `courier-dispatch`, `mona-couriers`, queue/couriers/mona clients |
 | بوليصة بوسطة محافظة القاهرة بالغلط | تقوية مطابقة المدينة؛ تحديث لا يحتفظ بـ cityId قديم؛ snap يحافظ على محافظة الموقع | `bosta-client.ts`, `bosta-waybill.ts` |
 | حالة الدفع ومرتد نقدي على التكت | مسار حصري (شركة شحن / حساباتنا) + بوباب تحويل + تقرير مطلوب ندفعلهم وتعليم مدفوع | `sc-cash-payout.ts`, `desk-client.tsx`, `cash-payout-report`, `reports-*` |
