@@ -221,6 +221,9 @@ async function createScCenterTables() {
     "ALTER TABLE `ScTicket` ADD COLUMN `cashRefundPaidAt` DATETIME(3) NULL",
     "ALTER TABLE `ScTicket` ADD COLUMN `cashRefundPaidByAgentId` INT NULL",
     "ALTER TABLE `ScTicket` ADD COLUMN `cashRefundNote` TEXT NULL",
+    "ALTER TABLE `ScTicket` ADD COLUMN `cashRefundReturnNumber` VARCHAR(64) NULL",
+    "ALTER TABLE `ScTicket` ADD COLUMN `cashRefundCustomerCode` VARCHAR(64) NULL",
+    "ALTER TABLE `ScTicket` ADD COLUMN `cashRefundUpdatedAt` DATETIME(3) NULL",
     "ALTER TABLE `ScTicket` ADD INDEX `ScTicket_cashRefundStatus_idx` (`cashRefundStatus`)",
   ]) {
     try {

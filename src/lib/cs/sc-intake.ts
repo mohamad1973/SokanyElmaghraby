@@ -127,6 +127,9 @@ type TicketRow = {
   cashRefundPaidAt: Date | string | null;
   cashRefundPaidByAgentId: number | null;
   cashRefundNote: string | null;
+  cashRefundReturnNumber: string | null;
+  cashRefundCustomerCode: string | null;
+  cashRefundUpdatedAt: Date | string | null;
   status: string;
   quotedAt: Date | string | null;
   acceptedAt: Date | string | null;
@@ -228,6 +231,9 @@ function mapTicket(
     cashRefundPaidByAgentId:
       row.cashRefundPaidByAgentId == null ? null : Number(row.cashRefundPaidByAgentId),
     cashRefundNote: row.cashRefundNote || "",
+    cashRefundReturnNumber: row.cashRefundReturnNumber || "",
+    cashRefundCustomerCode: row.cashRefundCustomerCode || "",
+    cashRefundUpdatedAt: iso(row.cashRefundUpdatedAt),
     status: row.status,
     statusLabel: SC_TICKET_STATUS[row.status] || row.status,
     quotedAt: iso(row.quotedAt),
@@ -252,7 +258,8 @@ const TICKET_SELECT = `
   t.waybillCarrier, t.waybillTracking, t.cashPayoutPath, t.cashRefundAmount, t.cashRefundShippingDeduct,
   t.cashRefundNet, t.cashRefundToPhone, t.cashRefundToMethod, t.cashRefundInstapayName,
   t.cashRefundCustomerName, t.cashRefundStatus, t.cashRefundRequestedAt, t.cashRefundPaidAt,
-  t.cashRefundPaidByAgentId, t.cashRefundNote, t.status, t.quotedAt, t.acceptedAt, t.createdAt,
+  t.cashRefundPaidByAgentId, t.cashRefundNote, t.cashRefundReturnNumber, t.cashRefundCustomerCode,
+  t.cashRefundUpdatedAt, t.status, t.quotedAt, t.acceptedAt, t.createdAt,
   cu.name AS customerName, cu.phone AS customerPhone, cu.address AS customerAddress,
   c.name AS centerName
 `;

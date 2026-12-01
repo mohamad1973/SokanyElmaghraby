@@ -89,6 +89,9 @@ type Ticket = {
   cashRefundRequestedAt?: string | null;
   cashRefundPaidAt?: string | null;
   cashRefundNote?: string;
+  cashRefundReturnNumber?: string;
+  cashRefundCustomerCode?: string;
+  cashRefundUpdatedAt?: string | null;
   status: string;
   statusLabel: string;
   createdAt: string | null;
@@ -396,6 +399,9 @@ export function ScDeskClient() {
     shippingDeduct: 0,
     note: "",
   });
+  const [cashCodes, setCashCodes] = useState({ returnNumber: "", customerCode: "" });
+  const [cashCodesSaving, setCashCodesSaving] = useState(false);
+  const cashCodesTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [quote, setQuote] = useState({
     techSpecs: "",
     inWarranty: false,
@@ -466,6 +472,10 @@ export function ScDeskClient() {
       techNotes: data.ticket.techNotes,
     });
     setRefund({ kind: data.ticket.refundKind === "exchange" ? "exchange" : "return", reason: data.ticket.refundReason });
+    setCashCodes({
+      returnNumber: data.ticket.cashRefundReturnNumber || "",
+      customerCode: data.ticket.cashRefundCustomerCode || "",
+    });
     setForm((prev) => formFromTicket(data.ticket!, prev.centerId));
     setTab("desk");
   }, []);
@@ -474,6 +484,68 @@ export function ScDeskClient() {
     const id = Number(searchParams.get("ticket") || 0);
     if (id) void openTicket(id);
   }, [openTicket, searchParams]);
+
+  useEffect(() => {
+    if (!selected) {
+      setCashCodes({ returnNumber: "", customerCode: "" });
+      return;
+    }
+    setCashCodes({
+      returnNumber: selected.cashRefundReturnNumber || "",
+      customerCode: selected.cashRefundCustomerCode || "",
+    });
+  }, [selected?.id, selected?.cashRefundReturnNumber, selected?.cashRefundCustomerCode]);
+
+  const persistCashCodes = useCallback(
+    async (ticketId: number, next: { returnNumber: string; customerCode: string }) => {
+      setCashCodesSaving(true);
+      try {
+        const res = await fetch("/api/cs/centers/intake", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            action: "cash-payout-codes",
+            ticketId,
+            returnNumber: next.returnNumber,
+            customerCode: next.customerCode,
+          }),
+        });
+        const data = (await res.json()) as {
+          message?: string;
+          returnNumber?: string;
+          customerCode?: string;
+        };
+        if (!res.ok) {
+          setMessage(data.message || "تعذر حفظ رقم المرتد/كود العميل.");
+          return;
+        }
+        setSelected((prev) =>
+          prev && prev.id === ticketId
+            ? {
+                ...prev,
+                cashRefundReturnNumber: data.returnNumber || "",
+                cashRefundCustomerCode: data.customerCode || "",
+              }
+            : prev,
+        );
+      } catch {
+        setMessage("تعذر حفظ رقم المرتد/كود العميل.");
+      } finally {
+        setCashCodesSaving(false);
+      }
+    },
+    [],
+  );
+
+  function scheduleCashCodesSave(next: { returnNumber: string; customerCode: string }) {
+    if (!selected?.id) return;
+    setCashCodes(next);
+    if (cashCodesTimer.current) clearTimeout(cashCodesTimer.current);
+    const ticketId = selected.id;
+    cashCodesTimer.current = setTimeout(() => {
+      void persistCashCodes(ticketId, next);
+    }, 600);
+  }
 
   async function search() {
     const keepId = selected?.id;
@@ -837,16 +909,28 @@ export function ScDeskClient() {
 
               <div className="space-y-2 border-t border-[#14213D]/10 pt-3">
                 <h3 className="text-sm font-extrabold text-[#14213D]">حالة الدفع</h3>
-                {selected.cashPayoutPath ? (
+                {selected.cashPayoutPath ||
+                selected.cashRefundAmount != null ||
+                selected.cashRefundToPhone ||
+                selected.cashRefundStatus === "pending" ||
+                selected.cashRefundStatus === "paid" ? (
                   <div className="rounded-xl bg-[#F5F5F0] px-3 py-2 text-sm font-bold text-[#14213D]">
-                    <p>{cashPayoutPathLabel(selected.cashPayoutPath)}</p>
-                    {selected.cashPayoutPath === "accounts" ? (
+                    <p>
+                      {selected.cashPayoutPath
+                        ? cashPayoutPathLabel(selected.cashPayoutPath)
+                        : "بيانات مرتد نقدي (من غير مسار محفوظ كامل)"}
+                    </p>
+                    {selected.cashPayoutPath === "carrier" ? (
+                      <p className="mt-1 text-xs text-[#14213D]/70">العميل استلم المرتد من شركة الشحن.</p>
+                    ) : (
                       <div className="mt-1 space-y-1 text-xs">
-                        <p className="font-extrabold text-emerald-800">
-                          {selected.cashRefundStatus === "paid"
-                            ? "العميل استرد فلوسه (مدفوع من حسابات الصيانة)"
-                            : "العميل هيسترد فلوسه — بانتظار حسابات الصيانة"}
-                        </p>
+                        {selected.cashPayoutPath === "accounts" || selected.cashRefundStatus === "pending" || selected.cashRefundStatus === "paid" ? (
+                          <p className="font-extrabold text-emerald-800">
+                            {selected.cashRefundStatus === "paid"
+                              ? "العميل استرد فلوسه (مدفوع من حسابات الصيانة)"
+                              : "العميل هيسترد فلوسه — بانتظار حسابات الصيانة"}
+                          </p>
+                        ) : null}
                         <p>
                           الحالة: {cashRefundStatusLabel(selected.cashRefundStatus) || "—"}
                           {selected.cashRefundNet != null ? ` · صافي ${selected.cashRefundNet} ج.م` : ""}
@@ -874,13 +958,56 @@ export function ScDeskClient() {
                         ) : null}
                         {selected.cashRefundNote ? <p>ملاحظة: {selected.cashRefundNote}</p> : null}
                       </div>
-                    ) : (
-                      <p className="mt-1 text-xs text-[#14213D]/70">العميل استلم المرتد من شركة الشحن.</p>
                     )}
                   </div>
                 ) : (
                   <p className="text-xs font-bold text-[#14213D]/60">لم تُحدَّد حالة الدفع بعد.</p>
                 )}
+                <div className="grid gap-2 sm:grid-cols-2">
+                  <label className="grid gap-1 text-xs font-extrabold text-[#14213D]">
+                    رقم المرتد
+                    <input
+                      className={FIELD}
+                      value={cashCodes.returnNumber}
+                      dir="ltr"
+                      placeholder="اختياري — يُحفظ تلقائي"
+                      onChange={(e) =>
+                        scheduleCashCodesSave({
+                          returnNumber: e.target.value,
+                          customerCode: cashCodes.customerCode,
+                        })
+                      }
+                      onBlur={() => {
+                        if (!selected?.id) return;
+                        if (cashCodesTimer.current) clearTimeout(cashCodesTimer.current);
+                        void persistCashCodes(selected.id, cashCodes);
+                      }}
+                    />
+                  </label>
+                  <label className="grid gap-1 text-xs font-extrabold text-[#14213D]">
+                    كود العميل
+                    <input
+                      className={FIELD}
+                      value={cashCodes.customerCode}
+                      dir="ltr"
+                      placeholder="اختياري — يُحفظ تلقائي"
+                      onChange={(e) =>
+                        scheduleCashCodesSave({
+                          returnNumber: cashCodes.returnNumber,
+                          customerCode: e.target.value,
+                        })
+                      }
+                      onBlur={() => {
+                        if (!selected?.id) return;
+                        if (cashCodesTimer.current) clearTimeout(cashCodesTimer.current);
+                        void persistCashCodes(selected.id, cashCodes);
+                      }}
+                    />
+                  </label>
+                </div>
+                {cashCodesSaving ? (
+                  <p className="text-[11px] font-bold text-[#14213D]/55">جاري حفظ رقم المرتد / كود العميل…</p>
+                ) : null}
                 {access &&
                 (access.canReceive || access.canRefund || access.canInspect || access.isManager) &&
                 !(selected.cashRefundStatus === "paid" && !access.isAdmin) ? (

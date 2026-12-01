@@ -1,7 +1,11 @@
 import { NextResponse } from "next/server";
 
 import { resolveCsViewer } from "@/lib/cs/confirmations";
-import { listScCashPayouts, markScCashPayoutPaid } from "@/lib/cs/sc-cash-payout";
+import {
+  listScCashPayouts,
+  markScCashPayoutPaid,
+  saveScCashRefundCodes,
+} from "@/lib/cs/sc-cash-payout";
 import { requireCsSession } from "@/lib/session-guards";
 
 async function gate() {
@@ -36,11 +40,29 @@ export async function GET(request: Request) {
 export async function POST(request: Request) {
   const ctx = await gate();
   if (!ctx) return NextResponse.json({ message: "غير مصرح." }, { status: 403 });
-  let body: { action?: string; ticketId?: number } = {};
+  let body: {
+    action?: string;
+    ticketId?: number;
+    returnNumber?: string;
+    customerCode?: string;
+  } = {};
   try {
     body = (await request.json()) as typeof body;
   } catch {
     return NextResponse.json({ message: "طلب غير صالح." }, { status: 400 });
+  }
+  if (body.action === "save-codes") {
+    const saved = await saveScCashRefundCodes(ctx.agentId, {
+      ticketId: Number(body.ticketId),
+      returnNumber: body.returnNumber,
+      customerCode: body.customerCode,
+    });
+    if (!saved.ok) return NextResponse.json({ message: saved.message }, { status: 400 });
+    return NextResponse.json({
+      ok: true,
+      returnNumber: saved.returnNumber,
+      customerCode: saved.customerCode,
+    });
   }
   if (body.action !== "mark-paid") {
     return NextResponse.json({ message: "طلب ناقص." }, { status: 400 });

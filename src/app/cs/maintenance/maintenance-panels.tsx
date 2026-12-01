@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import {
   NumberedNotesField,
@@ -8,7 +8,7 @@ import {
 } from "@/components/cs/numbered-notes-field";
 import { ReturnTrackDrawer } from "@/components/cs/return-track-line";
 import { originBadgeLabel } from "@/lib/cs/maintenance-origin";
-import { formatCairoOrderDateTime } from "@/lib/cs/order-window";
+import { cairoTodayYmd, formatCairoOrderDateTime } from "@/lib/cs/order-window";
 
 export type Grade = "first" | "second" | "scrap";
 export type TechUsage = "new" | "used";
@@ -778,14 +778,66 @@ type CashPayoutRow = {
   wooOrderNumber: string;
   centerName: string;
   requestedAt: string | null;
+  returnNumber?: string;
+  customerCode?: string;
+  orderValue?: number;
 };
+
+function escapeCashHtml(value: string) {
+  return String(value || "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;");
+}
+
+function printCashDay(day: string, rows: CashPayoutRow[]) {
+  const win = window.open("", "_blank");
+  if (!win) return;
+  const blocks = rows
+    .map((row) => {
+      const lines: string[] = [];
+      lines.push(
+        `<strong>تكت #${row.ticketId}</strong>${row.wooOrderNumber ? ` · أوردر #${escapeCashHtml(row.wooOrderNumber)}` : ""}`,
+      );
+      if (row.orderValue) lines.push(`قيمة الأوردر: ${row.orderValue} ج.م`);
+      lines.push(`العميل: ${escapeCashHtml(row.customerName || "—")}`);
+      lines.push(`قيمة المرتد: ${row.net || row.amount || 0} ج.م`);
+      lines.push(
+        `التحويل: <span dir="ltr">${escapeCashHtml(row.toPhone || "—")}</span> · ${escapeCashHtml(row.toMethodLabel || "—")}${
+          row.instapayName ? ` · ${escapeCashHtml(row.instapayName)}` : ""
+        }`,
+      );
+      if (row.returnNumber) lines.push(`رقم المرتد: ${escapeCashHtml(row.returnNumber)}`);
+      if (row.customerCode) lines.push(`كود العميل: ${escapeCashHtml(row.customerCode)}`);
+      lines.push(`الحالة: ${escapeCashHtml(row.statusLabel || row.status)}`);
+      return `<div class="block">${lines.map((line) => `<div>${line}</div>`).join("")}</div>`;
+    })
+    .join("");
+  win.document.write(`<!doctype html><html dir="rtl"><head><title>مرتد حسابات ${escapeCashHtml(day)}</title>
+    <style>
+      body{font-family:Tahoma,Arial,sans-serif;padding:16px}
+      h1{font-size:18px;text-align:center}
+      .block{border:1px solid #333;padding:10px;margin:0 0 10px;page-break-inside:avoid;font-size:13px;line-height:1.6}
+    </style></head><body>
+    <h1>مرتد نقدي — حسابات الشركة</h1>
+    <p style="text-align:center">يوم ${escapeCashHtml(day)} · عدد: ${rows.length}</p>
+    ${blocks || "<p style='text-align:center'>مفيش صفوف.</p>"}
+    </body></html>`);
+  win.document.close();
+  win.focus();
+  win.print();
+}
 
 function CashPayoutAccountsSection() {
   const [status, setStatus] = useState<"pending" | "paid" | "all">("pending");
+  const [printDay, setPrintDay] = useState(cairoTodayYmd());
   const [rows, setRows] = useState<CashPayoutRow[]>([]);
   const [loading, setLoading] = useState(false);
   const [busyId, setBusyId] = useState<number | null>(null);
   const [message, setMessage] = useState("");
+  const [draftCodes, setDraftCodes] = useState<Record<number, { returnNumber: string; customerCode: string }>>({});
+  const codeTimers = useRef<Record<number, ReturnType<typeof setTimeout>>>({});
 
   async function load(nextStatus = status) {
     setLoading(true);
@@ -798,7 +850,16 @@ function CashPayoutAccountsSection() {
         setRows([]);
         return;
       }
-      setRows(Array.isArray(body.rows) ? body.rows : []);
+      const nextRows = Array.isArray(body.rows) ? body.rows : [];
+      setRows(nextRows);
+      setDraftCodes(
+        Object.fromEntries(
+          nextRows.map((row) => [
+            row.ticketId,
+            { returnNumber: row.returnNumber || "", customerCode: row.customerCode || "" },
+          ]),
+        ),
+      );
     } catch {
       setMessage("تعذر تحميل المرتدات.");
       setRows([]);
@@ -835,6 +896,67 @@ function CashPayoutAccountsSection() {
     }
   }
 
+  async function persistCodes(ticketId: number, next: { returnNumber: string; customerCode: string }) {
+    try {
+      const res = await fetch("/api/cs/cash-payout-report", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "save-codes",
+          ticketId,
+          returnNumber: next.returnNumber,
+          customerCode: next.customerCode,
+        }),
+      });
+      const body = (await res.json()) as {
+        message?: string;
+        returnNumber?: string;
+        customerCode?: string;
+      };
+      if (!res.ok) {
+        setMessage(body.message || "تعذر حفظ رقم المرتد/كود العميل.");
+        return;
+      }
+      setRows((prev) =>
+        prev.map((row) =>
+          row.ticketId === ticketId
+            ? {
+                ...row,
+                returnNumber: body.returnNumber || "",
+                customerCode: body.customerCode || "",
+              }
+            : row,
+        ),
+      );
+    } catch {
+      setMessage("تعذر حفظ رقم المرتد/كود العميل.");
+    }
+  }
+
+  function scheduleCodes(ticketId: number, next: { returnNumber: string; customerCode: string }) {
+    setDraftCodes((prev) => ({ ...prev, [ticketId]: next }));
+    if (codeTimers.current[ticketId]) clearTimeout(codeTimers.current[ticketId]);
+    codeTimers.current[ticketId] = setTimeout(() => {
+      void persistCodes(ticketId, next);
+    }, 600);
+  }
+
+  async function runPrintDay() {
+    const day = printDay || cairoTodayYmd();
+    try {
+      const qs = new URLSearchParams({ from: day, to: day, status: "all" });
+      const res = await fetch(`/api/cs/cash-payout-report?${qs}`);
+      const body = (await res.json()) as { message?: string; rows?: CashPayoutRow[] };
+      if (!res.ok) {
+        setMessage(body.message || "تعذر تحميل يوم الطباعة.");
+        return;
+      }
+      printCashDay(day, body.rows || []);
+    } catch {
+      setMessage("تعذر تحميل يوم الطباعة.");
+    }
+  }
+
   return (
     <section className="space-y-3 rounded-2xl border border-[#0D9488]/30 bg-white p-4 shadow-sm">
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -844,7 +966,7 @@ function CashPayoutAccountsSection() {
             تحويلات حسابات الشركة للعميل من تذاكر الاستقبال. علّم مدفوع بعد التحويل.
           </p>
         </div>
-        <div className="flex flex-wrap gap-1">
+        <div className="flex flex-wrap items-center gap-1">
           {([
             ["pending", "معلّق"],
             ["paid", "مدفوع"],
@@ -861,6 +983,19 @@ function CashPayoutAccountsSection() {
               {label}
             </button>
           ))}
+          <input
+            type="date"
+            value={printDay}
+            onChange={(e) => setPrintDay(e.target.value)}
+            className="h-8 rounded-full border border-[#E5E5E5] bg-[#F5F5F0] px-2 text-xs font-bold"
+          />
+          <button
+            type="button"
+            onClick={() => void runPrintDay()}
+            className="rounded-full bg-[#FCA311] px-3 py-1 text-xs font-extrabold text-black"
+          >
+            طباعة اليوم
+          </button>
           <button
             type="button"
             onClick={() => void load()}
@@ -873,56 +1008,92 @@ function CashPayoutAccountsSection() {
       {message ? <p className="text-xs font-bold text-[#14213D]">{message}</p> : null}
       {loading ? <p className="text-xs font-bold text-[#14213D]/60">جارٍ التحميل…</p> : null}
       <ul className="space-y-2">
-        {rows.map((row) => (
-          <li
-            key={row.ticketId}
-            className="rounded-xl bg-[#F5F5F0] px-3 py-2 text-sm font-bold text-[#14213D]"
-          >
-            <div className="flex flex-wrap items-start justify-between gap-2">
-              <div className="space-y-0.5">
-                <p className="font-extrabold">
-                  تكت #{row.ticketId}
-                  {row.wooOrderNumber ? ` · أوردر #${row.wooOrderNumber}` : ""}
-                  {row.centerName ? ` · ${row.centerName}` : ""}
-                </p>
-                <p>
-                  {row.customerName}
-                  {row.toPhone ? (
-                    <>
-                      {" "}
-                      · <span dir="ltr">{row.toPhone}</span>
-                    </>
-                  ) : null}
-                  {row.toMethodLabel ? ` · ${row.toMethodLabel}` : ""}
-                  {row.instapayName ? ` · ${row.instapayName}` : ""}
-                </p>
-                <p>
-                  صافي {row.net} ج.م
-                  {row.amount ? ` (مرتد ${row.amount}` : ""}
-                  {row.shippingDeduct ? ` − شحن ${row.shippingDeduct}` : ""}
-                  {row.amount ? ")" : ""}
-                  {row.statusLabel ? ` · ${row.statusLabel}` : ""}
-                </p>
-                {row.productName ? <p className="text-xs text-[#14213D]/70">{row.productName}</p> : null}
-                {row.note ? <p className="text-xs text-[#14213D]/70 whitespace-pre-wrap">{row.note}</p> : null}
+        {rows.map((row) => {
+          const draft = draftCodes[row.ticketId] || {
+            returnNumber: row.returnNumber || "",
+            customerCode: row.customerCode || "",
+          };
+          return (
+            <li
+              key={row.ticketId}
+              className="rounded-xl bg-[#F5F5F0] px-3 py-2 text-sm font-bold text-[#14213D]"
+            >
+              <div className="flex flex-wrap items-start justify-between gap-2">
+                <div className="min-w-[16rem] flex-1 space-y-1">
+                  <p className="font-extrabold">
+                    تكت #{row.ticketId}
+                    {row.wooOrderNumber ? ` · أوردر #${row.wooOrderNumber}` : ""}
+                    {row.centerName ? ` · ${row.centerName}` : ""}
+                  </p>
+                  <p>
+                    {row.customerName}
+                    {row.toPhone ? (
+                      <>
+                        {" "}
+                        · <span dir="ltr">{row.toPhone}</span>
+                      </>
+                    ) : null}
+                    {row.toMethodLabel ? ` · ${row.toMethodLabel}` : ""}
+                    {row.instapayName ? ` · ${row.instapayName}` : ""}
+                  </p>
+                  <p>
+                    صافي {row.net} ج.م
+                    {row.orderValue ? ` · قيمة أوردر ${row.orderValue}` : ""}
+                    {row.statusLabel ? ` · ${row.statusLabel}` : ""}
+                  </p>
+                  <div className="grid gap-2 sm:grid-cols-2">
+                    <input
+                      className="h-8 rounded-lg border border-[#E5E5E5] bg-white px-2 text-xs font-bold"
+                      dir="ltr"
+                      placeholder="رقم المرتد"
+                      value={draft.returnNumber}
+                      onChange={(e) =>
+                        scheduleCodes(row.ticketId, {
+                          returnNumber: e.target.value,
+                          customerCode: draft.customerCode,
+                        })
+                      }
+                      onBlur={() => {
+                        if (codeTimers.current[row.ticketId]) clearTimeout(codeTimers.current[row.ticketId]);
+                        void persistCodes(row.ticketId, draft);
+                      }}
+                    />
+                    <input
+                      className="h-8 rounded-lg border border-[#E5E5E5] bg-white px-2 text-xs font-bold"
+                      dir="ltr"
+                      placeholder="كود العميل"
+                      value={draft.customerCode}
+                      onChange={(e) =>
+                        scheduleCodes(row.ticketId, {
+                          returnNumber: draft.returnNumber,
+                          customerCode: e.target.value,
+                        })
+                      }
+                      onBlur={() => {
+                        if (codeTimers.current[row.ticketId]) clearTimeout(codeTimers.current[row.ticketId]);
+                        void persistCodes(row.ticketId, draft);
+                      }}
+                    />
+                  </div>
+                </div>
+                {row.status === "pending" ? (
+                  <button
+                    type="button"
+                    disabled={busyId === row.ticketId}
+                    onClick={() => void markPaid(row.ticketId)}
+                    className="rounded-full bg-emerald-700 px-3 py-1.5 text-xs font-extrabold text-white disabled:opacity-60"
+                  >
+                    {busyId === row.ticketId ? "…" : "مدفوع"}
+                  </button>
+                ) : (
+                  <span className="rounded-full bg-emerald-100 px-2 py-1 text-[10px] font-extrabold text-emerald-900">
+                    استرد
+                  </span>
+                )}
               </div>
-              {row.status === "pending" ? (
-                <button
-                  type="button"
-                  disabled={busyId === row.ticketId}
-                  onClick={() => void markPaid(row.ticketId)}
-                  className="rounded-full bg-emerald-700 px-3 py-1.5 text-xs font-extrabold text-white disabled:opacity-60"
-                >
-                  {busyId === row.ticketId ? "…" : "تعليمفوع"}
-                </button>
-              ) : (
-                <span className="rounded-full bg-emerald-100 px-2 py-1 text-[10px] font-extrabold text-emerald-900">
-                  استرد
-                </span>
-              )}
-            </div>
-          </li>
-        ))}
+            </li>
+          );
+        })}
         {!loading && !rows.length ? (
           <li className="text-xs font-bold text-[#14213D]/50">مفيش مرتدات في الحالة دي.</li>
         ) : null}
@@ -930,6 +1101,7 @@ function CashPayoutAccountsSection() {
     </section>
   );
 }
+
 
 export function AccountingPanel({ rows }: { rows: PanelRow[] }) {
   const second = rows.filter(

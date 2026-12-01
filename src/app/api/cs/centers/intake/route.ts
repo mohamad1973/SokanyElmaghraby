@@ -3,6 +3,7 @@ import { NextResponse } from "next/server";
 import { loadScOrg, resolveScAccess } from "@/lib/cs/sc-centers";
 import {
   markScCashPayoutPaid,
+  saveScCashRefundCodes,
   setScCashPayoutPath,
   suggestCashRefundAmount,
   type CashPayoutPath,
@@ -118,6 +119,8 @@ export async function POST(request: Request) {
     instapayName?: string | null;
     customerName?: string | null;
     fromAccount?: string | null;
+    returnNumber?: string | null;
+    customerCode?: string | null;
   } = {};
   try {
     body = (await request.json()) as typeof body;
@@ -241,6 +244,24 @@ export async function POST(request: Request) {
     const saved = await markScCashPayoutPaid(ctx.agentId, Number(body.ticketId));
     if (!saved.ok) return NextResponse.json({ message: saved.message }, { status: 400 });
     return NextResponse.json({ ok: true });
+  }
+
+  if (action === "cash-payout-codes") {
+    const saved = await saveScCashRefundCodes(
+      ctx.agentId,
+      {
+        ticketId: Number(body.ticketId),
+        returnNumber: body.returnNumber,
+        customerCode: body.customerCode,
+      },
+      ctx.access,
+    );
+    if (!saved.ok) return NextResponse.json({ message: saved.message }, { status: 400 });
+    return NextResponse.json({
+      ok: true,
+      returnNumber: saved.returnNumber,
+      customerCode: saved.customerCode,
+    });
   }
 
   if (action === "cash-payout-suggest") {

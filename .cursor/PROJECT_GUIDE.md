@@ -491,6 +491,7 @@
 
 | الموضوع | ماذا فُعل | Commit / ملفات |
 |---------|-----------|----------------|
+| استقبال: مرتد حسابات + طباعة | رقم مرتد/كود عميل auto-save؛ ملخص دفع ظاهر؛ طباعة يومية بحسابات الشركة | `sc-cash-payout.ts`, `desk-client.tsx`, `cash-payout-report-client.tsx` |
 | بوسطة District Not Found | مطابقة منطقة بـ placesMatch عند الإنشاء؛ مسح districtId عند تغيير المدينة؛ رسالة عربية واضحة | `bosta-client.ts` |
 | تأكيدات منزل: مدى فقط | شيل شيفت/توزيع تلقائي؛ توزيع من رقم→رقم فقط؛ وقف RR عند sync/webhook | `assign-client.tsx`, `home-confirm/route.ts`, `confirmations.ts` |
 | رصيد تميمة (دفتر موازٍ) | حساب عميل أسبوعي: صادر شيت − سداد − مرتجع = رصيد؛ مستقل عن تصفية تميمة؛ `/cs/settlement/temima-balance` | `temima-balance.ts`, `temima-balance` API/UI |
