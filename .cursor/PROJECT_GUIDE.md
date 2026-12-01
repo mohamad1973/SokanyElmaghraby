@@ -491,6 +491,7 @@
 
 | الموضوع | ماذا فُعل | Commit / ملفات |
 |---------|-----------|----------------|
+| تأكيدات منزل: مدى فقط | شيل شيفت/توزيع تلقائي؛ توزيع من رقم→رقم فقط؛ وقف RR عند sync/webhook | `assign-client.tsx`, `home-confirm/route.ts`, `confirmations.ts` |
 | رصيد تميمة (دفتر موازٍ) | حساب عميل أسبوعي: صادر شيت − سداد − مرتجع = رصيد؛ مستقل عن تصفية تميمة؛ `/cs/settlement/temima-balance` | `temima-balance.ts`, `temima-balance` API/UI |
 | استرجاع في الرول + مرتد حسابات | ابن استرجاع/استبدال يظهر في رول اليوم؛ soft-confirm للأب؛ تشك بوكس + بوباب زي الديبوزت؛ دفع من حسابات الصيانة | `fulfillment-return.ts`, `confirmations.ts`, `desk-client.tsx`, `sc-cash-payout.ts`, `maintenance-panels.tsx` |
 | مخزون معيب باسم يدوي | تسجيل بدون اختيار من كتالوج الموقع؛ `customReturnProductId`؛ كمية يدوية بدون شرط رصيد | `unsold-stock-intake.ts`, `maintenance-panels.tsx` |

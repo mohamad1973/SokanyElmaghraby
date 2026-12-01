@@ -9,7 +9,6 @@ import {
   cairoYmdFromIso,
   eachCairoYmdInclusive,
   formatCairoOrderDate,
-  isCairoHmInWindow,
 } from "@/lib/cs/order-window";
 
 type Agent = { id: number; name: string; email?: string; roles?: string[] };
@@ -40,25 +39,8 @@ const HOME_TO_CS_SHIPPING = [
   { id: "momen", label: SHIPPING_COMPANY_LABEL.momen || "مؤمن" },
 ] as const;
 
-type HomeShift = {
-  agentId: number;
-  name: string;
-  isAvailable: boolean;
-  startHm: string;
-  endHm: string;
-  inShiftNow: boolean;
-};
-
 const FILTER_CONTROL =
   "h-9 w-full rounded-lg border border-[#E5E5E5] bg-[#F5F5F0] px-2.5 text-xs font-bold text-[#14213D] outline-none focus:border-[#FCA311]";
-
-function homeShiftsKey(rows: HomeShift[]) {
-  return rows.map((row) => `${row.agentId}:${row.isAvailable ? 1 : 0}:${row.startHm}:${row.endHm}`).join("|");
-}
-
-function draftInShiftNow(row: HomeShift) {
-  return row.isAvailable && isCairoHmInWindow(row.startHm, row.endHm);
-}
 
 export function CsAssignClient({
   agents,
@@ -88,9 +70,6 @@ export function CsAssignClient({
   const [appliedFrom, setAppliedFrom] = useState(today);
   const [appliedTo, setAppliedTo] = useState(today);
 
-  const [homeShifts, setHomeShifts] = useState<HomeShift[]>([]);
-  const [savedHomeShiftsKey, setSavedHomeShiftsKey] = useState("");
-  const [homeLastName, setHomeLastName] = useState<string | null>(null);
   const [homeRangeAgent, setHomeRangeAgent] = useState("");
   const [homeRangeFrom, setHomeRangeFrom] = useState("");
   const [homeRangeTo, setHomeRangeTo] = useState("");
@@ -135,27 +114,6 @@ export function CsAssignClient({
     () => agents.filter((agent) => (agent.roles || []).includes("home_confirm")),
     [agents],
   );
-
-  const loadHomeShifts = useCallback(async () => {
-    const res = await fetch("/api/cs/home-confirm");
-    const data = (await res.json()) as {
-      agents?: HomeShift[];
-      lastAgentName?: string | null;
-      message?: string;
-    };
-    if (!res.ok) {
-      setMessage(data.message || "تعذر تحميل شيفت تأكيدات المنزل.");
-      return;
-    }
-    const agents = data.agents || [];
-    setHomeShifts(agents);
-    setSavedHomeShiftsKey(homeShiftsKey(agents));
-    setHomeLastName(data.lastAgentName || null);
-  }, []);
-
-  useEffect(() => {
-    if (tab === "home") void loadHomeShifts();
-  }, [tab, loadHomeShifts]);
 
   const loadPending = useCallback(async () => {
     setPendingLoading(true);
@@ -421,40 +379,6 @@ export function CsAssignClient({
     }
     await loadAssignments(appliedFrom, appliedTo);
     if (showPendingAfterLast) await loadPending();
-  }
-
-  function patchHomeShift(agentId: number, patch: Partial<HomeShift>) {
-    setHomeShifts((prev) => prev.map((row) => (row.agentId === agentId ? { ...row, ...patch } : row)));
-  }
-
-  async function saveHomeShifts() {
-    setLoading(true);
-    setMessage("");
-    const res = await fetch("/api/cs/home-confirm", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        mode: "shifts",
-        shifts: homeShifts.map((row) => ({
-          agentId: row.agentId,
-          isAvailable: row.isAvailable,
-          startHm: row.startHm,
-          endHm: row.endHm,
-        })),
-      }),
-    });
-    const data = (await res.json()) as { message?: string; agents?: HomeShift[]; lastAgentName?: string | null };
-    setLoading(false);
-    if (!res.ok) {
-      setMessage(data.message || "تعذر حفظ الشيفت.");
-      return;
-    }
-    if (data.agents) {
-      setHomeShifts(data.agents);
-      setSavedHomeShiftsKey(homeShiftsKey(data.agents));
-    }
-    if (data.lastAgentName !== undefined) setHomeLastName(data.lastAgentName || null);
-    setMessage("تم حفظ المتاحات وساعات الشيفت. التوزيع التلقائي شغّال على المتاحات جوه الشيفت.");
   }
 
   async function saveHomeRange(event: FormEvent<HTMLFormElement>) {
@@ -813,68 +737,13 @@ export function CsAssignClient({
       {tab === "home" ? (
         <div className="space-y-3 rounded-2xl bg-white p-4 shadow ring-1 ring-[#14213D]/10">
           <p className="text-sm font-bold text-[#14213D]">
-            اختاري البنات الشغالة دلوقتي وساعات الشيفت بتوقيت القاهرة. الأوردر الجديد من الموقع يتوزّع بالدور على المتاحات
-            جوه الشيفت. بعد الساعة المحددة الأوردر يفضل من غير موظفة.
+            توزيع تأكيدات المنزل بالمدى فقط (من رقم أوردر → إلى رقم أوردر). التوزيع التلقائي بالشيفت اتوقف؛ الأوردر
+            الجديد من الموقع يفضل بدون موظفة لحد ما يتوزّع يدويًا هنا.
           </p>
-          <p className="text-xs font-bold text-[#14213D]/70">
-            آخر توزيع تلقائي: {homeLastName || "—"} · متاحات الآن:{" "}
-            {homeShifts.filter((row) => draftInShiftNow(row)).length}
-          </p>
-          {homeShifts.length > 0 && homeShiftsKey(homeShifts) !== savedHomeShiftsKey ? (
-            <p className="text-xs font-extrabold text-[#9A3412]">
-              التوزيع التلقائي يشتغل بعد حفظ المتاحات والشيفت. الشارة هنا للمعاينة من الساعات الظاهرة.
-            </p>
-          ) : null}
-          {homeShifts.length === 0 ? (
+          {homeAgents.length === 0 ? (
             <p className="text-sm font-bold text-[#14213D]/60">مفيش حسابات بصلاحية تأكيدات منزل. أنشئها من المستخدمون.</p>
-          ) : (
-            <div className="grid gap-2">
-              {homeShifts.map((row) => (
-                <label
-                  key={row.agentId}
-                  className={`grid items-center gap-2 rounded-xl px-3 py-2 text-sm font-bold sm:grid-cols-[auto_1fr_auto_auto] ${
-                    row.isAvailable ? "bg-[#F8F4EA] ring-1 ring-[#FCA311]/40" : "bg-[#F5F5F0]"
-                  }`}
-                >
-                  <input
-                    type="checkbox"
-                    className="size-4 accent-[#FCA311]"
-                    checked={row.isAvailable}
-                    onChange={(e) => patchHomeShift(row.agentId, { isAvailable: e.target.checked })}
-                  />
-                  <span>
-                    {row.name}
-                    {draftInShiftNow(row) ? (
-                      <span className="mr-2 rounded-full bg-emerald-700 px-2 py-0.5 text-[10px] font-extrabold text-white">
-                        داخل الشيفت
-                      </span>
-                    ) : null}
-                  </span>
-                  <input
-                    type="time"
-                    value={row.startHm}
-                    onChange={(e) => patchHomeShift(row.agentId, { startHm: e.target.value })}
-                    className={FILTER_CONTROL}
-                  />
-                  <input
-                    type="time"
-                    value={row.endHm}
-                    onChange={(e) => patchHomeShift(row.agentId, { endHm: e.target.value })}
-                    className={FILTER_CONTROL}
-                  />
-                </label>
-              ))}
-            </div>
-          )}
-          <button
-            type="button"
-            disabled={loading || homeShifts.length === 0}
-            onClick={() => void saveHomeShifts()}
-            className="rounded-xl bg-[#14213D] px-4 py-2.5 text-sm font-extrabold text-white disabled:opacity-60"
-          >
-            {loading ? "جاري الحفظ..." : "حفظ المتاحات والشيفت"}
-          </button>
-          <form onSubmit={(event) => void saveHomeRange(event)} className="grid gap-2 border-t border-[#14213D]/10 pt-3 sm:grid-cols-4">
+          ) : null}
+          <form onSubmit={(event) => void saveHomeRange(event)} className="grid gap-2 sm:grid-cols-4">
             <label className="grid gap-1 text-sm font-bold">
               موظفة تأكيدات منزل
               <select
@@ -884,8 +753,8 @@ export function CsAssignClient({
                 className={FILTER_CONTROL}
               >
                 <option value="">اختاري...</option>
-                {homeShifts.map((row) => (
-                  <option key={row.agentId} value={row.agentId}>
+                {homeAgents.map((row) => (
+                  <option key={row.id} value={row.id}>
                     {row.name}
                   </option>
                 ))}
@@ -915,7 +784,7 @@ export function CsAssignClient({
             </label>
             <button
               type="submit"
-              disabled={loading}
+              disabled={loading || homeAgents.length === 0}
               className="self-end h-9 rounded-lg bg-[#FCA311] px-4 text-sm font-extrabold text-black disabled:opacity-60"
             >
               {loading ? "جاري الحفظ..." : "توزيع المدى"}
@@ -943,13 +812,11 @@ export function CsAssignClient({
                 className={FILTER_CONTROL}
               >
                 <option value="">اختاري...</option>
-                {(homeAgents.length ? homeAgents : homeShifts.map((row) => ({ id: row.agentId, name: row.name }))).map(
-                  (agent) => (
-                    <option key={agent.id} value={agent.id}>
-                      {agent.name}
-                    </option>
-                  ),
-                )}
+                {homeAgents.map((agent) => (
+                  <option key={agent.id} value={agent.id}>
+                    {agent.name}
+                  </option>
+                ))}
               </select>
             </label>
             <label className="grid gap-1 text-sm font-bold">

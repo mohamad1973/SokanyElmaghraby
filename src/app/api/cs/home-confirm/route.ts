@@ -1,11 +1,6 @@
 import { NextResponse } from "next/server";
 
-import {
-  drainUnassignedHomeConfirmPending,
-  listHomeConfirmShifts,
-  saveHomeConfirmShifts,
-  stampHomeConfirmRange,
-} from "@/lib/cs/home-confirm";
+import { listHomeConfirmAgents, stampHomeConfirmRange } from "@/lib/cs/home-confirm";
 import { resolveCsViewer } from "@/lib/cs/confirmations";
 import { requireCsSession } from "@/lib/session-guards";
 
@@ -20,8 +15,11 @@ async function requireSupervisor() {
 export async function GET() {
   const session = await requireSupervisor();
   if (!session) return NextResponse.json({ message: "للمشرفة فقط." }, { status: 403 });
-  const data = await listHomeConfirmShifts();
-  return NextResponse.json({ ok: true, ...data });
+  const agents = await listHomeConfirmAgents();
+  return NextResponse.json({
+    ok: true,
+    agents: agents.map((agent) => ({ agentId: agent.id, name: agent.name })),
+  });
 }
 
 export async function POST(request: Request) {
@@ -29,8 +27,7 @@ export async function POST(request: Request) {
   if (!session) return NextResponse.json({ message: "للمشرفة فقط." }, { status: 403 });
 
   let body: {
-    mode?: "shifts" | "range";
-    shifts?: Array<{ agentId?: number; isAvailable?: boolean; startHm?: string; endHm?: string }>;
+    mode?: "range" | "shifts";
     agentId?: number;
     from?: number;
     to?: number;
@@ -41,36 +38,26 @@ export async function POST(request: Request) {
     return NextResponse.json({ message: "طلب غير صالح." }, { status: 400 });
   }
 
-  if (body.mode === "range") {
-    const result = await stampHomeConfirmRange({
-      agentId: Number(body.agentId),
-      from: Number(body.from),
-      to: Number(body.to),
-    });
-    if (!result.ok) return NextResponse.json({ message: result.message }, { status: 400 });
-    return NextResponse.json({
-      ok: true,
-      stamped: result.stamped,
-      warning: "warning" in result ? result.warning || "" : "",
-    });
+  if (body.mode === "shifts") {
+    return NextResponse.json(
+      { message: "توزيع الشيفت التلقائي اتوقف. استخدمي توزيع المدى فقط." },
+      { status: 400 },
+    );
   }
 
-  const result = await saveHomeConfirmShifts(
-    (body.shifts || [])
-      .filter((row) => Number(row.agentId) > 0)
-      .map((row) => ({
-        agentId: Number(row.agentId),
-        isAvailable: Boolean(row.isAvailable),
-        startHm: row.startHm,
-        endHm: row.endHm,
-      })),
-  );
-  if (!result.ok) return NextResponse.json({ message: result.message }, { status: 400 });
-  try {
-    await drainUnassignedHomeConfirmPending();
-  } catch (error) {
-    console.error("[cs] home-confirm drain after shift save failed", error);
+  if (body.mode !== "range") {
+    return NextResponse.json({ message: "طلب ناقص — وزّعي بالمدى (من رقم إلى رقم)." }, { status: 400 });
   }
-  const data = await listHomeConfirmShifts();
-  return NextResponse.json({ ok: true, ...data });
+
+  const result = await stampHomeConfirmRange({
+    agentId: Number(body.agentId),
+    from: Number(body.from),
+    to: Number(body.to),
+  });
+  if (!result.ok) return NextResponse.json({ message: result.message }, { status: 400 });
+  return NextResponse.json({
+    ok: true,
+    stamped: result.stamped,
+    warning: "warning" in result ? result.warning || "" : "",
+  });
 }
