@@ -1,7 +1,12 @@
 import "server-only";
 
 import type { CsChecklistAnswerInput } from "@/lib/cs/checklist";
-import { parseBostaCityId, parseBostaDistrictId } from "@/lib/cs/bosta-place-ids";
+import {
+  encodeBostaCityNote,
+  encodeBostaDistrictNote,
+  parseBostaCityId,
+  parseBostaDistrictId,
+} from "@/lib/cs/bosta-place-ids";
 import { getPrismaClient } from "@/lib/db";
 import { isDisplayablePlaceName, resolveSnapshotLocation } from "@/lib/cs/resolve-location";
 import {
@@ -142,6 +147,78 @@ export function snapshotWithWaybillParty(snapshot: Snapshot, answers: CsChecklis
     .join(" — ");
   if (full) next.addressFull = full;
   return next;
+}
+
+/** Persist Bosta catalog place (possibly corrected by alias/cross-city) onto checklist + snapshot. */
+async function persistResolvedBostaPlace(input: {
+  confirmationId: number;
+  snapshot: Snapshot;
+  governorate: string;
+  area: string;
+  cityId?: string;
+  districtId?: string;
+}) {
+  const prisma = getPrismaClient();
+  if (!prisma) return;
+  const governorate = String(input.governorate || "").trim();
+  const area = String(input.area || "").trim();
+  if (!governorate && !area) return;
+
+  const snap: Record<string, unknown> = { ...(input.snapshot || {}) };
+  if (governorate) snap.governorate = governorate;
+  if (area) snap.area = area;
+  const full = [String(snap.address || "").trim(), area, governorate].filter(Boolean).join(" — ");
+  if (full) snap.addressFull = full;
+
+  await prisma.csOrderConfirmation.update({
+    where: { id: input.confirmationId },
+    data: { customerSnapshot: snap } as never,
+  });
+
+  if (governorate) {
+    await prisma.csChecklistAnswer.upsert({
+      where: {
+        confirmationId_itemKey: {
+          confirmationId: input.confirmationId,
+          itemKey: "governorate_confirm",
+        },
+      },
+      create: {
+        confirmationId: input.confirmationId,
+        itemKey: "governorate_confirm",
+        confirmed: true,
+        value: governorate,
+        note: encodeBostaCityNote(input.cityId || "") || null,
+      },
+      update: {
+        confirmed: true,
+        value: governorate,
+        note: encodeBostaCityNote(input.cityId || "") || null,
+      },
+    });
+  }
+  if (area) {
+    await prisma.csChecklistAnswer.upsert({
+      where: {
+        confirmationId_itemKey: {
+          confirmationId: input.confirmationId,
+          itemKey: "area_confirm",
+        },
+      },
+      create: {
+        confirmationId: input.confirmationId,
+        itemKey: "area_confirm",
+        confirmed: true,
+        value: area,
+        note: encodeBostaDistrictNote(input.districtId || "") || null,
+      },
+      update: {
+        confirmed: true,
+        value: area,
+        note: encodeBostaDistrictNote(input.districtId || "") || null,
+      },
+    });
+  }
 }
 
 export async function persistWaybillParty(confirmationId: number, overlay?: CsChecklistAnswerInput[]) {
@@ -813,9 +890,18 @@ export async function syncCsBostaWaybill(input: {
     });
   }
 
+  // New AWB: prefer catalog ids from Bosta dropdown; name-only still tries alias (e.g. العبور).
+  if (!String(party.cityId || "").trim() || !String(party.districtId || "").trim()) {
+    // Continue — createCsBostaDelivery resolves via alias/cross-city when possible.
+  }
+
   const created = await createCsBostaDelivery(party);
   if (!created.ok || !created.trackingNumber) {
-    const message = created.ok ? "بوسطة لم ترجع رقم تتبع." : created.message;
+    const base = created.ok ? "بوسطة لم ترجع رقم تتبع." : created.message;
+    const message =
+      !String(party.cityId || "").trim() || !String(party.districtId || "").trim()
+        ? `${base} — اختاري المحافظة والمنطقة من قائمة بوسطة ثم «إنشاء بوليصة».`
+        : base;
     await writeConfirmation({
       confirmationId: input.confirmationId,
       snapshot,
@@ -831,6 +917,17 @@ export async function syncCsBostaWaybill(input: {
       bostaSyncError: message,
       message,
       bostaSyncedAt: new Date(),
+    });
+  }
+
+  if (created.resolvedCityName || created.resolvedDistrictName) {
+    await persistResolvedBostaPlace({
+      confirmationId: input.confirmationId,
+      snapshot,
+      governorate: created.resolvedCityName || party.governorate,
+      area: created.resolvedDistrictName || party.area,
+      cityId: created.resolvedCityId,
+      districtId: created.resolvedDistrictId,
     });
   }
 

@@ -2,6 +2,8 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 
+import { normalizeArabicCityKey } from "@/lib/shipping/bosta-zones";
+
 type CityOption = { id: string; nameAr: string; nameEn: string };
 type DistrictOption = { id: string; nameAr: string; nameEn: string; cityId: string };
 
@@ -22,11 +24,18 @@ type Props = {
   onChange: (next: BostaPlaceSelection) => void;
 };
 
-function normalizeKey(value: string) {
-  return String(value || "")
-    .trim()
-    .toLowerCase()
-    .replace(/\s+/g, " ");
+function placeKey(value: string) {
+  return normalizeArabicCityKey(String(value || ""));
+}
+
+function namesMatch(left: string, right: string) {
+  const a = placeKey(left);
+  const b = placeKey(right);
+  if (!a || !b) return false;
+  if (a === b) return true;
+  const shorter = a.length < b.length ? a : b;
+  const longer = a.length < b.length ? b : a;
+  return shorter.length >= 3 && longer.includes(shorter);
 }
 
 export function BostaPlaceSelect({
@@ -46,6 +55,8 @@ export function BostaPlaceSelect({
   const [cityId, setCityId] = useState(cityIdProp || "");
   const pendingAreaRef = useRef<string | null>(null);
   const skipAreaClearRef = useRef(false);
+  const onChangeRef = useRef(onChange);
+  onChangeRef.current = onChange;
 
   useEffect(() => {
     let cancelled = false;
@@ -84,20 +95,28 @@ export function BostaPlaceSelect({
       return;
     }
     if (!cities.length) return;
-    const wanted = normalizeKey(governorate);
+    const wanted = placeKey(governorate);
     if (!wanted) {
       if (!cityIdProp) setCityId("");
       return;
     }
     const match =
       (cityIdProp ? cities.find((city) => city.id === cityIdProp) : null) ||
-      cities.find((city) => normalizeKey(city.nameAr) === wanted) ||
-      cities.find((city) => normalizeKey(city.nameEn) === wanted);
+      cities.find((city) => namesMatch(city.nameAr, governorate) || namesMatch(city.nameEn, governorate));
     if (match) {
       if (cityId !== match.id) {
         skipAreaClearRef.current = true;
         pendingAreaRef.current = area || null;
         setCityId(match.id);
+      }
+      // Always persist catalog city id (and canonical Arabic name) into answers/notes.
+      if (cityIdProp !== match.id || placeKey(governorate) !== placeKey(match.nameAr)) {
+        onChangeRef.current({
+          governorate: match.nameAr,
+          area: area || "",
+          cityId: match.id,
+          districtId: districtIdProp || "",
+        });
       }
     } else if (!cityIdProp) {
       setCityId("");
@@ -135,18 +154,22 @@ export function BostaPlaceSelect({
           const hit =
             (districtIdProp ? list.find((district) => district.id === districtIdProp) : null) ||
             list.find(
-              (district) =>
-                normalizeKey(district.nameAr) === normalizeKey(pending) ||
-                normalizeKey(district.nameEn) === normalizeKey(pending),
+              (district) => namesMatch(district.nameAr, pending) || namesMatch(district.nameEn, pending),
             );
-          if (hit && (normalizeKey(area) !== normalizeKey(hit.nameAr) || districtIdProp !== hit.id)) {
+          if (hit) {
             const city = cities.find((row) => row.id === cityId);
-            onChange({
-              governorate: city?.nameAr || governorate,
-              area: hit.nameAr,
-              cityId,
-              districtId: hit.id,
-            });
+            if (
+              !namesMatch(area, hit.nameAr) ||
+              districtIdProp !== hit.id ||
+              !districtIdProp
+            ) {
+              onChangeRef.current({
+                governorate: city?.nameAr || governorate,
+                area: hit.nameAr,
+                cityId,
+                districtId: hit.id,
+              });
+            }
           }
         }
       })
@@ -163,24 +186,22 @@ export function BostaPlaceSelect({
   }, [cityId]);
 
   const governorateMatched = useMemo(() => {
-    const wanted = normalizeKey(governorate);
+    const wanted = placeKey(governorate);
     if (!wanted || !cities.length) return Boolean(!wanted);
     return cities.some(
       (city) =>
-        city.id === cityId ||
-        normalizeKey(city.nameAr) === wanted ||
-        normalizeKey(city.nameEn) === wanted,
+        city.id === cityId || namesMatch(city.nameAr, governorate) || namesMatch(city.nameEn, governorate),
     );
   }, [cities, cityId, governorate]);
 
   const areaMatched = useMemo(() => {
-    const wanted = normalizeKey(area);
+    const wanted = placeKey(area);
     if (!wanted || !districts.length) return Boolean(!wanted);
     return districts.some(
       (district) =>
         district.id === districtIdProp ||
-        normalizeKey(district.nameAr) === wanted ||
-        normalizeKey(district.nameEn) === wanted,
+        namesMatch(district.nameAr, area) ||
+        namesMatch(district.nameEn, area),
     );
   }, [area, districtIdProp, districts]);
 
@@ -225,7 +246,7 @@ export function BostaPlaceSelect({
         value={
           areaMatched
             ? districts.find((d) => d.id === districtIdProp)?.id ||
-              districts.find((d) => normalizeKey(d.nameAr) === normalizeKey(area))?.id ||
+              districts.find((d) => namesMatch(d.nameAr, area) || namesMatch(d.nameEn, area))?.id ||
               ""
             : ""
         }
@@ -261,6 +282,11 @@ export function BostaPlaceSelect({
         ))}
       </select>
       {geoError ? <p className="text-[10px] font-bold text-red-700">{geoError}</p> : null}
+      {cityId && area && !areaMatched && !districtsLoading ? (
+        <p className="text-[10px] font-bold text-amber-800">
+          المنطقة مش ضمن قائمة المدينة دي عند بوسطة — اختاري منطقة من القائمة أو غيّري المحافظة.
+        </p>
+      ) : null}
     </div>
   );
 }

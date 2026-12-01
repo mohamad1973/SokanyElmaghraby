@@ -861,15 +861,16 @@ export function CsCallSheet({
     if (data.bostaSyncError !== undefined) setBostaError(data.bostaSyncError || "");
     if (data.cod !== undefined && data.cod !== null) setBostaCod(data.cod);
     if (data.lastEvent) setBostaLastEvent(data.lastEvent);
-    if (data.bostaSyncError) {
-      setMessage(data.bostaMessage || data.bostaSyncError);
-      return;
-    }
+    // Save succeeded even if an existing Bosta update warned — create AWB is a separate action.
     if (data.bostaMessage || data.trackingNumber) setWaybillPrinted(false);
-    const bostaNote = data.bostaMessage ? ` ${data.bostaMessage}` : "";
+    const bostaNote = data.bostaSyncError
+      ? ` تنبيه بوسطة: ${data.bostaMessage || data.bostaSyncError}`
+      : data.bostaMessage
+        ? ` ${data.bostaMessage}`
+        : "";
 
     if (showFollowUp) {
-      setMessage(data.bostaMessage || "تم حفظ المتابعة.");
+      setMessage((data.bostaSyncError ? "تم حفظ المتابعة." : data.bostaMessage || "تم حفظ المتابعة.") + bostaNote);
       return;
     }
 

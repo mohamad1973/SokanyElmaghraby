@@ -2136,6 +2136,7 @@ export async function saveCsConfirmation(input: {
       console.error("[confirmations] follow-up activity failed", error);
     }
     const followFee = typed.bostaShippingFee == null ? null : Number(typed.bostaShippingFee);
+    // Follow-up save must not create a new AWB — only update if tracking already exists.
     const bosta = post?.refundPaid
       ? null
       : await pushBostaIfNeeded({
@@ -2145,7 +2146,7 @@ export async function saveCsConfirmation(input: {
           trackingNumber: nextTracking,
           bostaStatus: typed.bostaStatus || null,
           bostaShippingFee: Number.isFinite(followFee) ? followFee : null,
-          allowCreate: true,
+          allowCreate: false,
           agentId: input.agentId,
         });
     if (!post?.refundPaid) await applySheetChoice();
@@ -2466,6 +2467,7 @@ export async function saveCsConfirmation(input: {
     console.error("[cs] confirmation activity record failed", error);
   }
 
+  // Checklist save must not create a Bosta AWB. Create only via «إنشاء بوليصة».
   const savedFee = typed.bostaShippingFee == null ? null : Number(typed.bostaShippingFee);
   const bosta = await pushBostaIfNeeded({
     row: { ...row, shippingCompany, customerSnapshot: nextSnapshot, ...moneyRowFields() },
@@ -2474,7 +2476,7 @@ export async function saveCsConfirmation(input: {
     trackingNumber: nextTracking,
     bostaStatus: typed.bostaStatus || null,
     bostaShippingFee: Number.isFinite(savedFee) ? savedFee : null,
-    allowCreate: true,
+    allowCreate: false,
     agentId: input.agentId,
   });
 

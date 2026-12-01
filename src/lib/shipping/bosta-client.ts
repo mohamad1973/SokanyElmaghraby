@@ -33,6 +33,11 @@ export type BostaDeliveryResult = {
   deliveryId?: string;
   trackingNumber?: string;
   raw?: unknown;
+  /** Catalog place actually sent to Bosta (may differ from card Woo names). */
+  resolvedCityId?: string;
+  resolvedDistrictId?: string;
+  resolvedCityName?: string;
+  resolvedDistrictName?: string;
 };
 
 export type BostaTrackResult = {
@@ -1098,6 +1103,14 @@ const CROSS_CITY_DISTRICT_PRIORITY = [
   "cairo",
 ];
 
+/** Known Woo/card areas that Bosta catalogs under a different city than customers write. */
+const DISTRICT_CITY_ALIASES: Array<{ areaKeys: string[]; cityKeys: string[] }> = [
+  {
+    areaKeys: ["العبور", "مدينهالعبور", "obour", "elobour", "alobour"],
+    cityKeys: ["القليوبية", "qalyubia", "qalyubiyah", "qaliubia"],
+  },
+];
+
 function cityPriorityRank(city: BostaCityOption): number {
   const ar = normalizeArabicCityKey(city.nameAr);
   const en = normalizeArabicCityKey(city.nameEn);
@@ -1116,6 +1129,27 @@ function orderCitiesForDistrictSearch(cities: BostaCityOption[], preferredCityId
     }
     return cityPriorityRank(a) - cityPriorityRank(b);
   });
+}
+
+function aliasCitiesForArea(cities: BostaCityOption[], area: string): BostaCityOption[] {
+  const key = normalizeArabicCityKey(area);
+  if (!key) return [];
+  for (const alias of DISTRICT_CITY_ALIASES) {
+    const areaHit = alias.areaKeys.some((token) => {
+      const t = normalizeArabicCityKey(token);
+      return t && (key === t || key.includes(t) || t.includes(key));
+    });
+    if (!areaHit) continue;
+    return cities.filter((city) =>
+      alias.cityKeys.some((token) => {
+        const t = normalizeArabicCityKey(token);
+        const ar = normalizeArabicCityKey(city.nameAr);
+        const en = normalizeArabicCityKey(city.nameEn);
+        return t && (ar.includes(t) || en.includes(t));
+      }),
+    );
+  }
+  return [];
 }
 
 async function resolveDistrictForCreate(
@@ -1179,16 +1213,6 @@ async function resolveDistrictForCreate(
     }
   }
 
-  const ordered = orderCitiesForDistrictSearch(cities, startCity?.id).filter(
-    (city) => !startCity?.id || city.id !== startCity.id,
-  );
-  const priorityCities = ordered.filter(
-    (city) => cityPriorityRank(city) < CROSS_CITY_DISTRICT_PRIORITY.length,
-  );
-  const remainingCities = ordered.filter(
-    (city) => cityPriorityRank(city) >= CROSS_CITY_DISTRICT_PRIORITY.length,
-  );
-
   async function collectHits(pool: BostaCityOption[]) {
     const hits: Array<{ city: BostaCityOption; district: BostaDistrictOption }> = [];
     for (const city of pool) {
@@ -1200,7 +1224,29 @@ async function resolveDistrictForCreate(
     return hits;
   }
 
-  let hits = await collectHits(priorityCities);
+  // Hard aliases first (e.g. العبور → القليوبية) before broad cross-city scan.
+  const aliasCities = aliasCitiesForArea(cities, area).filter(
+    (city) => !startCity?.id || city.id !== startCity.id,
+  );
+  let hits = await collectHits(aliasCities);
+
+  const ordered = orderCitiesForDistrictSearch(cities, startCity?.id).filter(
+    (city) => !startCity?.id || city.id !== startCity.id,
+  );
+  const priorityCities = ordered.filter(
+    (city) =>
+      cityPriorityRank(city) < CROSS_CITY_DISTRICT_PRIORITY.length &&
+      !aliasCities.some((alias) => alias.id === city.id),
+  );
+  const remainingCities = ordered.filter(
+    (city) =>
+      cityPriorityRank(city) >= CROSS_CITY_DISTRICT_PRIORITY.length &&
+      !aliasCities.some((alias) => alias.id === city.id),
+  );
+
+  if (hits.length === 0) {
+    hits = await collectHits(priorityCities);
+  }
   if (hits.length === 0) {
     hits = await collectHits(remainingCities);
   }
@@ -1341,6 +1387,10 @@ export async function createCsBostaDelivery(party: CsBostaParty): Promise<BostaD
     deliveryId: details.deliveryId || undefined,
     trackingNumber: details.trackingNumber || undefined,
     raw: bostaPayload(result.data) || result.data,
+    resolvedCityId: city.id,
+    resolvedDistrictId: resolved.districtId || undefined,
+    resolvedCityName: cityNameAr,
+    resolvedDistrictName: resolved.districtName || undefined,
   };
 }
 
