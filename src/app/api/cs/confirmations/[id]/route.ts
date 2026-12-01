@@ -79,8 +79,8 @@ export async function GET(_request: Request, context: Context) {
         customerName: String(snap.customerName || text("customer_name") || "").trim() || snap.customerName,
         phone: String(snap.phone || text("primary_phone") || "").trim() || snap.phone,
         address: String(snap.address || text("address_complete") || "").trim() || snap.address,
-        governorate: String(snap.governorate || text("governorate_confirm") || "").trim() || snap.governorate,
-        area: String(snap.area || text("area_confirm") || "").trim() || snap.area,
+        governorate: String(text("governorate_confirm") || snap.governorate || "").trim() || snap.governorate,
+        area: String(text("area_confirm") || snap.area || "").trim() || snap.area,
       }
     : snap;
   return NextResponse.json({

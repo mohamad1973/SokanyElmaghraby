@@ -1345,9 +1345,9 @@ function waybillSnapshot(
   if (name) next.customerName = name;
   if (phone) next.phone = phone;
   if (address) next.address = address;
-  // Keep Woo/site governorate & area; agent answers only fill when site value is unusable.
-  if (governorate && !isDisplayablePlaceName(String(next.governorate || ""))) next.governorate = governorate;
-  if (area && !isDisplayablePlaceName(String(next.area || ""))) next.area = area;
+  // Agent Bosta-dropdown confirmations win over Woo/site snapshot place names.
+  if (governorate) next.governorate = governorate;
+  if (area) next.area = area;
   const addr = String(next.address || "").trim();
   const gov = String(next.governorate || "").trim();
   const ar = String(next.area || "").trim();

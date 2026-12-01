@@ -57,13 +57,13 @@ function textOf(answers: CsChecklistAnswerInput[], key: string) {
   return String(item?.value || "").trim();
 }
 
-/** Prefer Woo/site snapshot place names; agent answers only fill gaps. */
+/** Prefer agent Bosta-dropdown answers; fall back to Woo/site snapshot. */
 function preferSiteLocation(snapValue: unknown, answerValue: string) {
-  const site = String(snapValue || "").trim();
-  if (isDisplayablePlaceName(site)) return site;
   const answer = String(answerValue || "").trim();
   if (isDisplayablePlaceName(answer)) return answer;
-  return site || answer;
+  const site = String(snapValue || "").trim();
+  if (isDisplayablePlaceName(site)) return site;
+  return answer || site;
 }
 
 /** Split Bosta placeLabel «مدينة - منطقة» when present. */

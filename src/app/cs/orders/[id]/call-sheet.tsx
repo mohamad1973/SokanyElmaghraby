@@ -12,6 +12,7 @@ import {
 } from "@/lib/cs/checklist";
 import { CsFulfillmentPanel } from "../fulfillment-panel";
 import { effectivePaymentState, formatCairoOrderDateTime, paymentStateBadge } from "@/lib/cs/order-window";
+import { BostaPlaceSelect } from "@/components/cs/bosta-place-select";
 import { OrderSalahiaChip } from "@/components/cs/order-salahia";
 import {
   NumberedNotesField,
@@ -28,7 +29,6 @@ import {
   normalizeBostaStatus,
   type BostaTrackEvent,
 } from "@/lib/shipping/bosta-zones";
-
 const DEPOSIT_TO_OPTIONS = [
   { phone: "01000260262", method: "wallet" as const, label: "01000260262 — محفظة" },
   { phone: "01000260262", method: "instapay" as const, label: "01000260262 — انستا" },
@@ -49,6 +49,7 @@ type Snapshot = {
   paymentState?: "awaiting_payment" | "paid" | "cod";
   datePaid?: string | null;
   total?: string;
+  waybillTotal?: string;
   currency?: string;
   number?: string;
   status?: string;
@@ -206,7 +207,11 @@ function buildInitial(answers: Props["initialAnswers"], snapshot: Snapshot | nul
       if (item.key === "governorate_confirm") value = snapshot?.governorate || "";
       if (item.key === "area_confirm") value = snapshot?.area || "";
       if (item.key === "primary_phone") value = snapshot?.phone || "";
-      if (item.key === "invoice_total") value = `${snapshot?.total || ""} ${snapshot?.currency || "EGP"}`.trim();
+      if (item.key === "invoice_total") {
+        // Prefer post-discount waybillTotal when present (e.g. after admin approval).
+        const amount = String(snapshot?.waybillTotal || snapshot?.total || "").trim();
+        value = `${amount} ${snapshot?.currency || "EGP"}`.trim();
+      }
     }
     map[item.key] = {
       confirmed: Boolean(existing?.confirmed),
@@ -381,12 +386,27 @@ export function CsCallSheet({
   parentConfirmationId: _parentConfirmationId = null,
   hasReturnChildren = false,
 }: Props) {
-  const confirmed = status === "CONFIRMED";
+  const [liveStatus, setLiveStatus] = useState(status);
+  const confirmed = liveStatus === "CONFIRMED";
   const showFollowUp = confirmed || Boolean(postCancel?.at);
   const sheetLockedForViewer = temimaSheetFrozen && !canEditSavedInfo;
   const lockedShipping = String(shippingCompany || "").trim() || null;
 
   const [snapshot, setSnapshot] = useState(initialSnapshot);
+  const [splitControls, setSplitControls] = useState<{
+    canSplit: boolean;
+    open: () => void;
+    hasPackages: boolean;
+    printBusy: boolean;
+    printablePackages: Array<{ packageIndex: number; tracking: string; printed: boolean }>;
+    printPackage: (packageIndex: number) => void;
+    printAll: () => void;
+  } | null>(null);
+  const [createBostaControls, setCreateBostaControls] = useState<{
+    canCreate: boolean;
+    create: () => void;
+    busy: boolean;
+  } | null>(null);
   const [answers, setAnswers] = useState(() => {
     const base = buildInitial(initialAnswers, initialSnapshot);
     if (lockedShipping) {
@@ -410,6 +430,10 @@ export function CsCallSheet({
   const [bostaCod, setBostaCod] = useState<number | null>(null);
   const [bostaLastEvent, setBostaLastEvent] = useState("");
   const [bostaEvents, setBostaEvents] = useState<BostaTrackEvent[]>([]);
+
+  useEffect(() => {
+    setLiveStatus(status);
+  }, [status, confirmationId]);
 
   useEffect(() => {
     if (lockedShipping !== "bosta") return;
@@ -591,7 +615,9 @@ export function CsCallSheet({
         ? "مدفوع بالكامل"
         : "مدفوع جزئي"
       : null;
-  const lockRecorded = showFollowUp && (!canEditSavedInfo || sheetLockedForViewer);
+  // After save: keep recorded fields editable for all carriers (incl. Bosta).
+  // Only freeze when Temima sheet is locked for non-admins.
+  const lockRecorded = showFollowUp && sheetLockedForViewer;
   const paymentState = effectivePaymentState({
     paymentMethod: snapshot?.paymentMethod,
     paymentMethodId: snapshot?.paymentMethodId,
@@ -604,8 +630,46 @@ export function CsCallSheet({
     showFollowUp &&
     !cancelledAfterSave &&
     !fu.handedToCarrier &&
-    status === "CONFIRMED" &&
+    liveStatus === "CONFIRMED" &&
     !sheetLockedForViewer;
+
+  // When discount is approved, keep invoice_total on the post-discount amount (unless agent typed a custom total).
+  useEffect(() => {
+    if (discountApprovalStatus !== "approved") return;
+    if (!Number.isFinite(adjustedTotal)) return;
+    const currency = snapshot?.currency || "EGP";
+    const nextVal = `${adjustedTotal} ${currency}`.trim();
+    setAnswers((prev) => {
+      const currentRaw = String(prev.invoice_total?.value || "").trim();
+      const current = Number(currentRaw.replace(/[^\d.]/g, ""));
+      const woo = Number(String(snapshot?.total || "").replace(/[^\d.]/g, ""));
+      if (
+        currentRaw &&
+        Number.isFinite(current) &&
+        Number.isFinite(woo) &&
+        Math.abs(current - woo) > 0.02 &&
+        Math.abs(current - adjustedTotal) > 0.02
+      ) {
+        return prev;
+      }
+      if (currentRaw === nextVal) return prev;
+      return {
+        ...prev,
+        invoice_total: {
+          confirmed: true,
+          value: nextVal,
+          note: prev.invoice_total?.note || "",
+          yesNo: prev.invoice_total?.yesNo || "",
+        },
+      };
+    });
+    setSnapshot((prev) => {
+      if (!prev) return prev;
+      const stamped = String(adjustedTotal);
+      if (String(prev.waybillTotal || "") === stamped) return prev;
+      return { ...prev, waybillTotal: stamped };
+    });
+  }, [discountApprovalStatus, adjustedTotal, snapshot?.currency, snapshot?.total]);
 
   const payloadAnswers: CsChecklistAnswerInput[] = useMemo(() => {
     const base = CS_CHECKLIST_ITEMS.map((item) => {
@@ -812,7 +876,13 @@ export function CsCallSheet({
             : "تم تأكيد الطلب."
         : "تم حفظ المسودة.") + bostaNote,
     );
-    if (finalize) window.location.href = "/cs";
+    if (finalize && (failContact || cancelOrder)) {
+      window.location.href = "/cs";
+      return;
+    }
+    if (finalize && !failContact && !cancelOrder) {
+      setLiveStatus("CONFIRMED");
+    }
   }
 
   function openCancelReasonPrompt(kind: "cancel" | "cancel_after_save") {
@@ -941,36 +1011,67 @@ export function CsCallSheet({
 
   function infoCards(locked: boolean) {
     return checklistVisible.map((item) => {
+          if (item.key === "area_confirm") return null;
           const state = answers[item.key];
-          const isMissing = missing.includes(item.key);
+          const isMissing =
+            missing.includes(item.key) ||
+            (item.key === "governorate_confirm" && missing.includes("area_confirm"));
+          const isPlacePair = item.key === "governorate_confirm";
           return (
             <div
               key={item.key}
               className={`flex cursor-pointer flex-col rounded-xl bg-white p-1.5 shadow-sm ring-2 ${
                 isMissing ? "ring-red-500" : "ring-[#E5E5E5]"
-              }`}
+              } ${isPlacePair ? "sm:col-span-2" : ""}`}
               onClick={(event) => {
                 if (locked) return;
                 const target = event.target as HTMLElement;
                 if (target.closest("input, textarea, select, button, a, label")) return;
                 update(item.key, { confirmed: !state.confirmed });
+                if (isPlacePair) {
+                  update("area_confirm", {
+                    confirmed: !answers.area_confirm?.confirmed,
+                  });
+                }
               }}
             >
               <label className="flex items-center justify-between gap-1">
-                <span className="min-w-0 text-xs font-extrabold leading-4 text-[#14213D]">{item.label}</span>
+                <span className="min-w-0 text-xs font-extrabold leading-4 text-[#14213D]">
+                  {isPlacePair ? "تأكيد المحافظة والمنطقة (بوسطة)" : item.label}
+                </span>
                 <input
                   type="checkbox"
                   className="size-4 shrink-0 accent-[#FCA311]"
-                  checked={state.confirmed}
+                  checked={
+                    isPlacePair
+                      ? Boolean(state.confirmed && answers.area_confirm?.confirmed)
+                      : state.confirmed
+                  }
                   disabled={locked}
-                  onChange={(e) => update(item.key, { confirmed: e.target.checked })}
+                  onChange={(e) => {
+                    update(item.key, { confirmed: e.target.checked });
+                    if (isPlacePair) update("area_confirm", { confirmed: e.target.checked });
+                  }}
                 />
               </label>
-              {item.help && item.type !== "confirm_only" ? (
+              {item.help && item.type !== "confirm_only" && !isPlacePair ? (
                 <p className="mt-0.5 line-clamp-1 text-[10px] leading-4 text-[#14213D]/60">{item.help}</p>
               ) : null}
               <div className="mt-1 space-y-1">
-                {item.key === "address_complete" ? (
+                {isPlacePair ? (
+                  <BostaPlaceSelect
+                    disabled={locked}
+                    selectClassName={inputCls}
+                    governorate={answers.governorate_confirm?.value || ""}
+                    area={answers.area_confirm?.value || ""}
+                    onGovernorateChange={(value) =>
+                      update("governorate_confirm", { value, confirmed: Boolean(value.trim()) })
+                    }
+                    onAreaChange={(value) =>
+                      update("area_confirm", { value, confirmed: Boolean(value.trim()) })
+                    }
+                  />
+                ) : item.key === "address_complete" ? (
                   <textarea
                     disabled={locked}
                     rows={Math.min(4, Math.max(1, Math.ceil(state.value.trim().length / 36) || 1))}
@@ -1455,6 +1556,20 @@ export function CsCallSheet({
     );
   }
 
+  const deskPhone = String(answers.primary_phone?.value || snapshot?.phone || "").trim();
+  const deskCallHref = egyptianTelHref(deskPhone);
+
+  async function dialCustomerFromApp(event: MouseEvent<HTMLAnchorElement>) {
+    if (!deskCallHref) return;
+    event.preventDefault();
+    try {
+      await fetch(`/api/cs/confirmations/${confirmationId}/start`, { method: "POST" });
+    } catch {
+      // Still open the dialer even if logging the call hour fails.
+    }
+    window.location.href = deskCallHref;
+  }
+
   return (
     <div className="flex flex-col gap-3 p-3" dir="rtl">
       {maintenanceTechNote ? (
@@ -1596,6 +1711,50 @@ export function CsCallSheet({
               >
                 {saving ? "جاري التحميل" : "حفظ نهائي"}
               </button>
+              {splitControls?.canSplit ? (
+                <button
+                  type="button"
+                  onClick={() => splitControls.open()}
+                  className="rounded-xl bg-[#FFF8E7] px-3 py-2 text-sm font-extrabold text-[#14213D] ring-1 ring-[#FCA311]/60"
+                >
+                  {splitControls.hasPackages ? "تعديل التقسيم" : "تقسيم البوليصة"}
+                </button>
+              ) : null}
+              {splitControls?.printablePackages?.map((pkg) => (
+                <button
+                  key={`print-pkg-${pkg.packageIndex}`}
+                  type="button"
+                  disabled={splitControls.printBusy}
+                  onClick={() => splitControls.printPackage(pkg.packageIndex)}
+                  className="rounded-xl bg-[#059669] px-3 py-2 text-sm font-extrabold text-white disabled:opacity-60"
+                >
+                  {splitControls.printBusy
+                    ? "…"
+                    : pkg.printed
+                      ? `تم طباعة ح${pkg.packageIndex}`
+                      : `طباعة ح${pkg.packageIndex}`}
+                </button>
+              ))}
+              {splitControls && splitControls.printablePackages.length > 1 ? (
+                <button
+                  type="button"
+                  disabled={splitControls.printBusy}
+                  onClick={() => splitControls.printAll()}
+                  className="rounded-xl bg-[#047857] px-3 py-2 text-sm font-extrabold text-white disabled:opacity-60"
+                >
+                  طباعة كل البوالص
+                </button>
+              ) : null}
+              {createBostaControls?.canCreate ? (
+                <button
+                  type="button"
+                  disabled={createBostaControls.busy}
+                  onClick={() => createBostaControls.create()}
+                  className="rounded-xl bg-[#059669] px-3 py-2 text-sm font-extrabold text-white disabled:opacity-60"
+                >
+                  {createBostaControls.busy ? "جاري الإنشاء…" : "إنشاء بوليصة"}
+                </button>
+              ) : null}
               <button
                 type="button"
                 disabled={saving}
@@ -1625,6 +1784,50 @@ export function CsCallSheet({
                   {saving ? "جاري التحميل" : "إلغاء بعد الحفظ"}
                 </button>
               ) : null}
+              {splitControls?.canSplit ? (
+                <button
+                  type="button"
+                  onClick={() => splitControls.open()}
+                  className="rounded-xl bg-[#FFF8E7] px-3 py-2 text-sm font-extrabold text-[#14213D] ring-1 ring-[#FCA311]/60"
+                >
+                  {splitControls.hasPackages ? "تعديل التقسيم" : "تقسيم البوليصة"}
+                </button>
+              ) : null}
+              {splitControls?.printablePackages?.map((pkg) => (
+                <button
+                  key={`print-pkg-fu-${pkg.packageIndex}`}
+                  type="button"
+                  disabled={splitControls.printBusy}
+                  onClick={() => splitControls.printPackage(pkg.packageIndex)}
+                  className="rounded-xl bg-[#059669] px-3 py-2 text-sm font-extrabold text-white disabled:opacity-60"
+                >
+                  {splitControls.printBusy
+                    ? "…"
+                    : pkg.printed
+                      ? `تم طباعة ح${pkg.packageIndex}`
+                      : `طباعة ح${pkg.packageIndex}`}
+                </button>
+              ))}
+              {splitControls && splitControls.printablePackages.length > 1 ? (
+                <button
+                  type="button"
+                  disabled={splitControls.printBusy}
+                  onClick={() => splitControls.printAll()}
+                  className="rounded-xl bg-[#047857] px-3 py-2 text-sm font-extrabold text-white disabled:opacity-60"
+                >
+                  طباعة كل البوالص
+                </button>
+              ) : null}
+              {createBostaControls?.canCreate ? (
+                <button
+                  type="button"
+                  disabled={createBostaControls.busy}
+                  onClick={() => createBostaControls.create()}
+                  className="rounded-xl bg-[#059669] px-3 py-2 text-sm font-extrabold text-white disabled:opacity-60"
+                >
+                  {createBostaControls.busy ? "جاري الإنشاء…" : "إنشاء بوليصة"}
+                </button>
+              ) : null}
               {cancelledAfterSave ? (
                 <span className="rounded-xl bg-red-100 px-3 py-2 text-sm font-extrabold text-red-800">
                   ملغى بعد الحفظ
@@ -1649,11 +1852,22 @@ export function CsCallSheet({
       </div>
 
       <section className="shrink-0 rounded-2xl bg-[#14213D] px-4 py-3 text-sm text-white">
-        <div className="flex flex-wrap gap-x-5 gap-y-2">
+        <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
           <span className="font-extrabold">{answers.customer_name?.value || snapshot?.customerName}</span>
           <span dir="ltr" className="rounded bg-white/15 px-2 py-1 font-extrabold">
-            {answers.primary_phone?.value || snapshot?.phone || "—"}
+            {deskPhone || "—"}
           </span>
+          {deskCallHref ? (
+            <a
+              href={deskCallHref}
+              onClick={(event) => void dialCustomerFromApp(event)}
+              className="rounded-xl bg-[#FCA311] px-4 py-2 text-sm font-extrabold text-black"
+            >
+              اتصال
+            </a>
+          ) : (
+            <span className="rounded-xl bg-white/20 px-4 py-2 text-sm font-extrabold text-white/70">لا يوجد رقم</span>
+          )}
           <span className="rounded bg-[#FCA311] px-2 py-0.5 font-extrabold text-black">
             {signedDelta === 0
               ? snapshot?.total
@@ -1678,10 +1892,13 @@ export function CsCallSheet({
             <span dir="ltr">تتبع: {trackingNumber || snapshot?.trackingNumber}</span>
           ) : null}
         </div>
+        <p className="mt-2 text-[11px] font-bold text-white/80">
+          فعّلي السبيكر وارجعي للتطبيق عشان تكمّلي تسجيل بيانات العميل أثناء المكالمة.
+        </p>
         <div className="mt-1 grid gap-1 text-xs text-white/90 sm:grid-cols-3">
           <span className="truncate">الشارع: {answers.address_complete?.value || snapshot?.address || "—"}</span>
-          <span className="truncate">المحافظة: {snapshot?.governorate || answers.governorate_confirm?.value || "—"}</span>
-          <span className="truncate">المنطقة: {snapshot?.area || answers.area_confirm?.value || "—"}</span>
+          <span className="truncate">المحافظة: {answers.governorate_confirm?.value || snapshot?.governorate || "—"}</span>
+          <span className="truncate">المنطقة: {answers.area_confirm?.value || snapshot?.area || "—"}</span>
         </div>
         <p className="mt-1 line-clamp-1 text-xs text-white/80">
           {(snapshot?.items || []).map((i) => `${i.quantity}×${i.name}`).join(" · ")}
@@ -1766,12 +1983,15 @@ export function CsCallSheet({
         shippingMissing={missing.includes("shipping_company")}
         leadingSlot={!showFollowUp ? depositCard() : null}
         trailingSlot={showFollowUp && lockedShipping === "bosta" ? bostaShipmentCard() : null}
+        hideInlineSplitButton
         onMessage={setMessage}
         onTrackingChange={(value) => {
           setTrackingNumber(value);
           setSnapshot((prev) => (prev ? { ...prev, trackingNumber: value } : prev));
         }}
         onWaybillPrinted={() => setWaybillPrinted(true)}
+        onSplitControlsChange={setSplitControls}
+        onCreateBostaControlsChange={setCreateBostaControls}
       />
       </div>
 
@@ -2165,32 +2385,54 @@ export function HomeConfirmCallSheet({
         <p className="mt-2 text-[11px] font-bold text-white/80">
           فعّلي السبيكر وارجعي للتطبيق عشان تكتبي. دبل كليك على الموبايل أو الملاحظات يضيف سطر جديد بالرقم التالي.
         </p>
-        <div className="mt-1 grid gap-1 text-xs text-white/90 sm:grid-cols-2">
-          <span className="truncate">العنوان: {snapshot?.address || "—"}</span>
-          <span className="truncate">المحافظة: {snapshot?.governorate || "—"}</span>
+        <div className="mt-1 grid gap-1 text-xs text-white/90 sm:grid-cols-3">
+          <span className="truncate">العنوان: {answers.address_complete?.value || snapshot?.address || "—"}</span>
+          <span className="truncate">المحافظة: {answers.governorate_confirm?.value || snapshot?.governorate || "—"}</span>
+          <span className="truncate">المنطقة: {answers.area_confirm?.value || snapshot?.area || "—"}</span>
         </div>
       </section>
 
       <section className="grid gap-2 sm:grid-cols-2">
         {homeFields.map((item) => {
+          if (item.key === "area_confirm") return null;
           const state = answers[item.key] || { confirmed: false, value: "", note: "", yesNo: "" as const };
+          const isPlacePair = item.key === "governorate_confirm";
           return (
             <label
               key={item.key}
               className={`grid gap-1 rounded-2xl bg-white p-3 text-sm font-bold text-[#14213D] shadow ring-1 ring-[#14213D]/15 ${
-                item.key === "address_complete" ? "sm:col-span-2" : ""
+                item.key === "address_complete" || isPlacePair ? "sm:col-span-2" : ""
               }`}
             >
               <span className="flex items-center justify-between gap-2">
-                {item.label}
+                {isPlacePair ? "تأكيد المحافظة والمنطقة (بوسطة)" : item.label}
                 <input
                   type="checkbox"
                   className="size-4 accent-[#FCA311]"
-                  checked={Boolean(state.confirmed)}
-                  onChange={(event) => updateHomeField(item.key, { confirmed: event.target.checked })}
+                  checked={
+                    isPlacePair
+                      ? Boolean(state.confirmed && answers.area_confirm?.confirmed)
+                      : Boolean(state.confirmed)
+                  }
+                  onChange={(event) => {
+                    updateHomeField(item.key, { confirmed: event.target.checked });
+                    if (isPlacePair) updateHomeField("area_confirm", { confirmed: event.target.checked });
+                  }}
                 />
               </span>
-              {item.type === "choice" ? (
+              {isPlacePair ? (
+                <BostaPlaceSelect
+                  selectClassName={HOME_INPUT}
+                  governorate={answers.governorate_confirm?.value || ""}
+                  area={answers.area_confirm?.value || ""}
+                  onGovernorateChange={(value) =>
+                    updateHomeField("governorate_confirm", { value, confirmed: Boolean(value.trim()) })
+                  }
+                  onAreaChange={(value) =>
+                    updateHomeField("area_confirm", { value, confirmed: Boolean(value.trim()) })
+                  }
+                />
+              ) : item.type === "choice" ? (
                 <select
                   value={state.value}
                   onChange={(event) => updateHomeField(item.key, { value: event.target.value })}
