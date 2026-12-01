@@ -114,18 +114,18 @@ export function TemimaBalanceClient() {
       };
       if (!res.ok || !body.week) {
         setMessage(body.message || "تعذر تحميل رصيد تميمة.");
-        setWeek(null);
+        // Keep previous on-screen data if we already have a week loaded.
         return;
       }
       setWeek(body.week);
-      setWeekStart(body.week.sundayYmd);
+      if (body.week.sundayYmd !== weekStart) setWeekStart(body.week.sundayYmd);
       setIssues(body.issues || []);
       setCashMoves(body.cashMoves || []);
       setReturnMoves(body.returnMoves || []);
       setCanEdit(Boolean(body.canEdit));
       setCanClose(Boolean(body.canClose));
-      if (body.sync && (body.sync.created || body.sync.updated)) {
-        setMessage(`مزامنة الشيت: +${body.sync.created || 0} · تحديث ${body.sync.updated || 0}`);
+      if (body.sync && (body.sync.created || 0) > 0) {
+        setMessage(`اتضاف ${body.sync.created} أوردر جديد من الشيت (القيم القديمة ثابتة).`);
       }
     } catch {
       setMessage("تعذر تحميل رصيد تميمة.");
@@ -203,14 +203,24 @@ export function TemimaBalanceClient() {
           {loading ? "…" : "تحميل"}
         </button>
         {canEdit && !locked ? (
-          <button
-            type="button"
-            disabled={busy}
-            onClick={() => void post({ action: "sync" }, "اتعملت مزامنة من شيت سيد.")}
-            className="h-10 rounded-xl bg-[#E5E5E5] px-4 text-sm font-extrabold text-[#14213D] disabled:opacity-60"
-          >
-            مزامنة الشيت
-          </button>
+          <div className="grid gap-1">
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() =>
+                void post(
+                  { action: "sync" },
+                  "اتضافت أوردرات الشيت الجديدة فقط — السداد/المرتجع والقيم المتسجّلة ثابتة.",
+                )
+              }
+              className="h-10 rounded-xl bg-[#E5E5E5] px-4 text-sm font-extrabold text-[#14213D] disabled:opacity-60"
+            >
+              مزامنة الشيت
+            </button>
+            <p className="max-w-xs text-[10px] font-bold text-[#14213D]/55">
+              يضيف أوردرات الشيت الجديدة فقط — مش بيصفّر السداد/المرتجع ولا بيغيّر قيم متسجّلة.
+            </p>
+          </div>
         ) : null}
         {canClose && !locked ? (
           <button

@@ -274,7 +274,6 @@ export async function syncTemimaBalanceIssues(weekStartInput?: string) {
   );
 
   let created = 0;
-  let updated = 0;
   for (const order of orders) {
     const sheetDay = dayMap.get(order.id) || week.sunday;
     const amount = goodsValueOf({
@@ -289,19 +288,8 @@ export async function syncTemimaBalanceIssues(weekStartInput?: string) {
       week.weekId,
       order.id,
     );
-    if (prior[0]) {
-      if (money(prior[0].amount) !== amount) {
-        await prisma.$executeRawUnsafe(
-          `UPDATE CsTemimaBalanceMovement SET amount = ?, sheetDay = ?, wooOrderNumber = ? WHERE id = ?`,
-          amount,
-          sheetDay,
-          order.wooOrderNumber,
-          prior[0].id,
-        );
-        updated += 1;
-      }
-      continue;
-    }
+    // Freeze amount after first issue — never overwrite on normal sync.
+    if (prior[0]) continue;
     try {
       await prisma.$executeRawUnsafe(
         `INSERT INTO CsTemimaBalanceMovement
@@ -326,7 +314,7 @@ export async function syncTemimaBalanceIssues(weekStartInput?: string) {
     sunday: week.sunday,
     saturday: week.saturday,
     created,
-    updated,
+    updated: 0,
   };
 }
 
@@ -504,11 +492,28 @@ export async function loadTemimaBalanceWeek(weekStartInput?: string) {
   const prisma = getPrismaClient();
   if (!prisma) return { ok: false as const, message: "قاعدة البيانات غير متصلة." };
 
-  const synced = await syncTemimaBalanceIssues(weekStartInput);
-  if (!synced.ok) return synced;
-
   const week = await getOrCreateTemimaBalanceWeek(weekStartInput);
   if (!week.ok) return week;
+
+  // Auto-sync only when the week has no issue lines yet (first open). Otherwise wait for the button.
+  const issueCount = await prisma.$queryRawUnsafe<Array<{ c: unknown }>>(
+    `SELECT COUNT(*) AS c FROM CsTemimaBalanceMovement WHERE weekId = ? AND kind = 'issue'`,
+    week.weekId,
+  );
+  let syncResult: { created: number; updated: number } = { created: 0, updated: 0 };
+  if (Number(issueCount[0]?.c || 0) === 0) {
+    const statusRows = await prisma.$queryRawUnsafe<Array<{ status: string }>>(
+      `SELECT status FROM CsTemimaBalanceWeek WHERE id = ? LIMIT 1`,
+      week.weekId,
+    );
+    if (statusRows[0]?.status !== "closed") {
+      const synced = await syncTemimaBalanceIssues(weekStartInput);
+      if (synced.ok) {
+        syncResult = { created: synced.created, updated: synced.updated };
+      }
+    }
+  }
+
   await refreshWeekTotals(week.weekId);
 
   const header = await prisma.$queryRawUnsafe<
@@ -619,6 +624,6 @@ export async function loadTemimaBalanceWeek(weekStartInput?: string) {
       note: m.note || "",
       createdAt: iso(m.createdAt),
     })),
-    sync: { created: "created" in synced ? synced.created : 0, updated: "updated" in synced ? synced.updated : 0 },
+    sync: syncResult,
   };
 }
