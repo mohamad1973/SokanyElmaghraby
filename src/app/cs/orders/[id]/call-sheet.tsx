@@ -526,6 +526,70 @@ export function CsCallSheet({
     if (s === "pending" || s === "approved" || s === "rejected") return s;
     return initialDepositPaid ? "approved" : "none";
   });
+  // Live sync: first admin approve must update the open sheet without remount/second request.
+  useEffect(() => {
+    function applyDepositDecision(status: string, amount?: number | null) {
+      const next = String(status || "").trim().toLowerCase();
+      if (next !== "pending" && next !== "approved" && next !== "rejected" && next !== "none") return;
+      setDepositApprovalStatus((prev) => {
+        if (prev !== next && next === "approved") setMessage("تمت الموافقة على الديبوزت.");
+        if (prev !== next && next === "rejected") setMessage("تم رفض الديبوزت.");
+        return next;
+      });
+      if (amount != null && Number.isFinite(Number(amount))) {
+        setDepositAmount(String(amount));
+      }
+    }
+
+    function onDepositDecision(event: Event) {
+      const detail = (event as CustomEvent<{ confirmationId?: number; decision?: string; depositAmount?: number | null }>).detail;
+      if (!detail || Number(detail.confirmationId) !== Number(confirmationId)) return;
+      const decision = String(detail.decision || "").trim().toLowerCase();
+      if (decision !== "approved" && decision !== "rejected") return;
+      applyDepositDecision(decision, detail.depositAmount);
+    }
+
+    async function pullDepositStatus() {
+      if (!confirmationId) return;
+      try {
+        const res = await fetch(`/api/cs/confirmations/${confirmationId}`, { cache: "no-store" });
+        if (!res.ok) return;
+        const data = (await res.json()) as {
+          depositApprovalStatus?: string | null;
+          depositPaid?: boolean | null;
+          depositAmount?: number | null;
+        };
+        const status = String(data.depositApprovalStatus || "").trim().toLowerCase();
+        if (status === "approved" || status === "rejected") {
+          applyDepositDecision(status, data.depositAmount);
+        } else if (status === "pending" || status === "none") {
+          setDepositApprovalStatus(status);
+        }
+      } catch {
+        // ignore transient poll errors
+      }
+    }
+
+    window.addEventListener("cs:deposit-decision", onDepositDecision);
+    const onVisible = () => {
+      if (document.visibilityState === "visible") void pullDepositStatus();
+    };
+    window.addEventListener("focus", onVisible);
+    document.addEventListener("visibilitychange", onVisible);
+
+    let timer: ReturnType<typeof setInterval> | null = null;
+    if (depositApprovalStatus === "pending") {
+      void pullDepositStatus();
+      timer = setInterval(() => void pullDepositStatus(), 12_000);
+    }
+
+    return () => {
+      window.removeEventListener("cs:deposit-decision", onDepositDecision);
+      window.removeEventListener("focus", onVisible);
+      document.removeEventListener("visibilitychange", onVisible);
+      if (timer) clearInterval(timer);
+    };
+  }, [confirmationId, depositApprovalStatus]);
   const [depositPayMethod, setDepositPayMethod] = useState<DepositMethod>(() => {
     const m = String(initialDepositPayMethod || "").trim();
     return m === "wallet" || m === "instapay" ? m : "";

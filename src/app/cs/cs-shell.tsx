@@ -11,6 +11,8 @@ import { ensureDepositAlertUnlockedOnGesture, playLoudDepositAlert } from "@/lib
 import { csReportCatalog } from "@/lib/cs/reports-catalog";
 import { formatDepositPaidClock } from "@/lib/cs/order-window";
 
+import { CsProfileGate } from "./cs-profile-gate";
+
 function BellIcon({ className }: { className?: string }) {
   return (
     <svg viewBox="0 0 24 24" fill="none" aria-hidden="true" className={className}>
@@ -103,6 +105,16 @@ type NotifPayload = {
     productName: string;
     productId: number | null;
   }>;
+  pendingMaintenanceReceived?: Array<{
+    id: number;
+    title: string;
+    day: string;
+    actualCount: number;
+    systemCount: number | null;
+    agentId: number;
+    agentName: string | null;
+    createdAt: string;
+  }>;
   totals: {
     handedToCarrier: number;
     confirmDelivery: number;
@@ -115,6 +127,7 @@ type NotifPayload = {
     stockAlerts?: number;
     customerReturnWaybills?: number;
     pendingMaintenance?: number;
+    pendingMaintenanceReceived?: number;
     all: number;
   };
 };
@@ -135,6 +148,34 @@ const CS_VARS = {
 const pendingDepositIdsKey = "sokany:cs-admin-pending-deposit-ids";
 const pendingDiscountIdsKey = "sokany:cs-admin-pending-discount-ids";
 
+function scInboxDismissKind(kind: string) {
+  if (kind === "exchange") return "sc_exchange";
+  if (kind === "return") return "sc_return";
+  return "sc_intake";
+}
+
+function NotifDismissButton({
+  onDismiss,
+}: {
+  onDismiss: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      aria-label="تجاهل الإشعار"
+      title="تجاهل"
+      onClick={(event) => {
+        event.preventDefault();
+        event.stopPropagation();
+        onDismiss();
+      }}
+      className="grid size-7 shrink-0 place-items-center rounded-full bg-black/5 text-sm font-extrabold text-[#14213D]/70 hover:bg-red-100 hover:text-red-700"
+    >
+      ×
+    </button>
+  );
+}
+
 function CsNotificationsBell() {
   const { data: session } = useSession();
   const isCsAdmin = Boolean(session?.user?.csIsAdmin) || session?.user?.csRole === "admin";
@@ -148,8 +189,10 @@ function CsNotificationsBell() {
   const seenDepositIdsRef = useRef<Set<number>>(new Set());
   const knownPendingRef = useRef<Set<number>>(new Set());
   const knownPendingDiscountsRef = useRef<Set<number>>(new Set());
+  const knownMaintenanceReceivedRef = useRef<Set<number>>(new Set());
   const pendingInitializedRef = useRef(false);
   const pendingDiscountsInitializedRef = useRef(false);
+  const pendingMaintenanceReceivedInitializedRef = useRef(false);
 
   const load = useCallback(async () => {
     try {
@@ -157,12 +200,27 @@ function CsNotificationsBell() {
       if (!res.ok) return;
       const json = (await res.json()) as NotifPayload;
 
-      // Agent: sound on deposit decisions
+      // Agent: sound on deposit decisions + push status into any open call-sheet.
       const decisions = json.depositDecisions || [];
       const freshDecisions = decisions.filter((d) => !seenDepositIdsRef.current.has(d.id));
       if (freshDecisions.length > 0) {
         playLoudDepositAlert();
-        for (const d of freshDecisions) seenDepositIdsRef.current.add(d.id);
+        for (const d of freshDecisions) {
+          seenDepositIdsRef.current.add(d.id);
+          try {
+            window.dispatchEvent(
+              new CustomEvent("cs:deposit-decision", {
+                detail: {
+                  confirmationId: d.id,
+                  decision: d.decision,
+                  depositAmount: d.depositAmount ?? null,
+                },
+              }),
+            );
+          } catch {
+            // ignore
+          }
+        }
       }
 
       // CS admin: sound on new pending deposit approval requests
@@ -211,6 +269,22 @@ function CsNotificationsBell() {
         } catch {
           // ignore
         }
+      }
+
+      // CS admin: sound on new maintenance received-count notices
+      const pendingMaintenanceReceived = json.pendingMaintenanceReceived || [];
+      const pendingMaintenanceReceivedIds = new Set(pendingMaintenanceReceived.map((d) => d.id));
+      if (!pendingMaintenanceReceivedInitializedRef.current) {
+        knownMaintenanceReceivedRef.current = pendingMaintenanceReceivedIds;
+        pendingMaintenanceReceivedInitializedRef.current = true;
+      } else {
+        const freshReceived = [...pendingMaintenanceReceivedIds].filter(
+          (id) => !knownMaintenanceReceivedRef.current.has(id),
+        );
+        if (freshReceived.length > 0) {
+          playLoudDepositAlert();
+        }
+        knownMaintenanceReceivedRef.current = pendingMaintenanceReceivedIds;
       }
 
       setData(json);
@@ -283,33 +357,70 @@ function CsNotificationsBell() {
   const pendingDeposits = data?.pendingDeposits || [];
   const pendingDiscounts = data?.pendingDiscounts || [];
   const pendingItemAdds = data?.pendingItemAdds || [];
+  const pendingMaintenanceReceived = data?.pendingMaintenanceReceived || [];
   const scInbox = data?.scInbox || [];
+  const stockAlerts = data?.stockAlerts || [];
+  const customerReturnWaybills = data?.customerReturnWaybills || [];
+  const pendingMaintenance = data?.pendingMaintenance || [];
+  const handedToCarrier = data?.handedToCarrier || [];
+  const confirmDelivery = data?.confirmDelivery || [];
+  const followUpDue = data?.followUpDue || [];
+  const otherCount =
+    pendingItemAdds.length +
+    scInbox.length +
+    stockAlerts.length +
+    customerReturnWaybills.length +
+    pendingMaintenance.length +
+    depositDecisions.length +
+    handedToCarrier.length +
+    confirmDelivery.length +
+    followUpDue.length;
   const alertActive = isCsAdmin
-    ? pendingDeposits.length > 0 || pendingDiscounts.length > 0 || pendingItemAdds.length > 0 || scInbox.length > 0
+    ? pendingDeposits.length > 0 ||
+      pendingDiscounts.length > 0 ||
+      pendingItemAdds.length > 0 ||
+      pendingMaintenanceReceived.length > 0 ||
+      scInbox.length > 0
     : depositDecisions.length > 0 || total > 0 || scInbox.length > 0;
 
-  async function markDepositSeen() {
-    if (!depositDecisions.length) return;
-    const ids = depositDecisions.map((d) => d.id);
+  function broadcastDepositDecision(row: {
+    id: number;
+    decision: "approved" | "rejected";
+    depositAmount?: number | null;
+  }) {
+    try {
+      window.dispatchEvent(
+        new CustomEvent("cs:deposit-decision", {
+          detail: {
+            confirmationId: row.id,
+            decision: row.decision,
+            depositAmount: row.depositAmount ?? null,
+          },
+        }),
+      );
+    } catch {
+      // ignore
+    }
+  }
+
+  async function markDepositSeenIds(ids: number[]) {
+    const unique = [...new Set(ids.map((id) => Number(id)).filter((id) => Number.isInteger(id) && id > 0))];
+    if (!unique.length) return;
     try {
       await fetch("/api/cs/notifications/deposit-seen", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ ids }),
+        body: JSON.stringify({ ids: unique }),
       });
-      setData((prev) =>
-        prev
-          ? {
-              ...prev,
-              depositDecisions: [],
-              totals: {
-                ...prev.totals,
-                depositDecisions: 0,
-                all: Math.max(0, (prev.totals.all || 0) - ids.length),
-              },
-            }
-          : prev,
-      );
+      setData((prev) => {
+        if (!prev) return prev;
+        const depositDecisions = (prev.depositDecisions || []).filter((row) => !unique.includes(row.id));
+        return {
+          ...prev,
+          depositDecisions,
+          totals: bumpTotals(prev, { depositDecisions: depositDecisions.length }),
+        };
+      });
     } catch {
       // ignore
     }
@@ -317,7 +428,130 @@ function CsNotificationsBell() {
 
   function openPanel() {
     setOpen(true);
-    if (!isCsAdmin) void markDepositSeen();
+    // Do not mark deposit decisions seen on open — that hid first approve from the agent.
+  }
+
+  function bumpTotals(
+    prev: NotifPayload,
+    patch: Partial<NotifPayload["totals"]>,
+  ): NotifPayload["totals"] {
+    const next = { ...prev.totals, ...patch };
+    const all = Math.max(
+      0,
+      (next.pendingDeposits || 0) +
+        (next.pendingDiscounts || 0) +
+        (next.pendingItemAdds || 0) +
+        (next.pendingMaintenanceReceived || 0) +
+        (next.scInbox || 0) +
+        (next.customerReturnWaybills || 0) +
+        (next.pendingMaintenance || 0) +
+        (next.depositDecisions || 0) +
+        (next.stockAlerts || 0) +
+        (next.handedToCarrier || 0) +
+        (next.confirmDelivery || 0) +
+        (next.followUpDue || 0),
+    );
+    return { ...next, all };
+  }
+
+  async function dismissNotif(kind: string, refKey: string) {
+    setData((prev) => {
+      if (!prev) return prev;
+      if (kind === "deposit") {
+        const pendingDeposits = (prev.pendingDeposits || []).filter((row) => String(row.id) !== refKey);
+        return {
+          ...prev,
+          pendingDeposits,
+          totals: bumpTotals(prev, { pendingDeposits: pendingDeposits.length }),
+        };
+      }
+      if (kind === "discount") {
+        const pendingDiscounts = (prev.pendingDiscounts || []).filter((row) => String(row.id) !== refKey);
+        return {
+          ...prev,
+          pendingDiscounts,
+          totals: bumpTotals(prev, { pendingDiscounts: pendingDiscounts.length }),
+        };
+      }
+      if (kind === "maintenance_received") {
+        const pendingMaintenanceReceived = (prev.pendingMaintenanceReceived || []).filter(
+          (row) => String(row.id) !== refKey,
+        );
+        return {
+          ...prev,
+          pendingMaintenanceReceived,
+          totals: bumpTotals(prev, { pendingMaintenanceReceived: pendingMaintenanceReceived.length }),
+        };
+      }
+      if (kind === "item_add") {
+        const pendingItemAdds = (prev.pendingItemAdds || []).filter((row) => String(row.id) !== refKey);
+        return {
+          ...prev,
+          pendingItemAdds,
+          totals: bumpTotals(prev, { pendingItemAdds: pendingItemAdds.length }),
+        };
+      }
+      if (kind === "sc_intake" || kind === "sc_return" || kind === "sc_exchange") {
+        const scInbox = (prev.scInbox || []).filter((row) => String(row.id) !== refKey);
+        return {
+          ...prev,
+          scInbox,
+          totals: bumpTotals(prev, { scInbox: scInbox.length }),
+        };
+      }
+      if (kind === "customer_return_waybill") {
+        const customerReturnWaybills = (prev.customerReturnWaybills || []).filter(
+          (row) => String(row.trackingNumber) !== refKey,
+        );
+        return {
+          ...prev,
+          customerReturnWaybills,
+          totals: bumpTotals(prev, { customerReturnWaybills: customerReturnWaybills.length }),
+        };
+      }
+      if (kind === "maintenance") {
+        const pendingMaintenance = (prev.pendingMaintenance || []).filter(
+          (row) => `${row.trackingNumber}:${row.productId ?? "r"}` !== refKey,
+        );
+        return {
+          ...prev,
+          pendingMaintenance,
+          totals: bumpTotals(prev, { pendingMaintenance: pendingMaintenance.length }),
+        };
+      }
+      if (kind === "deposit_decision") {
+        const depositDecisions = (prev.depositDecisions || []).filter((row) => String(row.id) !== refKey);
+        return {
+          ...prev,
+          depositDecisions,
+          totals: bumpTotals(prev, { depositDecisions: depositDecisions.length }),
+        };
+      }
+      if (kind === "stock_alert") {
+        const stockAlerts = (prev.stockAlerts || []).filter((row) => String(row.id) !== refKey);
+        return {
+          ...prev,
+          stockAlerts,
+          totals: bumpTotals(prev, { stockAlerts: stockAlerts.length }),
+        };
+      }
+      return prev;
+    });
+    if (kind === "deposit") {
+      setSelectedDeposit((prev) => (prev && String(prev.id) === refKey ? null : prev));
+    }
+    if (kind === "discount") {
+      setSelectedDiscount((prev) => (prev && String(prev.id) === refKey ? null : prev));
+    }
+    try {
+      await fetch("/api/cs/notifications/dismiss", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ kind, refKey }),
+      });
+    } catch {
+      // ignore — local hide already applied
+    }
   }
 
   async function decideDeposit(decision: "approved" | "rejected") {
@@ -593,12 +827,40 @@ function CsNotificationsBell() {
               <p className="text-slate-500">لا توجد تنبيهات حالياً.</p>
             ) : isCsAdmin ? (
               <div className="space-y-4">
+                {pendingMaintenanceReceived.length ? (
+                  <div>
+                    <p className="font-extrabold text-[#14213D]">
+                      مرتجعات مستلمة ({pendingMaintenanceReceived.length})
+                    </p>
+                    <ul className="mt-1 space-y-1.5">
+                      {pendingMaintenanceReceived.map((row) => (
+                        <li
+                          key={`pmr-${row.id}`}
+                          className="flex items-stretch gap-1 rounded-lg bg-[#14213D]/8 px-3 py-2.5 text-right font-bold"
+                        >
+                          <div className="min-w-0 flex-1">
+                            <span className="block">{row.title || `مرتجعات مستلمة · ${row.actualCount}`}</span>
+                            <span className="mt-0.5 block text-[10px] font-bold text-zinc-600">
+                              {row.day || "اليوم"}
+                              {row.systemCount != null ? ` · السيستم ${row.systemCount}` : ""}
+                              {row.agentName ? ` · ${row.agentName}` : ""}
+                              {" · ادّي الكود لموظف الشحن"}
+                            </span>
+                          </div>
+                          <NotifDismissButton
+                            onDismiss={() => void dismissNotif("maintenance_received", String(row.id))}
+                          />
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                ) : null}
                 {pendingDeposits.length ? (
                   <div>
                     <p className="font-extrabold text-emerald-700">طلب تأكيد ديبوزت ({pendingDeposits.length})</p>
                     <ul className="mt-1 space-y-1.5">
                       {pendingDeposits.map((o) => (
-                        <li key={`pd-${o.id}`}>
+                        <li key={`pd-${o.id}`} className="flex items-stretch gap-1">
                           <button
                             type="button"
                             onClick={() => {
@@ -606,7 +868,7 @@ function CsNotificationsBell() {
                               setSelectedDeposit(o);
                               setDecideMessage("");
                             }}
-                            className="block w-full rounded-lg bg-emerald-50 px-3 py-2.5 text-right font-bold hover:bg-emerald-100"
+                            className="min-w-0 flex-1 rounded-lg bg-emerald-50 px-3 py-2.5 text-right font-bold hover:bg-emerald-100"
                           >
                             <span className="block">طلب تأكيد ديبوزت #{o.wooOrderNumber}</span>
                             <span className="mt-0.5 block text-[10px] font-bold text-zinc-600">
@@ -614,6 +876,7 @@ function CsNotificationsBell() {
                               {o.assignedAgent?.name ? ` · ${o.assignedAgent.name}` : ""}
                             </span>
                           </button>
+                          <NotifDismissButton onDismiss={() => void dismissNotif("deposit", String(o.id))} />
                         </li>
                       ))}
                     </ul>
@@ -624,7 +887,7 @@ function CsNotificationsBell() {
                     <p className="font-extrabold text-amber-800">طلب خصم ({pendingDiscounts.length})</p>
                     <ul className="mt-1 space-y-1.5">
                       {pendingDiscounts.map((o) => (
-                        <li key={`pdisc-${o.id}`}>
+                        <li key={`pdisc-${o.id}`} className="flex items-stretch gap-1">
                           <button
                             type="button"
                             onClick={() => {
@@ -632,7 +895,7 @@ function CsNotificationsBell() {
                               setSelectedDiscount(o);
                               setDecideMessage("");
                             }}
-                            className="block w-full rounded-lg bg-amber-50 px-3 py-2.5 text-right font-bold hover:bg-amber-100"
+                            className="min-w-0 flex-1 rounded-lg bg-amber-50 px-3 py-2.5 text-right font-bold hover:bg-amber-100"
                           >
                             <span className="block">طلب خصم #{o.wooOrderNumber}</span>
                             <span className="mt-0.5 block text-[10px] font-bold text-zinc-600">
@@ -640,6 +903,7 @@ function CsNotificationsBell() {
                               {o.assignedAgent?.name ? ` · ${o.assignedAgent.name}` : ""}
                             </span>
                           </button>
+                          <NotifDismissButton onDismiss={() => void dismissNotif("discount", String(o.id))} />
                         </li>
                       ))}
                     </ul>
@@ -650,10 +914,11 @@ function CsNotificationsBell() {
                     <p className="font-extrabold text-[#14213D]">تعديل أصناف ({pendingItemAdds.length})</p>
                     <ul className="mt-1 space-y-1.5">
                       {pendingItemAdds.map((row) => (
-                        <li key={`item-${row.id}`} className="rounded-lg bg-[#F8F4EA] px-3 py-2 text-right text-xs font-bold">
-                          <Link href={`/cs/orders/${row.confirmationId}`} className="block" onClick={() => setOpen(false)}>
+                        <li key={`item-${row.id}`} className="flex items-stretch gap-1 rounded-lg bg-[#F8F4EA] px-2 py-1.5 text-right text-xs font-bold">
+                          <Link href={`/cs/orders/${row.confirmationId}`} className="min-w-0 flex-1 block py-0.5" onClick={() => setOpen(false)}>
                             #{row.wooOrderNumber} · {row.kind === "remove" ? "إلغاء" : "إضافة"} {row.productName} · {row.lineTotal} ج.م
                           </Link>
+                          <NotifDismissButton onDismiss={() => void dismissNotif("item_add", String(row.id))} />
                         </li>
                       ))}
                     </ul>
@@ -664,10 +929,10 @@ function CsNotificationsBell() {
                     <p className="font-extrabold text-[#14213D]">مراكز الصيانة ({scInbox.length})</p>
                     <ul className="mt-1 space-y-1.5">
                       {scInbox.map((row) => (
-                        <li key={`sc-${row.id}`}>
+                        <li key={`sc-${row.id}`} className="flex items-stretch gap-1">
                           <Link
                             href={`/cs/centers/desk?ticket=${row.id}`}
-                            className="block rounded-lg bg-[#F8F4EA] px-3 py-2.5 text-right font-bold hover:bg-[#efe6d4]"
+                            className="min-w-0 flex-1 block rounded-lg bg-[#F8F4EA] px-3 py-2.5 text-right font-bold hover:bg-[#efe6d4]"
                             onClick={() => setOpen(false)}
                           >
                             <span className="block">{row.statusLabel} · {row.customerName}</span>
@@ -675,6 +940,9 @@ function CsNotificationsBell() {
                               {row.centerName} · {row.productName} · <span dir="ltr">{row.customerPhone}</span>
                             </span>
                           </Link>
+                          <NotifDismissButton
+                            onDismiss={() => void dismissNotif(scInboxDismissKind(row.kind), String(row.id))}
+                          />
                         </li>
                       ))}
                     </ul>
@@ -685,15 +953,16 @@ function CsNotificationsBell() {
                     <p className="font-bold text-amber-600">حد الأدنى للمخزون ({data.totals.stockAlerts || 0})</p>
                     <ul className="mt-1 space-y-1">
                       {data.stockAlerts.slice(0, 12).map((o) => (
-                        <li key={`s-${o.id}`}>
+                        <li key={`s-${o.id}`} className="flex items-stretch gap-1">
                           <Link
                             href="/cs/transfers?low=1"
-                            className="block rounded-lg bg-amber-50 px-2 py-1.5 underline"
+                            className="min-w-0 flex-1 block rounded-lg bg-amber-50 px-2 py-1.5 underline"
                             onClick={() => setOpen(false)}
                           >
                             {o.productName}
                             {o.model ? ` · ${o.model}` : ""} ({o.stockQuantity}/{o.threshold})
                           </Link>
+                          <NotifDismissButton onDismiss={() => void dismissNotif("stock_alert", String(o.id))} />
                         </li>
                       ))}
                     </ul>
@@ -707,10 +976,10 @@ function CsNotificationsBell() {
                     <p className="font-extrabold text-[#14213D]">مراكز الصيانة ({scInbox.length})</p>
                     <ul className="mt-1 space-y-1.5">
                       {scInbox.map((row) => (
-                        <li key={`sc-${row.id}`}>
+                        <li key={`sc-${row.id}`} className="flex items-stretch gap-1">
                           <Link
                             href={`/cs/centers/desk?ticket=${row.id}`}
-                            className="block rounded-lg bg-[#F8F4EA] px-3 py-2.5 text-right font-bold hover:bg-[#efe6d4]"
+                            className="min-w-0 flex-1 block rounded-lg bg-[#F8F4EA] px-3 py-2.5 text-right font-bold hover:bg-[#efe6d4]"
                             onClick={() => setOpen(false)}
                           >
                             <span className="block">{row.statusLabel} · {row.customerName}</span>
@@ -718,6 +987,9 @@ function CsNotificationsBell() {
                               {row.centerName} · {row.productName} · <span dir="ltr">{row.customerPhone}</span>
                             </span>
                           </Link>
+                          <NotifDismissButton
+                            onDismiss={() => void dismissNotif(scInboxDismissKind(row.kind), String(row.id))}
+                          />
                         </li>
                       ))}
                     </ul>
@@ -728,14 +1000,25 @@ function CsNotificationsBell() {
                     <p className="font-bold text-emerald-700">قرارات الديبوزت ({depositDecisions.length})</p>
                     <ul className="mt-1 space-y-1">
                       {depositDecisions.slice(0, 8).map((o) => (
-                        <li key={`dep-${o.id}`}>
+                        <li key={`dep-${o.id}`} className="flex items-stretch gap-1">
                           <Link
                             href={`/cs/orders/${o.id}`}
-                            className="block rounded-lg bg-emerald-50 px-2 py-1.5 font-bold underline"
-                            onClick={() => setOpen(false)}
+                            className="min-w-0 flex-1 block rounded-lg bg-emerald-50 px-2 py-1.5 font-bold underline"
+                            onClick={() => {
+                              broadcastDepositDecision(o);
+                              void markDepositSeenIds([o.id]);
+                              setOpen(false);
+                            }}
                           >
                             {o.decision === "approved" ? "تمت الموافقة" : "تم الرفض"} على ديبوزت #{o.wooOrderNumber}
                           </Link>
+                          <NotifDismissButton
+                            onDismiss={() => {
+                              broadcastDepositDecision(o);
+                              void markDepositSeenIds([o.id]);
+                              void dismissNotif("deposit_decision", String(o.id));
+                            }}
+                          />
                         </li>
                       ))}
                     </ul>
@@ -746,15 +1029,16 @@ function CsNotificationsBell() {
                     <p className="font-bold text-amber-600">مخزون تحت الحد ({data.totals.stockAlerts || 0})</p>
                     <ul className="mt-1 space-y-1">
                       {data.stockAlerts.slice(0, 8).map((o) => (
-                        <li key={`s-${o.id}`}>
+                        <li key={`s-${o.id}`} className="flex items-stretch gap-1">
                           <Link
                             href="/cs/transfers?low=1"
-                            className="block rounded-lg bg-amber-50 px-2 py-1.5 underline"
+                            className="min-w-0 flex-1 block rounded-lg bg-amber-50 px-2 py-1.5 underline"
                             onClick={() => setOpen(false)}
                           >
                             {o.productName}
                             {o.model ? ` · ${o.model}` : ""} ({o.stockQuantity}/{o.threshold})
                           </Link>
+                          <NotifDismissButton onDismiss={() => void dismissNotif("stock_alert", String(o.id))} />
                         </li>
                       ))}
                     </ul>
@@ -767,19 +1051,22 @@ function CsNotificationsBell() {
                     </p>
                     <ul className="mt-1 space-y-1">
                       {data.customerReturnWaybills.slice(0, 8).map((o) => (
-                        <li key={`crw-${o.trackingNumber}`}>
+                        <li key={`crw-${o.trackingNumber}`} className="flex items-stretch gap-1">
                           <Link
                             href={
                               o.confirmationId
                                 ? `/cs/orders/${o.confirmationId}`
                                 : "/cs/maintenance?hub=inspect"
                             }
-                            className="block rounded-lg bg-amber-50 px-2 py-1.5 underline"
+                            className="min-w-0 flex-1 block rounded-lg bg-amber-50 px-2 py-1.5 underline"
                             onClick={() => setOpen(false)}
                           >
                             مطلوب بوليصة ليعود للعميل · #{o.wooOrderNumber}
                             {o.productName ? ` · ${o.productName}` : ""}
                           </Link>
+                          <NotifDismissButton
+                            onDismiss={() => void dismissNotif("customer_return_waybill", String(o.trackingNumber))}
+                          />
                         </li>
                       ))}
                     </ul>
@@ -792,15 +1079,20 @@ function CsNotificationsBell() {
                     </p>
                     <ul className="mt-1 space-y-1">
                       {data.pendingMaintenance.slice(0, 8).map((o) => (
-                        <li key={`pm-${o.trackingNumber}-${o.productId ?? "r"}`}>
+                        <li key={`pm-${o.trackingNumber}-${o.productId ?? "r"}`} className="flex items-stretch gap-1">
                           <Link
                             href="/cs/maintenance?hub=tech"
-                            className="block rounded-lg bg-yellow-50 px-2 py-1.5 underline"
+                            className="min-w-0 flex-1 block rounded-lg bg-yellow-50 px-2 py-1.5 underline"
                             onClick={() => setOpen(false)}
                           >
                             #{o.wooOrderNumber}
                             {o.productName ? ` · ${o.productName}` : ""}
                           </Link>
+                          <NotifDismissButton
+                            onDismiss={() =>
+                              void dismissNotif("maintenance", `${o.trackingNumber}:${o.productId ?? "r"}`)
+                            }
+                          />
                         </li>
                       ))}
                     </ul>
@@ -898,19 +1190,34 @@ function CsNotificationsBell() {
             openPanel();
           }
         }}
-        className={`inline-flex shrink-0 items-center gap-2 rounded-full px-3.5 py-2.5 text-sm font-extrabold ${
+        className={`inline-flex shrink-0 items-center gap-2 rounded-full px-4 py-2.5 text-sm font-extrabold ${
           alertActive
-            ? "animate-pulse bg-[var(--cs-gold)] text-black"
-            : "bg-white/15 text-white hover:bg-white/25"
+            ? "animate-pulse bg-[#FCA311] text-black"
+            : "border border-black/10 bg-zinc-50 text-[#14213D] hover:bg-zinc-100"
         }`}
         aria-label="جرس الإشعارات"
         aria-expanded={open}
       >
         <BellIcon className="h-5 w-5 shrink-0" />
         <span>إشعارات</span>
-        {total > 0 ? (
-          <span className="inline-flex h-6 min-w-6 items-center justify-center rounded-full bg-[var(--cs-gold)] px-1.5 text-[11px] font-extrabold text-black">
-            {total}
+        {pendingDeposits.length > 0 ? (
+          <span className="inline-flex h-6 min-w-6 items-center justify-center rounded-full bg-[#0D9488] px-1.5 text-[11px] font-extrabold text-white">
+            ديبوزت {pendingDeposits.length}
+          </span>
+        ) : null}
+        {pendingDiscounts.length > 0 ? (
+          <span className="inline-flex h-6 min-w-6 items-center justify-center rounded-full bg-[#FCA311] px-1.5 text-[11px] font-extrabold text-black">
+            خصم {pendingDiscounts.length}
+          </span>
+        ) : null}
+        {pendingMaintenanceReceived.length > 0 ? (
+          <span className="inline-flex h-6 min-w-6 items-center justify-center rounded-full bg-[#14213D] px-1.5 text-[11px] font-extrabold text-white">
+            مرتجع {pendingMaintenanceReceived.length}
+          </span>
+        ) : null}
+        {otherCount > 0 ? (
+          <span className="inline-flex h-6 min-w-6 items-center justify-center rounded-full bg-[#8A8FA3] px-1.5 text-[11px] font-extrabold text-white">
+            أخرى {otherCount}
           </span>
         ) : null}
       </button>
@@ -1021,6 +1328,7 @@ function CsHeader() {
   const isScStaff = roles.includes("sc_staff");
   const canScCenters = isAdmin || isScManager || isScStaff;
   const isHomeConfirm = roles.includes("home_confirm");
+  const isStaff = roles.includes("staff");
   const canSeeOrders = roles.some(
     (role) =>
       role === "agent" ||
@@ -1034,6 +1342,19 @@ function CsHeader() {
     !roles.includes("agent") &&
     !roles.includes("supervisor") &&
     !roles.includes("admin");
+  const isStaffOnly =
+    isStaff &&
+    !canSeeOrders &&
+    !isTransfers &&
+    !isShipping &&
+    !isMaintenance &&
+    !isMaintenanceTech &&
+    !isCourier &&
+    !isCourierSupervisor &&
+    !isMonaCourier &&
+    !isScManager &&
+    !isScStaff &&
+    !isAdmin;
   const isTransfersOnly = isTransfers && !canSeeOrders && !isShipping;
   const canSettlement = isShipping || isSupervisor || isAdmin;
   const canTransfers = isTransfers || isSupervisor || isAdmin || Boolean(session?.user?.csCanAccessTransfers);
@@ -1073,11 +1394,13 @@ function CsHeader() {
             <p className="text-[11px] text-white/70 sm:text-xs">
               {isCourierSupervisor
                 ? "مشرف مناديب · توزيع أوردرات اليوم"
+                : isStaffOnly
+                  ? "موظف تشغيل · التقرير اليومي"
                 : isHomeConfirmOnly
                   ? "تأكيدات منزل · أوردراتك"
                 : isMonaCourier && !canSeeOrders
                   ? "مندوب المشرفة · أوردراتك"
-                : isCourier && !canSeeOrders
+                  : isCourier && !canSeeOrders
                   ? "مندوب · أوردراتك"
                   : isTransfersOnly
                 ? "التحويلات · مخزون الموقع وحد الطلب"
@@ -1097,10 +1420,43 @@ function CsHeader() {
             </p>
           </div>
           <div className="shrink-0 overflow-visible">
-            {canSeeOrders || isSupervisor || isScManager ? <CsNotificationsBell /> : null}
+            {/* CS desk agents: no bell (unused + heavy poll). Keep for admin / shipping / maintenance / SC manager. */}
+            {isAdmin || isShipping || isMaintenanceTech || isScManager ? <CsNotificationsBell /> : null}
           </div>
         </div>
         <div className="-mx-1 flex items-center gap-2 overflow-x-auto px-1 pb-0.5 text-sm font-bold [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+          <Link
+            href="/cs/my-tasks"
+            className={navClass(pathname.startsWith("/cs/my-tasks"))}
+            onClick={() => setShippingOpen(false)}
+          >
+            المهام الأساسية
+          </Link>
+          <Link
+            href="/cs/daily-report"
+            className={navClass(pathname.startsWith("/cs/daily-report"))}
+            onClick={() => setShippingOpen(false)}
+          >
+            تقريري اليومي
+          </Link>
+          {isSupervisor || isAdmin ? (
+            <Link
+              href="/cs/job-map"
+              className={navClass(pathname.startsWith("/cs/job-map"))}
+              onClick={() => setShippingOpen(false)}
+            >
+              عرض المهام
+            </Link>
+          ) : null}
+          {isSupervisor || isAdmin ? (
+            <Link
+              href="/cs/job-matrix"
+              className={navClass(pathname.startsWith("/cs/job-matrix"))}
+              onClick={() => setShippingOpen(false)}
+            >
+              مصفوفة المهام
+            </Link>
+          ) : null}
           {showOrdersQueue ? (
             <Link href="/cs" className={navClass(pathname === "/cs")} onClick={() => setShippingOpen(false)}>
               الأوردرات
@@ -1344,6 +1700,7 @@ export function CsShell({ children }: { children: ReactNode }) {
       >
         <CsHeader />
         <main className="mx-auto max-w-7xl p-3 sm:p-6">{children}</main>
+        <CsProfileGate />
         <CsPwaInstallPrompt />
       </div>
     </SessionProvider>
@@ -1391,6 +1748,8 @@ export function CsLoginForm() {
     const username = String(formData.get("username") || "").trim();
     const password = String(formData.get("password") || "");
     const confirm = String(formData.get("confirm") || "");
+    const department = String(formData.get("department") || "").trim();
+    const workLocation = String(formData.get("workLocation") || "").trim();
 
     if (password !== confirm) {
       setLoading(false);
@@ -1401,7 +1760,7 @@ export function CsLoginForm() {
     const res = await fetch("/api/cs/register", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ name, username, password }),
+      body: JSON.stringify({ name, username, password, department, workLocation }),
     });
     const data = (await res.json()) as { message?: string };
 
@@ -1415,18 +1774,18 @@ export function CsLoginForm() {
       email: username,
       password,
       redirect: false,
-      callbackUrl: "/cs",
+      callbackUrl: "/cs/my-tasks",
     });
 
     setLoading(false);
 
     if (result?.error) {
-      setError("تم إنشاء الحساب لكن فشل الدخول. جرّبي تبويب الدخول.");
+      setError("تم إنشاء الحساب لكن فشل الدخول. جرّب تبويب الدخول.");
       setMode("login");
       return;
     }
 
-    router.push("/cs");
+    router.push("/cs/my-tasks");
     router.refresh();
   }
 
@@ -1496,8 +1855,8 @@ export function CsLoginForm() {
         >
           <div>
             <p className="text-sm font-bold text-[var(--cs-gold)]">Tooliano CS</p>
-            <h1 className="mt-1 text-3xl font-extrabold">إنشاء حساب جديد</h1>
-            <p className="mt-2 text-sm text-white/70">اسم ظاهر + يوزرنيم + باسورد (بدون إيميل).</p>
+            <h1 className="mt-1 text-3xl font-extrabold">إنشاء حساب موظف</h1>
+            <p className="mt-2 text-sm text-white/70">لكل الموظفين: اسم + يوزرنيم + باسورد + القسم ومكان العمل.</p>
           </div>
           <label className="grid gap-2 text-sm font-bold">
             الاسم الظاهر
@@ -1515,6 +1874,33 @@ export function CsLoginForm() {
               dir="ltr"
               placeholder="sara"
             />
+          </label>
+          <label className="grid gap-2 text-sm font-bold">
+            القسم
+            <select name="department" required className={inputClass} defaultValue="">
+              <option value="" disabled>
+                اختر القسم
+              </option>
+              <option value="خدمة عملاء">خدمة عملاء</option>
+              <option value="مودريشن">مودريشن</option>
+              <option value="إدخال فواتير ومراجعة طلبات">إدخال فواتير ومراجعة طلبات</option>
+              <option value="تغليف">تغليف</option>
+              <option value="شحن وتسليمات">شحن وتسليمات</option>
+              <option value="مخازن">مخازن</option>
+              <option value="مساندة">مساندة</option>
+              <option value="أخرى">أخرى</option>
+            </select>
+          </label>
+          <label className="grid gap-2 text-sm font-bold">
+            مكان العمل
+            <select name="workLocation" required className={inputClass} defaultValue="">
+              <option value="" disabled>
+                اختر المكان
+              </option>
+              <option value="المصنع">المصنع</option>
+              <option value="المخازن">المخازن</option>
+              <option value="المنزل">المنزل</option>
+            </select>
           </label>
           <label className="grid gap-2 text-sm font-bold">
             كلمة المرور

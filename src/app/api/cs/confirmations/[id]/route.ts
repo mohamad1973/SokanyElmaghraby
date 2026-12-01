@@ -70,7 +70,13 @@ export async function GET(_request: Request, context: Context) {
   }
   const carrier = await getCsCarrierByCode(String(confirmation.shippingCompany || ""));
   const snap = (confirmation.customerSnapshot || null) as Record<string, unknown> | null;
-  const row = confirmation as { trackingNumber?: string | null; waybillPrinted?: boolean | null };
+  const row = confirmation as {
+    trackingNumber?: string | null;
+    waybillPrinted?: boolean | null;
+    depositPaid?: boolean | null;
+    depositAmount?: unknown;
+    depositApprovalStatus?: string | null;
+  };
   const text = (key: string) =>
     String(confirmation.answers.find((answer) => answer.itemKey === key)?.value || "").trim();
   const snapshot: Record<string, unknown> | null = snap
@@ -83,6 +89,8 @@ export async function GET(_request: Request, context: Context) {
         area: String(text("area_confirm") || snap.area || "").trim() || snap.area,
       }
     : snap;
+  const depositApprovalStatus = String(row.depositApprovalStatus || "").trim().toLowerCase() || null;
+  const depositAmountRaw = row.depositAmount == null ? null : Number(row.depositAmount);
   return NextResponse.json({
     ok: true,
     confirmationId: confirmation.id,
@@ -91,6 +99,16 @@ export async function GET(_request: Request, context: Context) {
     trackingNumber: row.trackingNumber || (typeof snapshot?.trackingNumber === "string" ? snapshot.trackingNumber : null),
     waybillPrinted: Boolean(row.waybillPrinted),
     sokanyWaybill: usesSokanyWaybillPrint(confirmation.shippingCompany, carrier?.waybillProvider === "sokany"),
+    depositApprovalStatus:
+      depositApprovalStatus === "pending" ||
+      depositApprovalStatus === "approved" ||
+      depositApprovalStatus === "rejected"
+        ? depositApprovalStatus
+        : row.depositPaid
+          ? "approved"
+          : "none",
+    depositPaid: Boolean(row.depositPaid),
+    depositAmount: depositAmountRaw != null && Number.isFinite(depositAmountRaw) ? depositAmountRaw : null,
     snapshot,
   });
 }
