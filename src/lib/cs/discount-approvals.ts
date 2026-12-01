@@ -237,18 +237,107 @@ export async function decideDiscountApproval(input: {
     console.error("[discount-approvals] notification done failed", error);
   }
 
+  let bostaWarning: string | null = null;
   try {
-    await syncConfirmationMoneyToBosta(input.id);
+    const money = await syncConfirmationMoneyToBosta(input.id);
+    if (money.message && !money.synced) {
+      bostaWarning = money.message;
+    }
   } catch (error) {
     console.error("[discount-approvals] bosta money sync failed", error);
+    bostaWarning = "تم حفظ قرار الخصم لكن مزامنة التحصيل مع بوسطة فشلت.";
   }
   try {
     await ensureCsSokanyWaybill(input.id);
   } catch (error) {
     console.error("[discount-approvals] sokany money sync failed", error);
   }
+  if (approved) {
+    try {
+      await syncInvoiceTotalAnswerAfterDiscount(input.id);
+    } catch (error) {
+      console.error("[discount-approvals] invoice_total sync failed", error);
+    }
+    try {
+      const { refreshTemimaOpenLineMoney } = await import("@/lib/cs/temima-settlement");
+      await refreshTemimaOpenLineMoney(input.id);
+    } catch (error) {
+      console.error("[discount-approvals] temima sheet money refresh failed", error);
+    }
+  }
 
-  return { ok: true as const, status: approved ? ("approved" as const) : ("rejected" as const) };
+  return {
+    ok: true as const,
+    status: approved ? ("approved" as const) : ("rejected" as const),
+    warning: bostaWarning,
+  };
+}
+
+/** Keep checklist invoice_total aligned with approved waybillTotal so later saves do not wipe the discount. */
+async function syncInvoiceTotalAnswerAfterDiscount(confirmationId: number) {
+  const prisma = getPrismaClient();
+  if (!prisma) return;
+  const row = await prisma.csOrderConfirmation.findUnique({
+    where: { id: confirmationId },
+    include: { answers: { where: { itemKey: "invoice_total" }, take: 1 } },
+  });
+  if (!row) return;
+  const typed = row as {
+    customerSnapshot?: unknown;
+    orderTotalDelta?: unknown;
+    discountApprovalStatus?: string | null;
+    answers?: Array<{ id: number; value: string | null }>;
+  };
+  if (String(typed.discountApprovalStatus || "").toLowerCase() !== "approved") return;
+  const snap = (typed.customerSnapshot || {}) as {
+    waybillTotal?: unknown;
+    wooTotal?: unknown;
+    total?: unknown;
+    currency?: unknown;
+  };
+  const waybill = Number(String(snap.waybillTotal ?? "").replace(/[^\d.]/g, ""));
+  const woo = Number(String(snap.wooTotal ?? snap.total ?? "").replace(/[^\d.]/g, ""));
+  const delta = Number(typed.orderTotalDelta);
+  const amount = Number.isFinite(waybill)
+    ? waybill
+    : Number.isFinite(woo) && Number.isFinite(delta) && delta < 0
+      ? Math.max(0, woo + delta)
+      : null;
+  if (amount == null || !Number.isFinite(amount)) return;
+  const currency = String(snap.currency || "EGP").trim() || "EGP";
+  const value = `${amount} ${currency}`;
+  const existing = typed.answers?.[0];
+  if (existing) {
+    const prev = Number(String(existing.value || "").replace(/[^\d.]/g, ""));
+    // Only overwrite auto Woo prefill (or empty); keep a manual different amount.
+    if (
+      Number.isFinite(prev) &&
+      Number.isFinite(woo) &&
+      Math.abs(prev - woo) > 0.02 &&
+      Math.abs(prev - amount) > 0.02
+    ) {
+      return;
+    }
+  }
+  await prisma.csChecklistAnswer.upsert({
+    where: {
+      confirmationId_itemKey: {
+        confirmationId,
+        itemKey: "invoice_total",
+      },
+    },
+    create: {
+      confirmationId,
+      itemKey: "invoice_total",
+      confirmed: true,
+      value,
+      note: null,
+    },
+    update: {
+      confirmed: true,
+      value,
+    },
+  });
 }
 
 export async function listUnseenDiscountDecisionsForAgent(opts: {

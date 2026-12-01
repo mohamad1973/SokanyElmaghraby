@@ -73,7 +73,15 @@ export async function POST(request: Request, context: Context) {
       );
     }
 
-    return NextResponse.json({ ok: true, status: result.status });
+    return NextResponse.json({
+      ok: true,
+      status: result.status,
+      warning: "warning" in result ? result.warning : null,
+      message:
+        "warning" in result && result.warning
+          ? `اتحفظ القرار. تحذير بوسطة: ${result.warning}`
+          : undefined,
+    });
   } catch (error) {
     const detail = error instanceof Error ? error.message : String(error);
     console.error("[cs/deposit-approvals] decide", detail);

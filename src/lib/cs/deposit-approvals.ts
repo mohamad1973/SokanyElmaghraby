@@ -261,10 +261,15 @@ export async function decideDepositApproval(input: {
       console.error("[deposit-approvals] notification done failed", error);
     }
 
+    let bostaWarning: string | null = null;
     try {
-      await syncConfirmationMoneyToBosta(input.id);
+      const money = await syncConfirmationMoneyToBosta(input.id);
+      if (money.message && !money.synced) {
+        bostaWarning = money.message;
+      }
     } catch (error) {
       console.error("[deposit-approvals] bosta money sync failed", error);
+      bostaWarning = "تم حفظ قرار الديبوزت لكن مزامنة التحصيل مع بوسطة فشلت.";
     }
     try {
       await ensureCsSokanyWaybill(input.id);
@@ -272,7 +277,11 @@ export async function decideDepositApproval(input: {
       console.error("[deposit-approvals] sokany money sync failed", error);
     }
 
-    return { ok: true as const, status: approved ? ("approved" as const) : ("rejected" as const) };
+    return {
+      ok: true as const,
+      status: approved ? ("approved" as const) : ("rejected" as const),
+      warning: bostaWarning,
+    };
   } catch (error) {
     const detail = error instanceof Error ? error.message : String(error);
     console.error("[deposit-approvals] decide failed", detail);

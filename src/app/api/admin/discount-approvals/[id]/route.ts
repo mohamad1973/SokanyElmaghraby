@@ -53,5 +53,13 @@ export async function POST(request: Request, context: Context) {
     return NextResponse.json({ message: result.message }, { status: 400 });
   }
 
-  return NextResponse.json({ ok: true, status: result.status });
+  return NextResponse.json({
+    ok: true,
+    status: result.status,
+    warning: "warning" in result ? result.warning : null,
+    message:
+      "warning" in result && result.warning
+        ? `اتحفظ القرار. تحذير بوسطة: ${result.warning}`
+        : undefined,
+  });
 }

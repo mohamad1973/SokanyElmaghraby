@@ -536,6 +536,18 @@ export function waybillOrSettlementCollectSplit(input: {
   });
 }
 
+/** Expected Bosta COD: order total after approved discount − approved deposit − online paid. */
+export function computeExpectedBostaCod(
+  input: Parameters<typeof waybillOrSettlementCollectSplit>[0],
+): number {
+  const split = waybillOrSettlementCollectSplit({
+    ...input,
+    keepCancelledValue: input.keepCancelledValue !== false,
+    freshPaymentState: input.freshPaymentState !== false,
+  });
+  return Math.max(0, Math.round(Number(split.net) * 100) / 100);
+}
+
 /**
  * Real payment completion for CS badges/filters — not just payment method.
  * Online + Woo pending (no date_paid) = awaiting; online + paid/processing = paid; COD = cod.

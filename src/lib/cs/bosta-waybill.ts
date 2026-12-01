@@ -10,13 +10,14 @@ import {
   readBostaLiveDetails,
   readBostaShippingFee,
   readBostaStatus,
+  updateBostaDeliveryCod,
   updateCsBostaDelivery,
   type CsBostaParty,
 } from "@/lib/shipping/bosta-client";
 import { fulfillmentWaybillDraft, orderItemsDescription } from "@/lib/cs/fulfillment-waybill";
 import { hydrateWaybillSnapshot } from "@/lib/cs/hydrate-waybill-snapshot";
 import { usesSokanyWaybillPrint } from "@/lib/cs/sokany-waybill-types";
-import { effectivePaymentState } from "@/lib/cs/order-window";
+import { computeExpectedBostaCod } from "@/lib/cs/order-window";
 import {
   bostaStatusLocksEdits,
   getBostaStatusLabelAr,
@@ -219,6 +220,7 @@ function partyFromAnswers(input: {
   depositAmount?: number | null;
   depositPaid?: boolean | null;
   depositApprovalStatus?: string | null;
+  discountApprovalStatus?: string | null;
 }): { ok: true; party: CsBostaParty } | { ok: false; message: string } {
   const snap = input.snapshot || {};
   const loc = resolveSnapshotLocation({
@@ -262,21 +264,15 @@ function partyFromAnswers(input: {
     };
   }
 
-  const paymentState = effectivePaymentState({
-    paymentMethod: String(snap.paymentMethod || ""),
-    paymentMethodId: snap.paymentMethodId == null ? null : String(snap.paymentMethodId),
-    wooStatus: String(snap.wooStatus || snap.status || ""),
-    datePaid: snap.datePaid == null ? null : String(snap.datePaid),
-    paymentState: snap.paymentState === "paid" || snap.paymentState === "awaiting_payment" || snap.paymentState === "cod" ? snap.paymentState : null,
+  const cod = computeExpectedBostaCod({
+    customerSnapshot: snap,
+    depositAmount: input.depositAmount,
+    depositPaid: input.depositPaid,
+    depositApprovalStatus: input.depositApprovalStatus,
+    orderTotalDelta: input.orderTotalDelta,
+    discountApprovalStatus: input.discountApprovalStatus,
+    freshPaymentState: true,
   });
-  const total = Number(String(snap.wooTotal || snap.total || "").replace(/,/g, ""));
-  const delta = Number(input.orderTotalDelta);
-  const adjusted = Math.max(0, (Number.isFinite(total) ? total : 0) + (Number.isFinite(delta) ? delta : 0));
-  const depositApproved =
-    Boolean(input.depositPaid || String(input.depositApprovalStatus || "").toLowerCase() === "approved") &&
-    Number(input.depositAmount) > 0;
-  const deposit = depositApproved ? Math.min(adjusted, Number(input.depositAmount) || 0) : 0;
-  const cod = paymentState === "paid" ? 0 : Math.max(0, adjusted - deposit);
   return {
     ok: true,
     party: {
@@ -726,6 +722,7 @@ export async function syncCsBostaWaybill(input: {
     depositAmount,
     depositPaid,
     depositApprovalStatus,
+    discountApprovalStatus,
   });
   if (!built.ok) {
     await writeConfirmation({
@@ -912,6 +909,156 @@ export function moneySnapshotWithWaybillTotal(
  * After discount/deposit approval: refresh local waybillTotal and push COD to Bosta
  * when a delivery already exists (does not create a new waybill).
  */
+/**
+ * Align Bosta COD only (no address/city path). Safe to call before every print
+ * and after deposit/discount approval even when full waybill update failed.
+ */
+export async function ensureBostaCodAligned(confirmationId: number): Promise<{
+  ok: boolean;
+  aligned: boolean;
+  expectedCod: number | null;
+  liveCod: number | null;
+  message: string | null;
+  locked?: boolean;
+}> {
+  const prisma = getPrismaClient();
+  if (!prisma || !Number.isInteger(confirmationId) || confirmationId <= 0) {
+    return { ok: false, aligned: false, expectedCod: null, liveCod: null, message: "الطلب غير موجود." };
+  }
+
+  const row = await prisma.csOrderConfirmation.findUnique({
+    where: { id: confirmationId },
+  });
+  if (!row) {
+    return { ok: false, aligned: false, expectedCod: null, liveCod: null, message: "الطلب غير موجود." };
+  }
+
+  const typed = row as {
+    shippingCompany?: string | null;
+    trackingNumber?: string | null;
+    bostaStatus?: string | null;
+    orderTotalDelta?: unknown;
+    depositAmount?: unknown;
+    depositPaid?: boolean | null;
+    depositApprovalStatus?: string | null;
+    discountApprovalStatus?: string | null;
+    customerSnapshot?: unknown;
+  };
+
+  const tracking = String(typed.trackingNumber || "").trim();
+  if (!tracking || /^SK-/i.test(tracking)) {
+    return { ok: true, aligned: false, expectedCod: null, liveCod: null, message: null };
+  }
+  if (String(typed.shippingCompany || "").trim() !== "bosta") {
+    return { ok: true, aligned: false, expectedCod: null, liveCod: null, message: null };
+  }
+
+  if (bostaStatusLocksEdits(typed.bostaStatus)) {
+    const expectedLocked = computeExpectedBostaCod({
+      customerSnapshot: typed.customerSnapshot,
+      depositAmount: typed.depositAmount,
+      depositPaid: typed.depositPaid,
+      depositApprovalStatus: typed.depositApprovalStatus,
+      orderTotalDelta: typed.orderTotalDelta,
+      discountApprovalStatus: typed.discountApprovalStatus,
+      freshPaymentState: true,
+    });
+    const liveLocked = await fetchCsBostaDelivery(tracking);
+    const liveCodLocked = liveLocked.ok ? readBostaLiveDetails(liveLocked.data).cod : null;
+    if (liveCodLocked != null && Math.abs(liveCodLocked - expectedLocked) < 1) {
+      return {
+        ok: true,
+        aligned: true,
+        expectedCod: expectedLocked,
+        liveCod: liveCodLocked,
+        message: null,
+      };
+    }
+    return {
+      ok: false,
+      aligned: false,
+      expectedCod: expectedLocked,
+      liveCod: liveCodLocked,
+      locked: true,
+      message: "قيمة التحصيل مش هتتظبط — البوليصة اتقفلت بعد استلام المندوب.",
+    };
+  }
+
+  const discountApproved = String(typed.discountApprovalStatus || "").toLowerCase() === "approved";
+  const rawDelta = typed.orderTotalDelta == null ? NaN : Number(typed.orderTotalDelta);
+  const orderTotalDelta = discountApproved && Number.isFinite(rawDelta) && rawDelta < 0 ? rawDelta : null;
+  const snap = moneySnapshotWithWaybillTotal(
+    snapshotWithLiveMerchandiseTotal((typed.customerSnapshot as Snapshot) || null),
+    orderTotalDelta,
+  );
+
+  const expectedCod = computeExpectedBostaCod({
+    customerSnapshot: snap,
+    depositAmount: typed.depositAmount,
+    depositPaid: typed.depositPaid,
+    depositApprovalStatus: typed.depositApprovalStatus,
+    orderTotalDelta,
+    discountApprovalStatus: typed.discountApprovalStatus,
+    freshPaymentState: true,
+  });
+
+  const items = orderItemsDescription(snap);
+  const live = await fetchCsBostaDelivery(tracking);
+  if (!live.ok) {
+    return {
+      ok: false,
+      aligned: false,
+      expectedCod,
+      liveCod: null,
+      message: live.message || "تعذر قراءة بوليصة بوسطة.",
+    };
+  }
+
+  const liveCod = readBostaLiveDetails(live.data).cod;
+  if (liveCod != null && Math.abs(liveCod - expectedCod) < 1) {
+    return { ok: true, aligned: true, expectedCod, liveCod, message: null };
+  }
+
+  const pushed = await updateBostaDeliveryCod(tracking, expectedCod, items.count);
+  if (!pushed.ok) {
+    const locked = /picked|not allowed|already|terminated|received|قفل/i.test(pushed.message);
+    return {
+      ok: false,
+      aligned: false,
+      expectedCod,
+      liveCod,
+      locked,
+      message: locked
+        ? "قيمة التحصيل مش هتتظبط — البوليصة اتقفلت بعد استلام المندوب."
+        : pushed.message || "تعذر تحديث قيمة التحصيل عند بوسطة.",
+    };
+  }
+
+  const after = await fetchCsBostaDelivery(tracking);
+  const afterCod = after.ok ? readBostaLiveDetails(after.data).cod : null;
+  if (afterCod == null || Math.abs(afterCod - expectedCod) >= 1) {
+    return {
+      ok: false,
+      aligned: false,
+      expectedCod,
+      liveCod: afterCod,
+      message: `قيمة التحصيل على بوسطة (${afterCod == null ? "—" : afterCod}) مش مطابقة للمطلوب (${expectedCod}).`,
+    };
+  }
+
+  await prisma.csOrderConfirmation.update({
+    where: { id: confirmationId },
+    data: {
+      bostaSyncError: null,
+      bostaSyncedAt: new Date(),
+      waybillPrinted: false,
+      customerSnapshot: snap,
+    } as never,
+  });
+
+  return { ok: true, aligned: true, expectedCod, liveCod: afterCod, message: null };
+}
+
 export async function syncConfirmationMoneyToBosta(confirmationId: number): Promise<{
   ok: true;
   synced: boolean;
@@ -1015,8 +1162,20 @@ export async function syncConfirmationMoneyToBosta(confirmationId: number): Prom
     depositApprovalStatus: typed.depositApprovalStatus || null,
   });
 
-  const synced = !state.bostaSyncError;
-  if (synced) {
+  // COD-only path must run even when address/city update failed.
+  const codAlign = await ensureBostaCodAligned(confirmationId);
+  const synced = codAlign.ok && codAlign.aligned ? true : !state.bostaSyncError && !codAlign.message;
+  if (codAlign.ok && codAlign.aligned) {
+    await prisma.csOrderConfirmation.update({
+      where: { id: confirmationId },
+      data: { waybillPrinted: false, bostaSyncError: null } as never,
+    });
+  } else if (codAlign.message) {
+    await prisma.csOrderConfirmation.update({
+      where: { id: confirmationId },
+      data: { bostaSyncError: codAlign.message } as never,
+    });
+  } else if (!state.bostaSyncError) {
     await prisma.csOrderConfirmation.update({
       where: { id: confirmationId },
       data: { waybillPrinted: false } as never,
@@ -1025,8 +1184,8 @@ export async function syncConfirmationMoneyToBosta(confirmationId: number): Prom
 
   return {
     ok: true,
-    synced,
-    message: state.message || state.bostaSyncError,
+    synced: Boolean(synced),
+    message: codAlign.message || state.message || state.bostaSyncError,
     bosta: state,
   };
 }
@@ -1176,6 +1335,7 @@ export async function alignCsBostaWaybillBeforePrint(confirmationId: number) {
     depositApprovalStatus: typed.depositApprovalStatus || null,
     preserveShippingCompany: typed.shippingCompany !== "bosta",
   });
+  await ensureBostaCodAligned(confirmationId);
 }
 
 export async function refreshCsBostaWaybill(confirmationId: number): Promise<BostaWaybillState | null> {

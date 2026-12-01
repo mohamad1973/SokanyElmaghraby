@@ -491,6 +491,7 @@
 
 | الموضوع | ماذا فُعل | Commit / ملفات |
 |---------|-----------|----------------|
+| COD بوسطة بعد ديبوزت | حساب COD موحّد؛ ensureBostaCodAligned قبل كل طباعة؛ مزامنة COD منفصلة عن العنوان؛ تحذير عند فشل الموافقة | `order-window.ts`, `bosta-waybill.ts`, `bosta-awb`, `bulk-bosta-awb` |
 | استقبال: مرتد حسابات + طباعة | رقم مرتد/كود عميل auto-save؛ ملخص دفع ظاهر؛ طباعة يومية بحسابات الشركة | `sc-cash-payout.ts`, `desk-client.tsx`, `cash-payout-report-client.tsx` |
 | بوسطة District Not Found | مطابقة منطقة بـ placesMatch عند الإنشاء؛ مسح districtId عند تغيير المدينة؛ رسالة عربية واضحة | `bosta-client.ts` |
 | تأكيدات منزل: مدى فقط | شيل شيفت/توزيع تلقائي؛ توزيع من رقم→رقم فقط؛ وقف RR عند sync/webhook | `assign-client.tsx`, `home-confirm/route.ts`, `confirmations.ts` |

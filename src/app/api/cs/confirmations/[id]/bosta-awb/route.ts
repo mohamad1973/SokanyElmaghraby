@@ -1,14 +1,76 @@
 import { NextResponse } from "next/server";
 
-import { alignCsBostaWaybillBeforePrint } from "@/lib/cs/bosta-waybill";
+import { alignCsBostaWaybillBeforePrint, ensureBostaCodAligned } from "@/lib/cs/bosta-waybill";
 import { isHomeConfirmOnlyAgent } from "@/lib/cs/home-confirm";
+import { recordOrderActivity } from "@/lib/cs/order-activity";
+import { listWaybillPackages } from "@/lib/cs/waybill-packages";
 import { getPrismaClient } from "@/lib/db";
-import { fetchBostaAwbPdf } from "@/lib/shipping/bosta-client";
+import { fetchBostaAwbPdf, fetchBostaAwbPdfMany } from "@/lib/shipping/bosta-client";
 import { requireCsSession } from "@/lib/session-guards";
 
 type Context = { params: Promise<{ id: string }> };
 
-export async function GET(_request: Request, context: Context) {
+async function resolveOwnedTrackings(confirmationId: number, opts: { tracking?: string; packageIndex?: number; all?: boolean }) {
+  const prisma = getPrismaClient();
+  if (!prisma) return { ok: false as const, message: "قاعدة البيانات غير متاحة.", status: 503 };
+
+  const row = await prisma.csOrderConfirmation.findUnique({
+    where: { id: confirmationId },
+    select: { trackingNumber: true },
+  });
+  if (!row) return { ok: false as const, message: "الطلب غير موجود.", status: 404 };
+
+  const mainTracking = String(row.trackingNumber || "").trim();
+  const packages = await listWaybillPackages(confirmationId);
+  const packageTrackings = packages
+    .filter((pkg) => pkg.provider === "bosta")
+    .map((pkg) => ({
+      packageIndex: pkg.packageIndex,
+      tracking: String(pkg.tracking || "").trim(),
+      bostaDeliveryId: pkg.bostaDeliveryId,
+    }))
+    .filter((pkg) => pkg.tracking && !pkg.tracking.startsWith("WB-"));
+
+  const owned = new Set<string>();
+  if (mainTracking) owned.add(mainTracking);
+  for (const pkg of packageTrackings) owned.add(pkg.tracking);
+
+  if (opts.all) {
+    const trackings = [...owned];
+    if (!trackings.length) {
+      return { ok: false as const, message: "مفيش بوليصة بوسطة للطباعة.", status: 400, code: "missing_waybill" };
+    }
+    return { ok: true as const, trackings, filename: `bosta-${confirmationId}-all.pdf` };
+  }
+
+  if (opts.packageIndex && opts.packageIndex > 0) {
+    const pkg = packageTrackings.find((row) => row.packageIndex === opts.packageIndex);
+    if (!pkg) {
+      return {
+        ok: false as const,
+        message: "مفيش بوليصة بوسطة جاهزة للجزء ده.",
+        status: 400,
+        code: "missing_waybill",
+      };
+    }
+    return { ok: true as const, trackings: [pkg.tracking], filename: `bosta-${pkg.tracking}.pdf` };
+  }
+
+  const requested = String(opts.tracking || "").trim();
+  if (requested) {
+    if (!owned.has(requested)) {
+      return { ok: false as const, message: "رقم التراك مش تابع للأوردر ده.", status: 403 };
+    }
+    return { ok: true as const, trackings: [requested], filename: `bosta-${requested}.pdf` };
+  }
+
+  if (!mainTracking) {
+    return { ok: false as const, message: "مفيش بوليصة بوسطة للطباعة.", status: 400, code: "missing_waybill" };
+  }
+  return { ok: true as const, trackings: [mainTracking], filename: `bosta-${mainTracking}.pdf` };
+}
+
+export async function GET(request: Request, context: Context) {
   const session = await requireCsSession();
   if (!session?.user.csAgentId) {
     return NextResponse.json({ message: "غير مصرح." }, { status: 401 });
@@ -21,37 +83,80 @@ export async function GET(_request: Request, context: Context) {
   if (!Number.isInteger(numericId)) {
     return NextResponse.json({ message: "معرف غير صالح." }, { status: 400 });
   }
-  const prisma = getPrismaClient();
-  if (!prisma) {
-    return NextResponse.json({ message: "قاعدة البيانات غير متاحة." }, { status: 503 });
-  }
-  const row = await prisma.csOrderConfirmation.findUnique({
-    where: { id: numericId },
-    select: { trackingNumber: true },
+
+  const t0 = Date.now();
+  const url = new URL(request.url);
+  const forceAlign = url.searchParams.get("align") === "1";
+  const all = url.searchParams.get("all") === "1";
+  const trackingParam = String(url.searchParams.get("tracking") || "").trim();
+  const packageIndex = Number(url.searchParams.get("package") || 0);
+
+  const resolved = await resolveOwnedTrackings(numericId, {
+    tracking: trackingParam,
+    packageIndex: Number.isInteger(packageIndex) ? packageIndex : 0,
+    all,
   });
-  if (!row) {
-    return NextResponse.json({ message: "الطلب غير موجود." }, { status: 404 });
-  }
-  const tracking = String(row.trackingNumber || "").trim();
-  if (!tracking) {
+  if (!resolved.ok) {
     return NextResponse.json(
-      { message: "مفيش بوليصة بوسطة للطباعة.", code: "missing_waybill" },
+      { message: resolved.message, code: "code" in resolved ? resolved.code : undefined },
+      { status: resolved.status },
+    );
+  }
+
+  // Always align COD (deposit/discount) before print — never ship a stale full-total AWB.
+  const codAlign = await ensureBostaCodAligned(numericId);
+  if (!codAlign.ok && codAlign.message) {
+    return NextResponse.json(
+      {
+        message: codAlign.message,
+        code: codAlign.locked ? "cod_locked" : "cod_mismatch",
+        expectedCod: codAlign.expectedCod,
+        liveCod: codAlign.liveCod,
+      },
       { status: 400 },
     );
   }
-  await alignCsBostaWaybillBeforePrint(numericId);
-  const printed = await fetchBostaAwbPdf(tracking);
-  if (!printed.ok) {
-    const missing = /مفيش بوليصة|غير موجود|not found|404|does not exist/i.test(printed.message);
-    return NextResponse.json(
-      { message: printed.message, code: missing ? "missing_waybill" : "awb_error" },
-      { status: 400 },
-    );
+
+  if (forceAlign) {
+    await alignCsBostaWaybillBeforePrint(numericId);
   }
-  return new NextResponse(Buffer.from(printed.bytes), {
+
+  const printOne = async (tracking: string) => {
+    let printed = await fetchBostaAwbPdf(tracking);
+    if (!printed.ok && !forceAlign && tracking === resolved.trackings[0] && !trackingParam && !all && !packageIndex) {
+      await alignCsBostaWaybillBeforePrint(numericId);
+      printed = await fetchBostaAwbPdf(tracking);
+    }
+    return printed;
+  };
+
+  let bytes: Uint8Array | null = null;
+  if (resolved.trackings.length === 1) {
+    const printed = await printOne(resolved.trackings[0]);
+    if (!printed.ok) {
+      const missing = /مفيش بوليصة|غير موجود|not found|404|does not exist/i.test(printed.message);
+      return NextResponse.json(
+        { message: printed.message, code: missing ? "missing_waybill" : "awb_error" },
+        { status: 400 },
+      );
+    }
+    bytes = printed.bytes;
+  } else {
+    const printed = await fetchBostaAwbPdfMany(resolved.trackings);
+    if (!printed.ok) {
+      return NextResponse.json({ message: printed.message, code: "awb_error" }, { status: 400 });
+    }
+    bytes = printed.bytes;
+  }
+
+  if (process.env.CS_PERF_LOG === "1") {
+    console.info("[cs-perf] bosta-awb ms=", Date.now() - t0, "forceAlign=", forceAlign, "n=", resolved.trackings.length);
+  }
+
+  return new NextResponse(Buffer.from(bytes), {
     headers: {
       "Content-Type": "application/pdf",
-      "Content-Disposition": `inline; filename="bosta-${row.trackingNumber}.pdf"`,
+      "Content-Disposition": `inline; filename="${resolved.filename}"`,
     },
   });
 }
@@ -77,5 +182,21 @@ export async function POST(_request: Request, context: Context) {
     where: { id: numericId },
     data: { waybillPrinted: true },
   });
+  const actorName = String(session.user.name || "").trim();
+  try {
+    const row = await prisma.csOrderConfirmation.findUnique({
+      where: { id: numericId },
+      select: { trackingNumber: true },
+    });
+    await recordOrderActivity({
+      confirmationId: numericId,
+      actorAgentId: session.user.csAgentId,
+      action: "other",
+      detail: actorName ? `طباعة بوليصة بوسطة · ${actorName}` : "طباعة بوليصة بوسطة",
+      trackingNumber: row?.trackingNumber || null,
+    });
+  } catch (error) {
+    console.error("[cs] bosta print activity failed", error);
+  }
   return NextResponse.json({ ok: true });
 }
