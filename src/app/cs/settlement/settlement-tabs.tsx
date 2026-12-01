@@ -33,6 +33,12 @@ export function SettlementTabs({
         >
           تقرير المرتجعات
         </Link>
+        <Link
+          href="/cs/settlement/temima-balance"
+          className="h-9 rounded-lg bg-[#0D9488] px-3 text-xs font-extrabold leading-9 text-white"
+        >
+          رصيد تميمة
+        </Link>
       </div>
       {tab === "returns" ? (
         <TemimaReturnsClient />

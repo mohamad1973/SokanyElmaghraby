@@ -1,0 +1,450 @@
+"use client";
+
+import Link from "next/link";
+import { useCallback, useEffect, useState } from "react";
+
+import { cairoTodayYmd } from "@/lib/cs/order-window";
+
+type Week = {
+  id: number;
+  sundayYmd: string;
+  saturdayYmd: string;
+  openingBalance: number;
+  issuedTotal: number;
+  cashSettledTotal: number;
+  returnedTotal: number;
+  closingBalance: number;
+  status: "open" | "closed";
+  note: string;
+  closedAt: string | null;
+};
+
+type Issue = {
+  id: number;
+  confirmationId: number | null;
+  wooOrderNumber: string;
+  sheetDay: string;
+  amount: number;
+  returnedAmount: number;
+  openAmount: number;
+};
+
+type CashMove = {
+  id: number;
+  amount: number;
+  method: string;
+  paidAt: string | null;
+  refText: string;
+  note: string;
+  createdAt: string | null;
+};
+
+type ReturnMove = {
+  id: number;
+  amount: number;
+  confirmationId: number | null;
+  wooOrderNumber: string;
+  note: string;
+  createdAt: string | null;
+};
+
+function egp(n: number) {
+  return Number(n || 0).toLocaleString("ar-EG", { maximumFractionDigits: 2 });
+}
+
+function sundayOnOrBefore(ymd: string) {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(ymd);
+  if (!m) return ymd;
+  const dt = new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3])));
+  const day = dt.getUTCDay();
+  dt.setUTCDate(dt.getUTCDate() - day);
+  const y = dt.getUTCFullYear();
+  const mo = String(dt.getUTCMonth() + 1).padStart(2, "0");
+  const d = String(dt.getUTCDate()).padStart(2, "0");
+  return `${y}-${mo}-${d}`;
+}
+
+function methodLabel(method: string) {
+  if (method === "wallet") return "محفظة";
+  if (method === "instapay") return "انستا";
+  if (method === "cash") return "نقدي";
+  return method || "—";
+}
+
+export function TemimaBalanceClient() {
+  const [weekStart, setWeekStart] = useState(() => sundayOnOrBefore(cairoTodayYmd()));
+  const [week, setWeek] = useState<Week | null>(null);
+  const [issues, setIssues] = useState<Issue[]>([]);
+  const [cashMoves, setCashMoves] = useState<CashMove[]>([]);
+  const [returnMoves, setReturnMoves] = useState<ReturnMove[]>([]);
+  const [canEdit, setCanEdit] = useState(false);
+  const [canClose, setCanClose] = useState(false);
+  const [loading, setLoading] = useState(true);
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState("");
+  const [cashForm, setCashForm] = useState({
+    amount: "",
+    method: "cash" as "cash" | "wallet" | "instapay",
+    refText: "",
+    note: "",
+  });
+  const [returnForm, setReturnForm] = useState({
+    amount: "",
+    wooOrderNumber: "",
+    confirmationId: "",
+    note: "",
+  });
+
+  const load = useCallback(async () => {
+    setLoading(true);
+    setMessage("");
+    try {
+      const res = await fetch(`/api/cs/settlement/temima-balance?week=${encodeURIComponent(weekStart)}`, {
+        cache: "no-store",
+      });
+      const body = (await res.json()) as {
+        message?: string;
+        week?: Week;
+        issues?: Issue[];
+        cashMoves?: CashMove[];
+        returnMoves?: ReturnMove[];
+        canEdit?: boolean;
+        canClose?: boolean;
+        sync?: { created?: number; updated?: number };
+      };
+      if (!res.ok || !body.week) {
+        setMessage(body.message || "تعذر تحميل رصيد تميمة.");
+        setWeek(null);
+        return;
+      }
+      setWeek(body.week);
+      setWeekStart(body.week.sundayYmd);
+      setIssues(body.issues || []);
+      setCashMoves(body.cashMoves || []);
+      setReturnMoves(body.returnMoves || []);
+      setCanEdit(Boolean(body.canEdit));
+      setCanClose(Boolean(body.canClose));
+      if (body.sync && (body.sync.created || body.sync.updated)) {
+        setMessage(`مزامنة الشيت: +${body.sync.created || 0} · تحديث ${body.sync.updated || 0}`);
+      }
+    } catch {
+      setMessage("تعذر تحميل رصيد تميمة.");
+    } finally {
+      setLoading(false);
+    }
+  }, [weekStart]);
+
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  async function post(body: Record<string, unknown>, okText: string) {
+    setBusy(true);
+    setMessage("");
+    try {
+      const res = await fetch("/api/cs/settlement/temima-balance", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ ...body, week: weekStart }),
+      });
+      const data = (await res.json()) as { message?: string };
+      if (!res.ok) {
+        setMessage(data.message || "تعذر الحفظ.");
+        return false;
+      }
+      setMessage(okText);
+      await load();
+      return true;
+    } catch {
+      setMessage("تعذر الحفظ.");
+      return false;
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const locked = week?.status === "closed";
+
+  return (
+    <div className="space-y-4" dir="rtl">
+      <div className="flex flex-wrap items-end justify-between gap-3">
+        <div>
+          <h1 className="text-2xl font-extrabold text-[#14213D]">رصيد تميمة</h1>
+          <p className="mt-1 text-sm font-bold text-[#14213D]/70">
+            حساب عميل أسبوعي موازٍ للتصفية: بضاعة مصدَّرة − سداد − مرتجع مستلم = رصيد آخر المدة.
+          </p>
+        </div>
+        <Link href="/cs/settlement" className="text-sm font-extrabold text-[#14213D] underline">
+          رجوع لتصفية تميمة
+        </Link>
+      </div>
+
+      <form
+        className="flex flex-wrap items-end gap-2 rounded-2xl bg-white p-3 shadow ring-1 ring-[#14213D]/10"
+        onSubmit={(e) => {
+          e.preventDefault();
+          void load();
+        }}
+      >
+        <label className="text-xs font-extrabold text-[#14213D]">
+          أحد بداية الأسبوع
+          <input
+            type="date"
+            value={weekStart}
+            onChange={(e) => setWeekStart(sundayOnOrBefore(e.target.value || cairoTodayYmd()))}
+            className="mt-1 block h-10 rounded-xl border border-[#E5E5E5] bg-[#F5F5F0] px-3 text-sm font-bold"
+          />
+        </label>
+        <button
+          type="submit"
+          disabled={loading}
+          className="h-10 rounded-xl bg-[#14213D] px-4 text-sm font-extrabold text-white disabled:opacity-60"
+        >
+          {loading ? "…" : "تحميل"}
+        </button>
+        {canEdit && !locked ? (
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() => void post({ action: "sync" }, "اتعملت مزامنة من شيت سيد.")}
+            className="h-10 rounded-xl bg-[#E5E5E5] px-4 text-sm font-extrabold text-[#14213D] disabled:opacity-60"
+          >
+            مزامنة الشيت
+          </button>
+        ) : null}
+        {canClose && !locked ? (
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() => {
+              if (!window.confirm("إقفال الأسبوع وترحيل الرصيد للأسبوع التالي؟")) return;
+              void post({ action: "close" }, "اتقفل الأسبوع واترحّل الرصيد.");
+            }}
+            className="h-10 rounded-xl bg-[#FCA311] px-4 text-sm font-extrabold text-black disabled:opacity-60"
+          >
+            إقفال الأسبوع
+          </button>
+        ) : null}
+      </form>
+
+      {message ? (
+        <p className="rounded-xl bg-[#14213D] px-3 py-2 text-sm font-bold text-white">{message}</p>
+      ) : null}
+
+      {week ? (
+        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
+          {[
+            ["رصيد أول المدة", week.openingBalance],
+            ["بضاعة مصدَّرة", week.issuedTotal],
+            ["سداد نقدي", week.cashSettledTotal],
+            ["مرتجع مستلم", week.returnedTotal],
+            ["رصيد آخر المدة", week.closingBalance],
+          ].map(([label, value]) => (
+            <div key={String(label)} className="rounded-2xl bg-white p-3 shadow ring-1 ring-[#14213D]/10">
+              <p className="text-xs font-bold text-[#14213D]/60">{label}</p>
+              <p className="mt-1 text-lg font-extrabold text-[#14213D] tabular-nums">{egp(Number(value))} ج.م</p>
+            </div>
+          ))}
+        </div>
+      ) : null}
+
+      {week ? (
+        <p className="text-sm font-extrabold text-[#14213D]">
+          الأسبوع {week.sundayYmd} → {week.saturdayYmd}
+          {" · "}
+          {week.status === "closed" ? "مقفل" : "مفتوح"}
+          {week.closedAt ? ` · أُقفل ${week.closedAt.slice(0, 10)}` : ""}
+        </p>
+      ) : null}
+
+      <div className="grid gap-4 lg:grid-cols-2">
+        <section className="rounded-2xl bg-white p-4 shadow ring-1 ring-[#14213D]/10">
+          <h2 className="text-sm font-extrabold text-[#14213D]">تسجيل سداد</h2>
+          <p className="mt-1 text-xs font-bold text-[#14213D]/60">نقدي / محفظة / انستا — ينقص من الرصيد.</p>
+          <div className="mt-3 space-y-2">
+            <input
+              type="number"
+              min={0}
+              step="0.01"
+              placeholder="المبلغ"
+              value={cashForm.amount}
+              disabled={!canEdit || locked || busy}
+              onChange={(e) => setCashForm({ ...cashForm, amount: e.target.value })}
+              className="h-10 w-full rounded-xl border border-[#E5E5E5] bg-[#F5F5F0] px-3 text-sm font-bold"
+            />
+            <div className="flex flex-wrap gap-2">
+              {(["cash", "wallet", "instapay"] as const).map((method) => (
+                <button
+                  key={method}
+                  type="button"
+                  disabled={!canEdit || locked}
+                  onClick={() => setCashForm({ ...cashForm, method })}
+                  className={`rounded-full px-3 py-1.5 text-xs font-extrabold ${
+                    cashForm.method === method ? "bg-[#0D9488] text-white" : "bg-[#F5F5F0] text-[#14213D]"
+                  }`}
+                >
+                  {methodLabel(method)}
+                </button>
+              ))}
+            </div>
+            <input
+              placeholder="مرجع / رقم عملية (اختياري)"
+              value={cashForm.refText}
+              disabled={!canEdit || locked}
+              onChange={(e) => setCashForm({ ...cashForm, refText: e.target.value })}
+              className="h-10 w-full rounded-xl border border-[#E5E5E5] bg-[#F5F5F0] px-3 text-sm font-bold"
+            />
+            <textarea
+              placeholder="ملاحظة"
+              value={cashForm.note}
+              disabled={!canEdit || locked}
+              onChange={(e) => setCashForm({ ...cashForm, note: e.target.value })}
+              className="min-h-16 w-full rounded-xl border border-[#E5E5E5] bg-[#F5F5F0] px-3 py-2 text-sm font-bold"
+            />
+            <button
+              type="button"
+              disabled={!canEdit || locked || busy}
+              onClick={async () => {
+                const ok = await post(
+                  {
+                    action: "cash",
+                    amount: Number(cashForm.amount),
+                    method: cashForm.method,
+                    refText: cashForm.refText,
+                    note: cashForm.note,
+                  },
+                  "اتسجّل السداد.",
+                );
+                if (ok) setCashForm({ amount: "", method: "cash", refText: "", note: "" });
+              }}
+              className="h-10 rounded-xl bg-[#14213D] px-4 text-sm font-extrabold text-white disabled:opacity-60"
+            >
+              حفظ السداد
+            </button>
+          </div>
+          <ul className="mt-4 max-h-48 space-y-1 overflow-y-auto text-xs font-bold text-[#14213D]">
+            {cashMoves.map((row) => (
+              <li key={row.id} className="rounded-lg bg-[#F5F5F0] px-2 py-1">
+                {egp(row.amount)} · {methodLabel(row.method)}
+                {row.refText ? ` · ${row.refText}` : ""}
+                {row.paidAt ? ` · ${row.paidAt.slice(0, 10)}` : ""}
+              </li>
+            ))}
+            {!cashMoves.length ? <li className="text-[#14213D]/50">مفيش سدادات.</li> : null}
+          </ul>
+        </section>
+
+        <section className="rounded-2xl bg-white p-4 shadow ring-1 ring-[#14213D]/10">
+          <h2 className="text-sm font-extrabold text-[#14213D]">تسجيل مرتجع مستلم</h2>
+          <p className="mt-1 text-xs font-bold text-[#14213D]/60">بعد استلام البضاعة فعليًا — ينقص من الرصيد.</p>
+          <div className="mt-3 space-y-2">
+            <input
+              type="number"
+              min={0}
+              step="0.01"
+              placeholder="قيمة المرتجع"
+              value={returnForm.amount}
+              disabled={!canEdit || locked || busy}
+              onChange={(e) => setReturnForm({ ...returnForm, amount: e.target.value })}
+              className="h-10 w-full rounded-xl border border-[#E5E5E5] bg-[#F5F5F0] px-3 text-sm font-bold"
+            />
+            <input
+              placeholder="رقم الأوردر (اختياري)"
+              value={returnForm.wooOrderNumber}
+              disabled={!canEdit || locked}
+              onChange={(e) => setReturnForm({ ...returnForm, wooOrderNumber: e.target.value })}
+              className="h-10 w-full rounded-xl border border-[#E5E5E5] bg-[#F5F5F0] px-3 text-sm font-bold"
+            />
+            <input
+              placeholder="confirmationId (اختياري)"
+              value={returnForm.confirmationId}
+              disabled={!canEdit || locked}
+              onChange={(e) => setReturnForm({ ...returnForm, confirmationId: e.target.value })}
+              className="h-10 w-full rounded-xl border border-[#E5E5E5] bg-[#F5F5F0] px-3 text-sm font-bold"
+            />
+            <textarea
+              placeholder="ملاحظة"
+              value={returnForm.note}
+              disabled={!canEdit || locked}
+              onChange={(e) => setReturnForm({ ...returnForm, note: e.target.value })}
+              className="min-h-16 w-full rounded-xl border border-[#E5E5E5] bg-[#F5F5F0] px-3 py-2 text-sm font-bold"
+            />
+            <button
+              type="button"
+              disabled={!canEdit || locked || busy}
+              onClick={async () => {
+                const ok = await post(
+                  {
+                    action: "return",
+                    amount: Number(returnForm.amount),
+                    wooOrderNumber: returnForm.wooOrderNumber,
+                    confirmationId: Number(returnForm.confirmationId) || undefined,
+                    note: returnForm.note,
+                  },
+                  "اتسجّل المرتجع المستلم.",
+                );
+                if (ok) setReturnForm({ amount: "", wooOrderNumber: "", confirmationId: "", note: "" });
+              }}
+              className="h-10 rounded-xl bg-[#14213D] px-4 text-sm font-extrabold text-white disabled:opacity-60"
+            >
+              حفظ المرتجع
+            </button>
+          </div>
+          <ul className="mt-4 max-h-48 space-y-1 overflow-y-auto text-xs font-bold text-[#14213D]">
+            {returnMoves.map((row) => (
+              <li key={row.id} className="rounded-lg bg-[#F5F5F0] px-2 py-1">
+                {egp(row.amount)}
+                {row.wooOrderNumber ? ` · #${row.wooOrderNumber}` : ""}
+                {row.note ? ` · ${row.note}` : ""}
+              </li>
+            ))}
+            {!returnMoves.length ? <li className="text-[#14213D]/50">مفيش مرتجعات مسجّلة.</li> : null}
+          </ul>
+        </section>
+      </div>
+
+      <section className="overflow-x-auto rounded-2xl bg-white shadow ring-1 ring-[#14213D]/10">
+        <div className="border-b border-[#14213D]/10 px-4 py-3">
+          <h2 className="text-sm font-extrabold text-[#14213D]">بضاعة مصدَّرة من شيت سيد ({issues.length})</h2>
+        </div>
+        <table className="min-w-full text-sm">
+          <thead className="bg-[#F5F5F0] text-xs font-extrabold text-[#14213D]">
+            <tr>
+              <th className="px-3 py-2 text-right">يوم الشيت</th>
+              <th className="px-3 py-2 text-right">أوردر</th>
+              <th className="px-3 py-2 text-right">قيمة</th>
+              <th className="px-3 py-2 text-right">مرتجع مربوط</th>
+              <th className="px-3 py-2 text-right">متبقي</th>
+            </tr>
+          </thead>
+          <tbody>
+            {issues.map((row) => (
+              <tr key={row.id} className="border-t border-[#14213D]/5 font-bold text-[#14213D]">
+                <td className="px-3 py-2 tabular-nums">{row.sheetDay || "—"}</td>
+                <td className="px-3 py-2">
+                  {row.confirmationId ? (
+                    <Link href={`/cs/orders/${row.confirmationId}`} className="underline">
+                      #{row.wooOrderNumber}
+                    </Link>
+                  ) : (
+                    `#${row.wooOrderNumber || "—"}`
+                  )}
+                </td>
+                <td className="px-3 py-2 tabular-nums">{egp(row.amount)}</td>
+                <td className="px-3 py-2 tabular-nums">{egp(row.returnedAmount)}</td>
+                <td className="px-3 py-2 tabular-nums">{egp(row.openAmount)}</td>
+              </tr>
+            ))}
+            {!issues.length ? (
+              <tr>
+                <td colSpan={5} className="px-3 py-6 text-center text-[#14213D]/50">
+                  مفيش بضاعة مصدَّرة في الأسبوع — جرّب مزامنة الشيت.
+                </td>
+              </tr>
+            ) : null}
+          </tbody>
+        </table>
+      </section>
+    </div>
+  );
+}
