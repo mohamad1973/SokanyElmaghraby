@@ -491,6 +491,7 @@
 
 | الموضوع | ماذا فُعل | Commit / ملفات |
 |---------|-----------|----------------|
+| بوسطة districts حقيقية + بحث مكان | إصلاح mapDistrict (districtId/OtherName)؛ ممنوع zone كـ district؛ العبور zone→district تحت القاهرة؛ combobox بحث للمحافظة/المنطقة | `bosta-client.ts`, `bosta-place-select.tsx` |
 | حفظ بوسطة ≠ إنشاء بوليصة | الحفظ مش بينشئ AWB؛ إنشاء من الزر فقط؛ alias العبور→القليوبية؛ تطبيع عربي + notes IDs في الدروب داون | `confirmations.ts`, `call-sheet.tsx`, `bosta-place-select.tsx`, `bosta-client.ts`, `bosta-waybill.ts` |
 | إنشاء بوليصة بوسطة (العبور) | إجابات الدروب داون أولًا عند create؛ حفظ cityId/districtId في note؛ بحث المنطقة عبر مدن قريبة عند الفشل | `fulfillment-panel.tsx`, `bosta-place-select.tsx`, `bosta-place-ids.ts`, `bosta-client.ts`, `bosta-waybill.ts`, `call-sheet.tsx` |
 | تأكيد محافظة/منطقة بوسطة | دروب داون مدن/مناطق بوسطة الحية في الكول شيت؛ الهيدر والإجابات أولًا؛ البوليصة تستخدم اختيار الموظف | `bosta-place-select.tsx`, `call-sheet.tsx`, `bosta-waybill.ts`, `confirmations.ts` |

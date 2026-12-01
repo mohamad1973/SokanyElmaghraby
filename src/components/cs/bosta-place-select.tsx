@@ -5,7 +5,14 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { normalizeArabicCityKey } from "@/lib/shipping/bosta-zones";
 
 type CityOption = { id: string; nameAr: string; nameEn: string };
-type DistrictOption = { id: string; nameAr: string; nameEn: string; cityId: string };
+type DistrictOption = {
+  id: string;
+  nameAr: string;
+  nameEn: string;
+  cityId: string;
+  zoneId?: string;
+  zoneName?: string;
+};
 
 export type BostaPlaceSelection = {
   governorate: string;
@@ -38,6 +45,106 @@ function namesMatch(left: string, right: string) {
   return shorter.length >= 3 && longer.includes(shorter);
 }
 
+function labelMatchesQuery(label: string, query: string) {
+  const q = placeKey(query);
+  if (!q) return true;
+  const key = placeKey(label);
+  return key.includes(q) || q.includes(key);
+}
+
+function SearchableListBox<T extends { id: string }>({
+  disabled,
+  inputClassName,
+  placeholder,
+  query,
+  onQueryChange,
+  options,
+  getLabel,
+  getSubLabel,
+  selectedId,
+  emptyText,
+  onPick,
+}: {
+  disabled?: boolean;
+  inputClassName: string;
+  placeholder: string;
+  query: string;
+  onQueryChange: (value: string) => void;
+  options: T[];
+  getLabel: (row: T) => string;
+  getSubLabel?: (row: T) => string;
+  selectedId: string;
+  emptyText: string;
+  onPick: (row: T) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const rootRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    function onDoc(event: MouseEvent) {
+      if (!rootRef.current?.contains(event.target as Node)) setOpen(false);
+    }
+    document.addEventListener("mousedown", onDoc);
+    return () => document.removeEventListener("mousedown", onDoc);
+  }, []);
+
+  return (
+    <div ref={rootRef} className="relative">
+      <input
+        type="text"
+        disabled={disabled}
+        value={query}
+        placeholder={placeholder}
+        className={inputClassName}
+        autoComplete="off"
+        onFocus={() => setOpen(true)}
+        onChange={(event) => {
+          onQueryChange(event.target.value);
+          setOpen(true);
+        }}
+        onKeyDown={(event) => {
+          if (event.key === "Escape") setOpen(false);
+          if (event.key === "Enter" && options[0]) {
+            event.preventDefault();
+            onPick(options[0]);
+            setOpen(false);
+          }
+        }}
+      />
+      {open && !disabled ? (
+        <div className="absolute z-30 mt-1 max-h-48 w-full overflow-auto rounded-lg border border-[#E5E5E5] bg-white shadow-lg">
+          {options.length === 0 ? (
+            <p className="px-2.5 py-2 text-[11px] font-bold text-[#14213D]/70">{emptyText}</p>
+          ) : (
+            options.map((row) => {
+              const label = getLabel(row);
+              const sub = getSubLabel?.(row) || "";
+              const active = row.id === selectedId;
+              return (
+                <button
+                  key={row.id}
+                  type="button"
+                  className={`block w-full px-2.5 py-1.5 text-right text-xs font-bold ${
+                    active ? "bg-[#FCA311]/20 text-[#14213D]" : "text-[#14213D] hover:bg-[#F5F5F0]"
+                  }`}
+                  onMouseDown={(event) => event.preventDefault()}
+                  onClick={() => {
+                    onPick(row);
+                    setOpen(false);
+                  }}
+                >
+                  <span className="block truncate">{label}</span>
+                  {sub ? <span className="block truncate text-[10px] font-semibold text-[#14213D]/55">{sub}</span> : null}
+                </button>
+              );
+            })
+          )}
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
 export function BostaPlaceSelect({
   governorate,
   area,
@@ -53,10 +160,20 @@ export function BostaPlaceSelect({
   const [districtsLoading, setDistrictsLoading] = useState(false);
   const [geoError, setGeoError] = useState("");
   const [cityId, setCityId] = useState(cityIdProp || "");
+  const [cityQuery, setCityQuery] = useState(governorate || "");
+  const [areaQuery, setAreaQuery] = useState(area || "");
   const pendingAreaRef = useRef<string | null>(null);
   const skipAreaClearRef = useRef(false);
   const onChangeRef = useRef(onChange);
   onChangeRef.current = onChange;
+
+  useEffect(() => {
+    setCityQuery(governorate || "");
+  }, [governorate]);
+
+  useEffect(() => {
+    setAreaQuery(area || "");
+  }, [area]);
 
   useEffect(() => {
     let cancelled = false;
@@ -109,7 +226,6 @@ export function BostaPlaceSelect({
         pendingAreaRef.current = area || null;
         setCityId(match.id);
       }
-      // Always persist catalog city id (and canonical Arabic name) into answers/notes.
       if (cityIdProp !== match.id || placeKey(governorate) !== placeKey(match.nameAr)) {
         onChangeRef.current({
           governorate: match.nameAr,
@@ -154,20 +270,28 @@ export function BostaPlaceSelect({
           const hit =
             (districtIdProp ? list.find((district) => district.id === districtIdProp) : null) ||
             list.find(
-              (district) => namesMatch(district.nameAr, pending) || namesMatch(district.nameEn, pending),
+              (district) =>
+                namesMatch(district.nameAr, pending) ||
+                namesMatch(district.nameEn, pending) ||
+                namesMatch(String(district.zoneName || ""), pending),
             );
           if (hit) {
             const city = cities.find((row) => row.id === cityId);
-            if (
-              !namesMatch(area, hit.nameAr) ||
-              districtIdProp !== hit.id ||
-              !districtIdProp
-            ) {
+            // Prefer a concrete district under a matched zone name (not the zone id).
+            const zonePeers = list.filter((row) => row.zoneId && row.zoneId === hit.zoneId);
+            const preferred =
+              zonePeers.length > 1 && namesMatch(String(hit.zoneName || ""), pending)
+                ? zonePeers.find((row) => {
+                    const key = placeKey(`${row.nameAr} ${row.nameEn}`);
+                    return key.includes("مدينهالعبورالجديده") || key.includes("newobourcity");
+                  }) || zonePeers[0]
+                : hit;
+            if (!namesMatch(area, preferred.nameAr) || districtIdProp !== preferred.id || !districtIdProp) {
               onChangeRef.current({
                 governorate: city?.nameAr || governorate,
-                area: hit.nameAr,
+                area: preferred.nameAr,
                 cityId,
-                districtId: hit.id,
+                districtId: preferred.id,
               });
             }
           }
@@ -185,18 +309,23 @@ export function BostaPlaceSelect({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [cityId]);
 
-  const governorateMatched = useMemo(() => {
-    const wanted = placeKey(governorate);
-    if (!wanted || !cities.length) return Boolean(!wanted);
-    return cities.some(
-      (city) =>
-        city.id === cityId || namesMatch(city.nameAr, governorate) || namesMatch(city.nameEn, governorate),
+  const filteredCities = useMemo(() => {
+    return cities.filter(
+      (city) => labelMatchesQuery(city.nameAr, cityQuery) || labelMatchesQuery(city.nameEn, cityQuery),
     );
-  }, [cities, cityId, governorate]);
+  }, [cities, cityQuery]);
+
+  const filteredDistricts = useMemo(() => {
+    return districts.filter(
+      (district) =>
+        labelMatchesQuery(district.nameAr, areaQuery) ||
+        labelMatchesQuery(district.nameEn, areaQuery) ||
+        labelMatchesQuery(String(district.zoneName || ""), areaQuery),
+    );
+  }, [areaQuery, districts]);
 
   const areaMatched = useMemo(() => {
-    const wanted = placeKey(area);
-    if (!wanted || !districts.length) return Boolean(!wanted);
+    if (!area || !districts.length) return Boolean(!area);
     return districts.some(
       (district) =>
         district.id === districtIdProp ||
@@ -211,80 +340,66 @@ export function BostaPlaceSelect({
 
   return (
     <div className="grid gap-1">
-      <select
+      <SearchableListBox
         disabled={disabled || citiesLoading || !cities.length}
-        value={cityId}
-        className={selectCls}
-        onChange={(event) => {
-          const nextId = event.target.value;
-          const selected = cities.find((city) => city.id === nextId);
+        inputClassName={selectCls}
+        placeholder={citiesLoading ? "جاري تحميل المحافظات…" : "ابحثي أو اختاري المحافظة"}
+        query={cityQuery}
+        onQueryChange={setCityQuery}
+        options={filteredCities}
+        getLabel={(city) => city.nameAr}
+        selectedId={cityId}
+        emptyText="لا توجد محافظة بهذا الاسم"
+        onPick={(city) => {
           pendingAreaRef.current = null;
           skipAreaClearRef.current = false;
-          setCityId(nextId);
+          setCityId(city.id);
+          setCityQuery(city.nameAr);
+          setAreaQuery("");
           onChange({
-            governorate: selected?.nameAr || "",
+            governorate: city.nameAr,
             area: "",
-            cityId: nextId,
+            cityId: city.id,
             districtId: "",
           });
         }}
-      >
-        <option value="">{citiesLoading ? "جاري تحميل المحافظات…" : "اختاري المحافظة"}</option>
-        {governorate && !governorateMatched ? (
-          <option value="" disabled>
-            غير متطابق: {governorate} — اختاري من القائمة
-          </option>
-        ) : null}
-        {cities.map((city) => (
-          <option key={city.id} value={city.id}>
-            {city.nameAr}
-          </option>
-        ))}
-      </select>
-      <select
+      />
+      <SearchableListBox
         disabled={disabled || !cityId || districtsLoading || !districts.length}
-        value={
-          areaMatched
-            ? districts.find((d) => d.id === districtIdProp)?.id ||
-              districts.find((d) => namesMatch(d.nameAr, area) || namesMatch(d.nameEn, area))?.id ||
-              ""
-            : ""
-        }
-        className={selectCls}
-        onChange={(event) => {
-          const nextDistrictId = event.target.value;
-          const selected = districts.find((district) => district.id === nextDistrictId);
-          const city = cities.find((row) => row.id === cityId);
-          onChange({
-            governorate: city?.nameAr || governorate,
-            area: selected?.nameAr || "",
-            cityId,
-            districtId: selected?.id || "",
-          });
-        }}
-      >
-        <option value="">
-          {!cityId
+        inputClassName={selectCls}
+        placeholder={
+          !cityId
             ? "اختاري المحافظة أولًا"
             : districtsLoading
               ? "جاري تحميل المناطق…"
-              : "اختاري المنطقة"}
-        </option>
-        {area && !areaMatched && cityId && !districtsLoading ? (
-          <option value="" disabled>
-            غير متطابق: {area} — اختاري من القائمة
-          </option>
-        ) : null}
-        {districts.map((district) => (
-          <option key={district.id} value={district.id}>
-            {district.nameAr}
-          </option>
-        ))}
-      </select>
+              : "ابحثي أو اختاري المنطقة"
+        }
+        query={areaQuery}
+        onQueryChange={setAreaQuery}
+        options={filteredDistricts}
+        getLabel={(district) => district.nameAr}
+        getSubLabel={(district) =>
+          district.zoneName && !namesMatch(district.zoneName, district.nameAr)
+            ? `ضمن: ${district.zoneName}`
+            : ""
+        }
+        selectedId={districtIdProp || ""}
+        emptyText="لا توجد منطقة بهذا الاسم"
+        onPick={(district) => {
+          const city = cities.find((row) => row.id === cityId);
+          setAreaQuery(district.nameAr);
+          onChange({
+            governorate: city?.nameAr || governorate,
+            area: district.nameAr,
+            cityId,
+            districtId: district.id,
+          });
+        }}
+      />
       {geoError ? <p className="text-[10px] font-bold text-red-700">{geoError}</p> : null}
       {cityId && area && !areaMatched && !districtsLoading ? (
         <p className="text-[10px] font-bold text-amber-800">
-          المنطقة مش ضمن قائمة المدينة دي عند بوسطة — اختاري منطقة من القائمة أو غيّري المحافظة.
+          اكتبي للبحث واختاري منطقة من قائمة بوسطة (مثل أحياء العبور تحت القاهرة).
         </p>
       ) : null}
     </div>

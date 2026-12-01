@@ -698,6 +698,9 @@ export type BostaDistrictOption = {
   nameAr: string;
   nameEn: string;
   cityId: string;
+  zoneId?: string;
+  zoneName?: string;
+  dropOffAvailability?: boolean;
 };
 
 function asRecord(value: unknown): Record<string, unknown> | null {
@@ -766,28 +769,71 @@ function mapDistrict(item: unknown, fallbackCityId = ""): BostaDistrictOption | 
     return null;
   }
 
-  const zone = asRecord(record.zone) || asRecord(record.district) || record;
-  const zoneRecord = asRecord(zone) || record;
-  const city = asRecord(record.city) || asRecord(zoneRecord.city);
-
-  const id = pickString(zoneRecord._id, zoneRecord.id, zoneRecord.districtId, record._id, record.id);
-  const nameAr = pickString(
-    zoneRecord.nameAr,
-    zoneRecord.name_ar,
-    zoneRecord.arabicName,
-    zoneRecord.nameOther,
-    zoneRecord.name,
-    record.nameAr,
-    record.name,
-  );
-  const nameEn = pickString(zoneRecord.name, zoneRecord.nameEn, zoneRecord.name_en, nameAr);
-  const cityId = pickString(city?._id, city?.id, record.cityId, zoneRecord.cityId, fallbackCityId);
-
-  if (!id || !nameAr) {
-    return null;
+  // Live Bosta /districts rows: districtId + districtOtherName + zoneId/zoneOtherName.
+  const districtId = pickString(record.districtId);
+  if (districtId) {
+    const nameAr = pickString(
+      record.districtOtherName,
+      record.districtNameAr,
+      record.districtName,
+      record.nameAr,
+      record.nameOther,
+      record.name,
+    );
+    const nameEn = pickString(record.districtName, record.districtNameEn, record.nameEn, record.name, nameAr);
+    const zoneId = pickString(record.zoneId);
+    const zoneName = pickString(record.zoneOtherName, record.zoneNameAr, record.zoneName);
+    const city = asRecord(record.city);
+    const cityId = pickString(city?._id, city?.id, record.cityId, fallbackCityId);
+    if (!nameAr) return null;
+    return {
+      id: districtId,
+      nameAr,
+      nameEn: nameEn || nameAr,
+      cityId,
+      ...(zoneId ? { zoneId } : {}),
+      ...(zoneName ? { zoneName } : {}),
+      dropOffAvailability:
+        record.dropOffAvailability === undefined ? true : Boolean(record.dropOffAvailability),
+    };
   }
 
-  return { id, nameAr, nameEn: nameEn || nameAr, cityId };
+  // Legacy nested district object (never treat bare /zones rows as create-ready districts).
+  const nested = asRecord(record.district);
+  if (nested) {
+    const id = pickString(nested._id, nested.id, nested.districtId);
+    const nameAr = pickString(
+      nested.nameAr,
+      nested.name_ar,
+      nested.arabicName,
+      nested.nameOther,
+      nested.name,
+      nested.districtOtherName,
+      nested.districtName,
+    );
+    const nameEn = pickString(nested.name, nested.nameEn, nested.name_en, nameAr);
+    const city = asRecord(record.city) || asRecord(nested.city);
+    const cityId = pickString(city?._id, city?.id, record.cityId, nested.cityId, fallbackCityId);
+    const zoneId = pickString(record.zoneId, asRecord(record.zone)?._id);
+    const zoneName = pickString(
+      record.zoneOtherName,
+      record.zoneName,
+      asRecord(record.zone)?.nameAr,
+      asRecord(record.zone)?.name,
+    );
+    if (!id || !nameAr) return null;
+    return {
+      id,
+      nameAr,
+      nameEn: nameEn || nameAr,
+      cityId,
+      ...(zoneId ? { zoneId } : {}),
+      ...(zoneName ? { zoneName } : {}),
+      dropOffAvailability: true,
+    };
+  }
+
+  return null;
 }
 
 export async function getBostaCityOptions(): Promise<{ ok: true; cities: BostaCityOption[] } | { ok: false; message: string }> {
@@ -804,6 +850,20 @@ export async function getBostaCityOptions(): Promise<{ ok: true; cities: BostaCi
   return { ok: true, cities };
 }
 
+function unwrapDistrictRows(payload: unknown): unknown[] {
+  const direct = unwrapList(payload);
+  if (direct.length) return direct;
+  const root = asRecord(payload);
+  const data = asRecord(root?.data);
+  if (!data) return [];
+  // Some Bosta responses nest an array-like object under data.
+  const values = Object.values(data);
+  if (values.length && values.every((row) => row && typeof row === "object" && !Array.isArray(row))) {
+    return values;
+  }
+  return [];
+}
+
 export async function getBostaDistrictOptions(
   cityId: string,
 ): Promise<{ ok: true; districts: BostaDistrictOption[] } | { ok: false; message: string }> {
@@ -813,9 +873,9 @@ export async function getBostaDistrictOptions(
     return { ok: false, message: "معرّف المدينة مطلوب." };
   }
 
+  // Real districts only — never treat /zones as create-ready district ids.
   const attempts = [
     `/cities/${encodeURIComponent(trimmedCityId)}/districts`,
-    `/cities/${encodeURIComponent(trimmedCityId)}/zones`,
     `/cities/getDistricts/${encodeURIComponent(trimmedCityId)}`,
   ];
 
@@ -826,7 +886,7 @@ export async function getBostaDistrictOptions(
       continue;
     }
 
-    const districts = unwrapList(result.data)
+    const districts = unwrapDistrictRows(result.data)
       .map((item) => mapDistrict(item, trimmedCityId))
       .filter((district): district is BostaDistrictOption => Boolean(district))
       .filter((district) => !district.cityId || district.cityId === trimmedCityId);
@@ -841,7 +901,7 @@ export async function getBostaDistrictOptions(
   );
 
   if (allDistricts.ok) {
-    const districts = unwrapList(allDistricts.data)
+    const districts = unwrapDistrictRows(allDistricts.data)
       .map((item) => mapDistrict(item, trimmedCityId))
       .filter((district): district is BostaDistrictOption => Boolean(district))
       .filter((district) => district.cityId === trimmedCityId);
@@ -1040,6 +1100,8 @@ type ResolvedBostaCity = {
   nameAr: string;
   districtId?: string;
   districtName?: string;
+  zoneId?: string;
+  zoneName?: string;
 };
 
 function placesMatch(left: string, right: string) {
@@ -1052,17 +1114,52 @@ function placesMatch(left: string, right: string) {
   return shorter.length >= 4 && longer.includes(shorter);
 }
 
-/** Match card area to a live Bosta district (exact + fuzzy substring). */
+function pickCanonicalDistrictInZone(candidates: BostaDistrictOption[]): BostaDistrictOption | null {
+  if (!candidates.length) return null;
+  if (candidates.length === 1) return candidates[0];
+  const preferred =
+    candidates.find((row) => {
+      const key = normalizeArabicCityKey(`${row.nameAr} ${row.nameEn}`);
+      return key.includes("مدينهالعبورالجديده") || key.includes("newobourcity");
+    }) ||
+    candidates.find((row) => row.dropOffAvailability !== false) ||
+    candidates[0];
+  return preferred;
+}
+
+function exactPlaceMatch(left: string, right: string) {
+  const a = normalizeArabicCityKey(left);
+  const b = normalizeArabicCityKey(right);
+  return Boolean(a && b && a === b);
+}
+
+/** Match card area to a live Bosta district (exact name, zone name, then fuzzy). */
 function matchBostaDistrictOption(
   districts: BostaDistrictOption[],
   area: string,
 ): BostaDistrictOption | null {
   const wanted = area.trim();
   if (!wanted || !districts.length) return null;
-  const hit = districts.find(
+
+  const exactName = districts.find(
+    (district) => exactPlaceMatch(district.nameAr, wanted) || exactPlaceMatch(district.nameEn, wanted),
+  );
+  if (exactName) return exactName;
+
+  // Card often has the zone name (e.g. العبور) — pick a real district under that zone
+  // before fuzzy district names like «عمارات العبور (مصر الجديدة)».
+  const inZone = districts.filter(
+    (district) =>
+      exactPlaceMatch(String(district.zoneName || ""), wanted) ||
+      placesMatch(String(district.zoneName || ""), wanted),
+  );
+  const fromZone = pickCanonicalDistrictInZone(inZone);
+  if (fromZone) return fromZone;
+
+  const looseName = districts.find(
     (district) => placesMatch(district.nameAr, wanted) || placesMatch(district.nameEn, wanted),
   );
-  if (hit) return hit;
+  if (looseName) return looseName;
 
   // Wider: short tokens (3+) contained in Bosta district names (e.g. فيصل ↔ فيصل الجيزة).
   const key = normalizeArabicCityKey(wanted);
@@ -1091,24 +1188,17 @@ function ambiguousDistrictMessage(area: string, cityNames: string[]) {
   return `المنطقة «${areaLabel}» موجودة في أكتر من مدينة عند بوسطة (${cities}) — اختاري المحافظة الصحيحة من القائمة.`;
 }
 
-/** Prefer Qalyubia/Giza/New Cairo when district is missing under the selected city (e.g. العبور). */
+/** Prefer Greater Cairo cities when rematching an unmatched area under the selected city. */
 const CROSS_CITY_DISTRICT_PRIORITY = [
-  "القليوبية",
-  "qalyubia",
+  "القاهرة",
+  "cairo",
+  "القاهره",
   "الجيزة",
   "giza",
   "القاهرة الجديدة",
   "new cairo",
-  "القاهرة",
-  "cairo",
-];
-
-/** Known Woo/card areas that Bosta catalogs under a different city than customers write. */
-const DISTRICT_CITY_ALIASES: Array<{ areaKeys: string[]; cityKeys: string[] }> = [
-  {
-    areaKeys: ["العبور", "مدينهالعبور", "obour", "elobour", "alobour"],
-    cityKeys: ["القليوبية", "qalyubia", "qalyubiyah", "qaliubia"],
-  },
+  "القليوبية",
+  "qalyubia",
 ];
 
 function cityPriorityRank(city: BostaCityOption): number {
@@ -1131,40 +1221,38 @@ function orderCitiesForDistrictSearch(cities: BostaCityOption[], preferredCityId
   });
 }
 
-function aliasCitiesForArea(cities: BostaCityOption[], area: string): BostaCityOption[] {
-  const key = normalizeArabicCityKey(area);
-  if (!key) return [];
-  for (const alias of DISTRICT_CITY_ALIASES) {
-    const areaHit = alias.areaKeys.some((token) => {
-      const t = normalizeArabicCityKey(token);
-      return t && (key === t || key.includes(t) || t.includes(key));
-    });
-    if (!areaHit) continue;
-    return cities.filter((city) =>
-      alias.cityKeys.some((token) => {
-        const t = normalizeArabicCityKey(token);
-        const ar = normalizeArabicCityKey(city.nameAr);
-        const en = normalizeArabicCityKey(city.nameEn);
-        return t && (ar.includes(t) || en.includes(t));
-      }),
-    );
-  }
-  return [];
+type ResolvedDistrictHit = {
+  city: BostaCityOption;
+  districtId: string;
+  districtName: string;
+  zoneId?: string;
+  zoneName?: string;
+};
+
+function hitFromDistrict(city: BostaCityOption, district: BostaDistrictOption): ResolvedDistrictHit {
+  return {
+    city,
+    districtId: district.id,
+    districtName: district.nameAr,
+    ...(district.zoneId ? { zoneId: district.zoneId } : {}),
+    ...(district.zoneName ? { zoneName: district.zoneName } : {}),
+  };
 }
 
 async function resolveDistrictForCreate(
   party: CsBostaParty,
   cities: BostaCityOption[],
   preferredCity: BostaCityOption | null,
-): Promise<
-  | { ok: true; city: BostaCityOption; districtId: string; districtName: string }
-  | { ok: false; message: string }
-> {
+): Promise<{ ok: true } & ResolvedDistrictHit | { ok: false; message: string }> {
   const area = party.area.trim();
   const explicitCityId = String(party.cityId || "").trim();
-  const explicitDistrictId = String(party.districtId || "").trim();
+  let explicitDistrictId = String(party.districtId || "").trim();
+
+  const startCity =
+    (explicitCityId ? cities.find((row) => row.id === explicitCityId) : null) || preferredCity;
 
   if (explicitCityId && explicitDistrictId) {
+    const districtsResult = await getBostaDistrictOptions(explicitCityId);
     const city: BostaCityOption =
       cities.find((row) => row.id === explicitCityId) ||
       preferredCity || {
@@ -1172,19 +1260,16 @@ async function resolveDistrictForCreate(
         nameAr: party.governorate || "",
         nameEn: "",
       };
-    const districtsResult = await getBostaDistrictOptions(explicitCityId);
-    const districtName =
-      (districtsResult.ok
-        ? districtsResult.districts.find((row) => row.id === explicitDistrictId)?.nameAr
-        : "") ||
-      area ||
-      "";
-    return {
-      ok: true,
-      city,
-      districtId: explicitDistrictId,
-      districtName,
-    };
+    if (districtsResult.ok) {
+      const exact = districtsResult.districts.find((row) => row.id === explicitDistrictId);
+      if (exact) {
+        return { ok: true, ...hitFromDistrict(city, exact) };
+      }
+      // Stale note often stores a zone id — ignore and rematch by area name.
+      explicitDistrictId = "";
+    } else {
+      return { ok: false, message: districtsResult.message };
+    }
   }
 
   if (!area) {
@@ -1199,9 +1284,6 @@ async function resolveDistrictForCreate(
     return { ok: true, city, districtId: "", districtName: "" };
   }
 
-  const startCity =
-    (explicitCityId ? cities.find((row) => row.id === explicitCityId) : null) || preferredCity;
-
   if (startCity?.id) {
     const districtsResult = await getBostaDistrictOptions(startCity.id);
     if (!districtsResult.ok) {
@@ -1209,7 +1291,7 @@ async function resolveDistrictForCreate(
     }
     const hit = matchBostaDistrictOption(districtsResult.districts, area);
     if (hit) {
-      return { ok: true, city: startCity, districtId: hit.id, districtName: hit.nameAr };
+      return { ok: true, ...hitFromDistrict(startCity, hit) };
     }
   }
 
@@ -1224,41 +1306,23 @@ async function resolveDistrictForCreate(
     return hits;
   }
 
-  // Hard aliases first (e.g. العبور → القليوبية) before broad cross-city scan.
-  const aliasCities = aliasCitiesForArea(cities, area).filter(
-    (city) => !startCity?.id || city.id !== startCity.id,
-  );
-  let hits = await collectHits(aliasCities);
-
   const ordered = orderCitiesForDistrictSearch(cities, startCity?.id).filter(
     (city) => !startCity?.id || city.id !== startCity.id,
   );
   const priorityCities = ordered.filter(
-    (city) =>
-      cityPriorityRank(city) < CROSS_CITY_DISTRICT_PRIORITY.length &&
-      !aliasCities.some((alias) => alias.id === city.id),
+    (city) => cityPriorityRank(city) < CROSS_CITY_DISTRICT_PRIORITY.length,
   );
   const remainingCities = ordered.filter(
-    (city) =>
-      cityPriorityRank(city) >= CROSS_CITY_DISTRICT_PRIORITY.length &&
-      !aliasCities.some((alias) => alias.id === city.id),
+    (city) => cityPriorityRank(city) >= CROSS_CITY_DISTRICT_PRIORITY.length,
   );
 
-  if (hits.length === 0) {
-    hits = await collectHits(priorityCities);
-  }
+  let hits = await collectHits(priorityCities);
   if (hits.length === 0) {
     hits = await collectHits(remainingCities);
   }
 
   if (hits.length === 1) {
-    const only = hits[0];
-    return {
-      ok: true,
-      city: only.city,
-      districtId: only.district.id,
-      districtName: only.district.nameAr,
-    };
+    return { ok: true, ...hitFromDistrict(hits[0].city, hits[0].district) };
   }
   if (hits.length > 1) {
     const uniqueCities = [...new Map(hits.map((row) => [row.city.id, row.city.nameAr])).values()];
@@ -1275,7 +1339,8 @@ function customerAddress(party: CsBostaParty, city: ResolvedBostaCity) {
   return {
     city: city.id,
     ...(city.districtId ? { districtId: city.districtId } : {}),
-    zone: city.districtName || party.area || city.nameAr,
+    ...(city.zoneId ? { zoneId: city.zoneId } : {}),
+    zone: city.zoneName || city.districtName || party.area || city.nameAr,
     firstLine: party.address,
     secondLine: party.landmarks || (!city.districtId ? party.area : "") || "",
   };
@@ -1369,6 +1434,8 @@ export async function createCsBostaDelivery(party: CsBostaParty): Promise<BostaD
     ...(resolved.districtId
       ? { districtId: resolved.districtId, districtName: resolved.districtName }
       : {}),
+    ...(resolved.zoneId ? { zoneId: resolved.zoneId } : {}),
+    ...(resolved.zoneName ? { zoneName: resolved.zoneName } : {}),
   };
   const result = await bostaFetch<{ _id?: string; trackingNumber?: string }>("/deliveries", {
     method: "POST",
