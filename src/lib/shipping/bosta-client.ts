@@ -1034,6 +1034,49 @@ type ResolvedBostaCity = {
   districtName?: string;
 };
 
+function placesMatch(left: string, right: string) {
+  const a = normalizeArabicCityKey(left);
+  const b = normalizeArabicCityKey(right);
+  if (!a || !b) return false;
+  if (a === b) return true;
+  const shorter = a.length < b.length ? a : b;
+  const longer = a.length < b.length ? b : a;
+  return shorter.length >= 4 && longer.includes(shorter);
+}
+
+/** Match card area to a live Bosta district (exact + fuzzy substring). */
+function matchBostaDistrictOption(
+  districts: BostaDistrictOption[],
+  area: string,
+): BostaDistrictOption | null {
+  const wanted = area.trim();
+  if (!wanted || !districts.length) return null;
+  const hit = districts.find(
+    (district) => placesMatch(district.nameAr, wanted) || placesMatch(district.nameEn, wanted),
+  );
+  if (hit) return hit;
+
+  // Wider: short tokens (3+) contained in Bosta district names (e.g. فيصل ↔ فيصل الجيزة).
+  const key = normalizeArabicCityKey(wanted);
+  if (key.length < 3) return null;
+  return (
+    districts.find((district) => {
+      const ar = normalizeArabicCityKey(district.nameAr);
+      const en = normalizeArabicCityKey(district.nameEn);
+      return (
+        (ar.length >= 3 && (ar.includes(key) || key.includes(ar))) ||
+        (en.length >= 3 && (en.includes(key) || key.includes(en)))
+      );
+    }) || null
+  );
+}
+
+function unmatchedDistrictMessage(area: string, governorate: string) {
+  const areaLabel = area.trim() || "—";
+  const govLabel = governorate.trim() || "المحافظة";
+  return `المنطقة على الكارت «${areaLabel}» مش متطابقة عند بوسطة لـ${govLabel} — اختاري منطقة من القائمة.`;
+}
+
 function customerAddress(party: CsBostaParty, city: ResolvedBostaCity) {
   return {
     city: city.id,
@@ -1110,33 +1153,37 @@ export async function createCsBostaDelivery(party: CsBostaParty): Promise<BostaD
     };
   }
   const mapped = findBostaCity(party.governorate);
+  const cityNameAr = liveCity.nameAr || mapped?.nameAr || party.governorate;
   let districtId = "";
   let districtName = "";
   if (party.area.trim()) {
     const districtsResult = await getBostaDistrictOptions(liveCity.id);
-    if (districtsResult.ok) {
-      const hit = districtsResult.districts.find(
-        (district) =>
-          normalizeArabicCityKey(district.nameAr) === normalizeArabicCityKey(party.area) ||
-          normalizeArabicCityKey(district.nameEn) === normalizeArabicCityKey(party.area),
-      );
-      if (hit) {
-        districtId = hit.id;
-        districtName = hit.nameAr;
-      }
+    if (!districtsResult.ok) {
+      return { ok: false, message: districtsResult.message };
     }
+    const hit = matchBostaDistrictOption(districtsResult.districts, party.area);
+    if (!hit) {
+      return { ok: false, message: unmatchedDistrictMessage(party.area, cityNameAr) };
+    }
+    districtId = hit.id;
+    districtName = hit.nameAr;
   }
   const city: ResolvedBostaCity = {
     id: liveCity.id,
     code: mapped?.code || liveCity.id,
-    nameAr: liveCity.nameAr || mapped?.nameAr || party.governorate,
+    nameAr: cityNameAr,
     ...(districtId ? { districtId, districtName } : {}),
   };
   const result = await bostaFetch<{ _id?: string; trackingNumber?: string }>("/deliveries", {
     method: "POST",
     body: JSON.stringify(buildCsBostaDeliveryPayload(party, city)),
   });
-  if (!result.ok) return { ok: false, message: result.message };
+  if (!result.ok) {
+    if (/district\s*not\s*found/i.test(result.message)) {
+      return { ok: false, message: unmatchedDistrictMessage(party.area, cityNameAr) };
+    }
+    return { ok: false, message: result.message };
+  }
   const details = readBostaLiveDetails(result.data);
   return {
     ok: true,
@@ -1157,16 +1204,6 @@ function bostaDialPhone(phone: string) {
 
 function compactPlace(value: string) {
   return value.trim().toLowerCase().replace(/\s+/g, "");
-}
-
-function placesMatch(left: string, right: string) {
-  const a = normalizeArabicCityKey(left);
-  const b = normalizeArabicCityKey(right);
-  if (!a || !b) return false;
-  if (a === b) return true;
-  const shorter = a.length < b.length ? a : b;
-  const longer = a.length < b.length ? b : a;
-  return shorter.length >= 4 && longer.includes(shorter);
 }
 
 function readWaybillEditFields(raw: unknown) {
@@ -1508,6 +1545,7 @@ export async function updateCsBostaDelivery(trackingNumber: string, party: CsBos
     }
   }
 
+  const cityChanged = Boolean(before.cityId) && Boolean(cityToSend) && before.cityId !== cityToSend;
   const areaChanged =
     Boolean(party.area) &&
     ((before.zoneName && !placesMatch(party.area, before.zoneName)) ||
@@ -1516,22 +1554,38 @@ export async function updateCsBostaDelivery(trackingNumber: string, party: CsBos
   let districtId = before.districtId;
   let zoneName = before.zoneName;
   let matchedArea = false;
-  if (areaChanged) {
+  const cityLabel = requestedCity?.nameAr || party.governorate || before.cityName || "المحافظة";
+
+  // Never keep a Cairo (or other) districtId after the city was corrected.
+  if (cityChanged) {
+    zoneId = "";
+    districtId = "";
+    zoneName = "";
+  }
+
+  const shouldRematchArea =
+    Boolean(party.area.trim()) && (areaChanged || cityChanged || !districtId);
+  if (shouldRematchArea) {
     const districtsResult = await getBostaDistrictOptions(cityToSend);
     const hit = districtsResult.ok
-      ? districtsResult.districts.find(
-          (district) => placesMatch(district.nameAr, party.area) || placesMatch(district.nameEn, party.area),
-        )
-      : undefined;
+      ? matchBostaDistrictOption(districtsResult.districts, party.area)
+      : null;
     if (hit) {
       districtId = hit.id;
       matchedArea = true;
       zoneName = "";
+      zoneId = "";
+    } else if (cityChanged || areaChanged) {
+      return {
+        ok: false as const,
+        locked: false,
+        message: unmatchedDistrictMessage(party.area, cityLabel),
+      };
     }
   }
 
   const secondLine =
-    [party.landmarks || "", areaChanged && !matchedArea ? party.area : ""]
+    [party.landmarks || "", (areaChanged || cityChanged) && !matchedArea ? party.area : ""]
       .map((part) => part.trim())
       .filter(Boolean)
       .join(" — ") || before.secondLine;
@@ -1585,6 +1639,13 @@ export async function updateCsBostaDelivery(trackingNumber: string, party: CsBos
     result = await putDelivery(`/deliveries/business/${encodeURIComponent(trackingNumber)}`);
   }
   if (!result.ok) {
+    if (/district\s*not\s*found/i.test(result.message)) {
+      return {
+        ok: false as const,
+        locked: false,
+        message: unmatchedDistrictMessage(party.area, cityLabel),
+      };
+    }
     const routeError = /cannot put|cannot get|404/i.test(result.message);
     const locked = !routeError && /picked|not allowed|already|terminated|received/i.test(result.message);
     return {
