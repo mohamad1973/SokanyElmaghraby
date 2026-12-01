@@ -5,13 +5,21 @@ import { useEffect, useMemo, useRef, useState } from "react";
 type CityOption = { id: string; nameAr: string; nameEn: string };
 type DistrictOption = { id: string; nameAr: string; nameEn: string; cityId: string };
 
+export type BostaPlaceSelection = {
+  governorate: string;
+  area: string;
+  cityId: string;
+  districtId: string;
+};
+
 type Props = {
   governorate: string;
   area: string;
+  cityId?: string;
+  districtId?: string;
   disabled?: boolean;
   selectClassName?: string;
-  onGovernorateChange: (governorate: string) => void;
-  onAreaChange: (area: string) => void;
+  onChange: (next: BostaPlaceSelection) => void;
 };
 
 function normalizeKey(value: string) {
@@ -24,17 +32,18 @@ function normalizeKey(value: string) {
 export function BostaPlaceSelect({
   governorate,
   area,
+  cityId: cityIdProp,
+  districtId: districtIdProp,
   disabled,
   selectClassName,
-  onGovernorateChange,
-  onAreaChange,
+  onChange,
 }: Props) {
   const [cities, setCities] = useState<CityOption[]>([]);
   const [districts, setDistricts] = useState<DistrictOption[]>([]);
   const [citiesLoading, setCitiesLoading] = useState(true);
   const [districtsLoading, setDistrictsLoading] = useState(false);
   const [geoError, setGeoError] = useState("");
-  const [cityId, setCityId] = useState("");
+  const [cityId, setCityId] = useState(cityIdProp || "");
   const pendingAreaRef = useRef<string | null>(null);
   const skipAreaClearRef = useRef(false);
 
@@ -68,13 +77,20 @@ export function BostaPlaceSelect({
   }, []);
 
   useEffect(() => {
+    if (cityIdProp && cityIdProp !== cityId) {
+      skipAreaClearRef.current = true;
+      pendingAreaRef.current = area || null;
+      setCityId(cityIdProp);
+      return;
+    }
     if (!cities.length) return;
     const wanted = normalizeKey(governorate);
     if (!wanted) {
-      setCityId("");
+      if (!cityIdProp) setCityId("");
       return;
     }
     const match =
+      (cityIdProp ? cities.find((city) => city.id === cityIdProp) : null) ||
       cities.find((city) => normalizeKey(city.nameAr) === wanted) ||
       cities.find((city) => normalizeKey(city.nameEn) === wanted);
     if (match) {
@@ -83,11 +99,11 @@ export function BostaPlaceSelect({
         pendingAreaRef.current = area || null;
         setCityId(match.id);
       }
-    } else {
+    } else if (!cityIdProp) {
       setCityId("");
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- sync cityId from external governorate name
-  }, [cities, governorate]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [cities, governorate, cityIdProp]);
 
   useEffect(() => {
     if (!cityId) {
@@ -97,9 +113,6 @@ export function BostaPlaceSelect({
     let cancelled = false;
     const restoreArea = pendingAreaRef.current || (skipAreaClearRef.current ? area : null);
     setDistrictsLoading(true);
-    if (!skipAreaClearRef.current && !pendingAreaRef.current) {
-      // city changed by user — area cleared in onChange
-    }
     fetch(`/api/shipping/bosta/districts?cityId=${encodeURIComponent(cityId)}`, { cache: "no-store" })
       .then(async (response) => {
         const data = (await response.json().catch(() => null)) as {
@@ -119,13 +132,21 @@ export function BostaPlaceSelect({
         pendingAreaRef.current = null;
         skipAreaClearRef.current = false;
         if (pending) {
-          const hit = list.find(
-            (district) =>
-              normalizeKey(district.nameAr) === normalizeKey(pending) ||
-              normalizeKey(district.nameEn) === normalizeKey(pending),
-          );
-          if (hit && normalizeKey(area) !== normalizeKey(hit.nameAr)) {
-            onAreaChange(hit.nameAr);
+          const hit =
+            (districtIdProp ? list.find((district) => district.id === districtIdProp) : null) ||
+            list.find(
+              (district) =>
+                normalizeKey(district.nameAr) === normalizeKey(pending) ||
+                normalizeKey(district.nameEn) === normalizeKey(pending),
+            );
+          if (hit && (normalizeKey(area) !== normalizeKey(hit.nameAr) || districtIdProp !== hit.id)) {
+            const city = cities.find((row) => row.id === cityId);
+            onChange({
+              governorate: city?.nameAr || governorate,
+              area: hit.nameAr,
+              cityId,
+              districtId: hit.id,
+            });
           }
         }
       })
@@ -138,25 +159,30 @@ export function BostaPlaceSelect({
     return () => {
       cancelled = true;
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- reload districts when cityId changes
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [cityId]);
 
   const governorateMatched = useMemo(() => {
     const wanted = normalizeKey(governorate);
     if (!wanted || !cities.length) return Boolean(!wanted);
     return cities.some(
-      (city) => normalizeKey(city.nameAr) === wanted || normalizeKey(city.nameEn) === wanted,
+      (city) =>
+        city.id === cityId ||
+        normalizeKey(city.nameAr) === wanted ||
+        normalizeKey(city.nameEn) === wanted,
     );
-  }, [cities, governorate]);
+  }, [cities, cityId, governorate]);
 
   const areaMatched = useMemo(() => {
     const wanted = normalizeKey(area);
     if (!wanted || !districts.length) return Boolean(!wanted);
     return districts.some(
       (district) =>
-        normalizeKey(district.nameAr) === wanted || normalizeKey(district.nameEn) === wanted,
+        district.id === districtIdProp ||
+        normalizeKey(district.nameAr) === wanted ||
+        normalizeKey(district.nameEn) === wanted,
     );
-  }, [area, districts]);
+  }, [area, districtIdProp, districts]);
 
   const selectCls =
     selectClassName ||
@@ -174,8 +200,12 @@ export function BostaPlaceSelect({
           pendingAreaRef.current = null;
           skipAreaClearRef.current = false;
           setCityId(nextId);
-          onGovernorateChange(selected?.nameAr || "");
-          onAreaChange("");
+          onChange({
+            governorate: selected?.nameAr || "",
+            area: "",
+            cityId: nextId,
+            districtId: "",
+          });
         }}
       >
         <option value="">{citiesLoading ? "جاري تحميل المحافظات…" : "اختاري المحافظة"}</option>
@@ -192,9 +222,25 @@ export function BostaPlaceSelect({
       </select>
       <select
         disabled={disabled || !cityId || districtsLoading || !districts.length}
-        value={areaMatched ? area : ""}
+        value={
+          areaMatched
+            ? districts.find((d) => d.id === districtIdProp)?.id ||
+              districts.find((d) => normalizeKey(d.nameAr) === normalizeKey(area))?.id ||
+              ""
+            : ""
+        }
         className={selectCls}
-        onChange={(event) => onAreaChange(event.target.value)}
+        onChange={(event) => {
+          const nextDistrictId = event.target.value;
+          const selected = districts.find((district) => district.id === nextDistrictId);
+          const city = cities.find((row) => row.id === cityId);
+          onChange({
+            governorate: city?.nameAr || governorate,
+            area: selected?.nameAr || "",
+            cityId,
+            districtId: selected?.id || "",
+          });
+        }}
       >
         <option value="">
           {!cityId
@@ -209,7 +255,7 @@ export function BostaPlaceSelect({
           </option>
         ) : null}
         {districts.map((district) => (
-          <option key={district.id} value={district.nameAr}>
+          <option key={district.id} value={district.id}>
             {district.nameAr}
           </option>
         ))}

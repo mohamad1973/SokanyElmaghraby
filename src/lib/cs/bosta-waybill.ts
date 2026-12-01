@@ -1,6 +1,7 @@
 import "server-only";
 
 import type { CsChecklistAnswerInput } from "@/lib/cs/checklist";
+import { parseBostaCityId, parseBostaDistrictId } from "@/lib/cs/bosta-place-ids";
 import { getPrismaClient } from "@/lib/db";
 import { isDisplayablePlaceName, resolveSnapshotLocation } from "@/lib/cs/resolve-location";
 import {
@@ -55,6 +56,11 @@ export type BostaWaybillState = {
 function textOf(answers: CsChecklistAnswerInput[], key: string) {
   const item = answers.find((answer) => answer.itemKey === key);
   return String(item?.value || "").trim();
+}
+
+function noteOf(answers: CsChecklistAnswerInput[], key: string) {
+  const item = answers.find((answer) => answer.itemKey === key);
+  return String(item?.note || "").trim();
 }
 
 /** Prefer agent Bosta-dropdown answers; fall back to Woo/site snapshot. */
@@ -236,6 +242,8 @@ function partyFromAnswers(input: {
   const governorate = preferSiteLocation(loc.governorate || snap.governorate, textOf(input.answers, "governorate_confirm"));
   const area = preferSiteLocation(loc.area || snap.area, textOf(input.answers, "area_confirm"));
   const landmarks = textOf(input.answers, "address_landmarks");
+  const cityId = parseBostaCityId(noteOf(input.answers, "governorate_confirm")) || undefined;
+  const districtId = parseBostaDistrictId(noteOf(input.answers, "area_confirm")) || undefined;
   const reference = csBostaBusinessReference(input.wooOrderNumber, input.wooOrderId);
   if (!name || !phone || !address || !governorate) {
     return { ok: false, message: "بيانات البوليصة ناقصة: الاسم أو التليفون أو العنوان أو المحافظة." };
@@ -254,6 +262,8 @@ function partyFromAnswers(input: {
         area,
         address,
         landmarks,
+        cityId,
+        districtId,
         cod: fulfillment.cod,
         reference,
         notes: noteParts.join(" — "),
@@ -283,6 +293,8 @@ function partyFromAnswers(input: {
       area,
       address,
       landmarks,
+      cityId,
+      districtId,
       cod,
       reference,
       notes: [`طلب #${input.wooOrderNumber}`, landmarks].filter(Boolean).join(" — "),

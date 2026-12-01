@@ -13,6 +13,12 @@ import {
 import { CsFulfillmentPanel } from "../fulfillment-panel";
 import { effectivePaymentState, formatCairoOrderDateTime, paymentStateBadge } from "@/lib/cs/order-window";
 import { BostaPlaceSelect } from "@/components/cs/bosta-place-select";
+import {
+  encodeBostaCityNote,
+  encodeBostaDistrictNote,
+  parseBostaCityId,
+  parseBostaDistrictId,
+} from "@/lib/cs/bosta-place-ids";
 import { OrderSalahiaChip } from "@/components/cs/order-salahia";
 import {
   NumberedNotesField,
@@ -1064,12 +1070,20 @@ export function CsCallSheet({
                     selectClassName={inputCls}
                     governorate={answers.governorate_confirm?.value || ""}
                     area={answers.area_confirm?.value || ""}
-                    onGovernorateChange={(value) =>
-                      update("governorate_confirm", { value, confirmed: Boolean(value.trim()) })
-                    }
-                    onAreaChange={(value) =>
-                      update("area_confirm", { value, confirmed: Boolean(value.trim()) })
-                    }
+                    cityId={parseBostaCityId(answers.governorate_confirm?.note)}
+                    districtId={parseBostaDistrictId(answers.area_confirm?.note)}
+                    onChange={(next) => {
+                      update("governorate_confirm", {
+                        value: next.governorate,
+                        confirmed: Boolean(next.governorate.trim()),
+                        note: encodeBostaCityNote(next.cityId),
+                      });
+                      update("area_confirm", {
+                        value: next.area,
+                        confirmed: Boolean(next.area.trim()),
+                        note: encodeBostaDistrictNote(next.districtId),
+                      });
+                    }}
                   />
                 ) : item.key === "address_complete" ? (
                   <textarea
@@ -2425,12 +2439,20 @@ export function HomeConfirmCallSheet({
                   selectClassName={HOME_INPUT}
                   governorate={answers.governorate_confirm?.value || ""}
                   area={answers.area_confirm?.value || ""}
-                  onGovernorateChange={(value) =>
-                    updateHomeField("governorate_confirm", { value, confirmed: Boolean(value.trim()) })
-                  }
-                  onAreaChange={(value) =>
-                    updateHomeField("area_confirm", { value, confirmed: Boolean(value.trim()) })
-                  }
+                  cityId={parseBostaCityId(answers.governorate_confirm?.note)}
+                  districtId={parseBostaDistrictId(answers.area_confirm?.note)}
+                  onChange={(next) => {
+                    updateHomeField("governorate_confirm", {
+                      value: next.governorate,
+                      confirmed: Boolean(next.governorate.trim()),
+                      note: encodeBostaCityNote(next.cityId),
+                    });
+                    updateHomeField("area_confirm", {
+                      value: next.area,
+                      confirmed: Boolean(next.area.trim()),
+                      note: encodeBostaDistrictNote(next.districtId),
+                    });
+                  }}
                 />
               ) : item.type === "choice" ? (
                 <select

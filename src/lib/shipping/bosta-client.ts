@@ -857,6 +857,9 @@ export type CsBostaParty = {
   area: string;
   address: string;
   landmarks?: string;
+  /** Live Bosta catalog ids from CS dropdown (skip name match when set). */
+  cityId?: string;
+  districtId?: string;
   cod: number;
   reference: string;
   notes?: string;
@@ -1077,6 +1080,151 @@ function unmatchedDistrictMessage(area: string, governorate: string) {
   return `المنطقة على الكارت «${areaLabel}» مش متطابقة عند بوسطة لـ${govLabel} — اختاري منطقة من القائمة.`;
 }
 
+function ambiguousDistrictMessage(area: string, cityNames: string[]) {
+  const areaLabel = area.trim() || "—";
+  const cities = cityNames.filter(Boolean).join("، ") || "مدن متعددة";
+  return `المنطقة «${areaLabel}» موجودة في أكتر من مدينة عند بوسطة (${cities}) — اختاري المحافظة الصحيحة من القائمة.`;
+}
+
+/** Prefer Qalyubia/Giza/New Cairo when district is missing under the selected city (e.g. العبور). */
+const CROSS_CITY_DISTRICT_PRIORITY = [
+  "القليوبية",
+  "qalyubia",
+  "الجيزة",
+  "giza",
+  "القاهرة الجديدة",
+  "new cairo",
+  "القاهرة",
+  "cairo",
+];
+
+function cityPriorityRank(city: BostaCityOption): number {
+  const ar = normalizeArabicCityKey(city.nameAr);
+  const en = normalizeArabicCityKey(city.nameEn);
+  const idx = CROSS_CITY_DISTRICT_PRIORITY.findIndex(
+    (token) => ar.includes(normalizeArabicCityKey(token)) || en.includes(normalizeArabicCityKey(token)),
+  );
+  return idx >= 0 ? idx : CROSS_CITY_DISTRICT_PRIORITY.length + 1;
+}
+
+function orderCitiesForDistrictSearch(cities: BostaCityOption[], preferredCityId?: string) {
+  const preferred = preferredCityId?.trim() || "";
+  return [...cities].sort((a, b) => {
+    if (preferred) {
+      if (a.id === preferred && b.id !== preferred) return -1;
+      if (b.id === preferred && a.id !== preferred) return 1;
+    }
+    return cityPriorityRank(a) - cityPriorityRank(b);
+  });
+}
+
+async function resolveDistrictForCreate(
+  party: CsBostaParty,
+  cities: BostaCityOption[],
+  preferredCity: BostaCityOption | null,
+): Promise<
+  | { ok: true; city: BostaCityOption; districtId: string; districtName: string }
+  | { ok: false; message: string }
+> {
+  const area = party.area.trim();
+  const explicitCityId = String(party.cityId || "").trim();
+  const explicitDistrictId = String(party.districtId || "").trim();
+
+  if (explicitCityId && explicitDistrictId) {
+    const city: BostaCityOption =
+      cities.find((row) => row.id === explicitCityId) ||
+      preferredCity || {
+        id: explicitCityId,
+        nameAr: party.governorate || "",
+        nameEn: "",
+      };
+    const districtsResult = await getBostaDistrictOptions(explicitCityId);
+    const districtName =
+      (districtsResult.ok
+        ? districtsResult.districts.find((row) => row.id === explicitDistrictId)?.nameAr
+        : "") ||
+      area ||
+      "";
+    return {
+      ok: true,
+      city,
+      districtId: explicitDistrictId,
+      districtName,
+    };
+  }
+
+  if (!area) {
+    if (!preferredCity?.id && !explicitCityId) {
+      return {
+        ok: false,
+        message: `المحافظة على الكارت: ${party.governorate || "—"} — مش متطابقة عند بوسطة.`,
+      };
+    }
+    const city =
+      (explicitCityId ? cities.find((row) => row.id === explicitCityId) : null) || preferredCity!;
+    return { ok: true, city, districtId: "", districtName: "" };
+  }
+
+  const startCity =
+    (explicitCityId ? cities.find((row) => row.id === explicitCityId) : null) || preferredCity;
+
+  if (startCity?.id) {
+    const districtsResult = await getBostaDistrictOptions(startCity.id);
+    if (!districtsResult.ok) {
+      return { ok: false, message: districtsResult.message };
+    }
+    const hit = matchBostaDistrictOption(districtsResult.districts, area);
+    if (hit) {
+      return { ok: true, city: startCity, districtId: hit.id, districtName: hit.nameAr };
+    }
+  }
+
+  const ordered = orderCitiesForDistrictSearch(cities, startCity?.id).filter(
+    (city) => !startCity?.id || city.id !== startCity.id,
+  );
+  const priorityCities = ordered.filter(
+    (city) => cityPriorityRank(city) < CROSS_CITY_DISTRICT_PRIORITY.length,
+  );
+  const remainingCities = ordered.filter(
+    (city) => cityPriorityRank(city) >= CROSS_CITY_DISTRICT_PRIORITY.length,
+  );
+
+  async function collectHits(pool: BostaCityOption[]) {
+    const hits: Array<{ city: BostaCityOption; district: BostaDistrictOption }> = [];
+    for (const city of pool) {
+      const districtsResult = await getBostaDistrictOptions(city.id);
+      if (!districtsResult.ok) continue;
+      const hit = matchBostaDistrictOption(districtsResult.districts, area);
+      if (hit) hits.push({ city, district: hit });
+    }
+    return hits;
+  }
+
+  let hits = await collectHits(priorityCities);
+  if (hits.length === 0) {
+    hits = await collectHits(remainingCities);
+  }
+
+  if (hits.length === 1) {
+    const only = hits[0];
+    return {
+      ok: true,
+      city: only.city,
+      districtId: only.district.id,
+      districtName: only.district.nameAr,
+    };
+  }
+  if (hits.length > 1) {
+    const uniqueCities = [...new Map(hits.map((row) => [row.city.id, row.city.nameAr])).values()];
+    return { ok: false, message: ambiguousDistrictMessage(area, uniqueCities) };
+  }
+
+  return {
+    ok: false,
+    message: unmatchedDistrictMessage(area, startCity?.nameAr || party.governorate),
+  };
+}
+
 function customerAddress(party: CsBostaParty, city: ResolvedBostaCity) {
   return {
     city: city.id,
@@ -1145,34 +1293,36 @@ export async function createCsBostaDelivery(party: CsBostaParty): Promise<BostaD
         : "تعذر جلب مدن بوسطة. جرّبي تاني.",
     };
   }
-  const liveCity = matchBostaCityOption(citiesResult.cities, party.governorate);
-  if (!liveCity?.id) {
+  const partyCityId = String(party.cityId || "").trim();
+  const partyDistrictId = String(party.districtId || "").trim();
+  const liveCity =
+    (partyCityId ? citiesResult.cities.find((city) => city.id === partyCityId) : null) ||
+    matchBostaCityOption(citiesResult.cities, party.governorate);
+  if (!liveCity?.id && !(partyCityId && partyDistrictId)) {
     return {
       ok: false,
       message: `المحافظة على الكارت: ${party.governorate || "—"} — مش متطابقة عند بوسطة.`,
     };
   }
-  const mapped = findBostaCity(party.governorate);
-  const cityNameAr = liveCity.nameAr || mapped?.nameAr || party.governorate;
-  let districtId = "";
-  let districtName = "";
-  if (party.area.trim()) {
-    const districtsResult = await getBostaDistrictOptions(liveCity.id);
-    if (!districtsResult.ok) {
-      return { ok: false, message: districtsResult.message };
-    }
-    const hit = matchBostaDistrictOption(districtsResult.districts, party.area);
-    if (!hit) {
-      return { ok: false, message: unmatchedDistrictMessage(party.area, cityNameAr) };
-    }
-    districtId = hit.id;
-    districtName = hit.nameAr;
+  const resolved = await resolveDistrictForCreate(party, citiesResult.cities, liveCity);
+  if (!resolved.ok) {
+    return { ok: false, message: resolved.message };
   }
+  if (party.area.trim() && !resolved.districtId) {
+    return {
+      ok: false,
+      message: unmatchedDistrictMessage(party.area, resolved.city.nameAr || party.governorate),
+    };
+  }
+  const mapped = findBostaCity(resolved.city.nameAr || party.governorate);
+  const cityNameAr = resolved.city.nameAr || mapped?.nameAr || party.governorate;
   const city: ResolvedBostaCity = {
-    id: liveCity.id,
-    code: mapped?.code || liveCity.id,
+    id: resolved.city.id,
+    code: mapped?.code || resolved.city.id,
     nameAr: cityNameAr,
-    ...(districtId ? { districtId, districtName } : {}),
+    ...(resolved.districtId
+      ? { districtId: resolved.districtId, districtName: resolved.districtName }
+      : {}),
   };
   const result = await bostaFetch<{ _id?: string; trackingNumber?: string }>("/deliveries", {
     method: "POST",
@@ -1514,11 +1664,17 @@ export async function updateCsBostaDelivery(trackingNumber: string, party: CsBos
   const deliveryId = readBostaLiveDetails(current.data).deliveryId;
   const citiesResult = await getBostaCityOptions();
   const cities = citiesResult.ok ? citiesResult.cities : [];
-  const requestedCity = matchBostaCityOption(cities, party.governorate);
+  const explicitCityId = String(party.cityId || "").trim();
+  const explicitDistrictId = String(party.districtId || "").trim();
+  const requestedCity =
+    (explicitCityId ? cities.find((city) => city.id === explicitCityId) : null) ||
+    matchBostaCityOption(cities, party.governorate);
   let cityToSend = "";
   if (requestedCity?.id) {
     // Always prefer the card governorate match — never keep a stale Cairo cityId.
     cityToSend = requestedCity.id;
+  } else if (explicitCityId) {
+    cityToSend = explicitCityId;
   } else {
     const mapped = findBostaCity(party.governorate);
     if (mapped) {
@@ -1554,7 +1710,7 @@ export async function updateCsBostaDelivery(trackingNumber: string, party: CsBos
   let districtId = before.districtId;
   let zoneName = before.zoneName;
   let matchedArea = false;
-  const cityLabel = requestedCity?.nameAr || party.governorate || before.cityName || "المحافظة";
+  let cityLabel = requestedCity?.nameAr || party.governorate || before.cityName || "المحافظة";
 
   // Never keep a Cairo (or other) districtId after the city was corrected.
   if (cityChanged) {
@@ -1563,24 +1719,39 @@ export async function updateCsBostaDelivery(trackingNumber: string, party: CsBos
     zoneName = "";
   }
 
-  const shouldRematchArea =
-    Boolean(party.area.trim()) && (areaChanged || cityChanged || !districtId);
-  if (shouldRematchArea) {
-    const districtsResult = await getBostaDistrictOptions(cityToSend);
-    const hit = districtsResult.ok
-      ? matchBostaDistrictOption(districtsResult.districts, party.area)
-      : null;
-    if (hit) {
-      districtId = hit.id;
-      matchedArea = true;
-      zoneName = "";
-      zoneId = "";
-    } else if (cityChanged || areaChanged) {
-      return {
-        ok: false as const,
-        locked: false,
-        message: unmatchedDistrictMessage(party.area, cityLabel),
-      };
+  if (explicitCityId && explicitDistrictId) {
+    cityToSend = explicitCityId;
+    districtId = explicitDistrictId;
+    matchedArea = true;
+    zoneId = "";
+    zoneName = "";
+    cityLabel =
+      cities.find((city) => city.id === explicitCityId)?.nameAr || cityLabel;
+  } else {
+    const shouldRematchArea =
+      Boolean(party.area.trim()) && (areaChanged || cityChanged || !districtId);
+    if (shouldRematchArea) {
+      const preferred =
+        cities.find((city) => city.id === cityToSend) || requestedCity || null;
+      const resolved = await resolveDistrictForCreate(party, cities, preferred);
+      if (!resolved.ok) {
+        if (cityChanged || areaChanged) {
+          return { ok: false as const, locked: false, message: resolved.message };
+        }
+      } else if (resolved.districtId) {
+        cityToSend = resolved.city.id;
+        districtId = resolved.districtId;
+        matchedArea = true;
+        zoneName = "";
+        zoneId = "";
+        cityLabel = resolved.city.nameAr || cityLabel;
+      } else if (cityChanged || areaChanged) {
+        return {
+          ok: false as const,
+          locked: false,
+          message: unmatchedDistrictMessage(party.area, cityLabel),
+        };
+      }
     }
   }
 
