@@ -1226,87 +1226,157 @@ function CsNotificationsBell() {
   );
 }
 
+type CsNavMenuItem = {
+  id: string;
+  href: string;
+  label: string;
+  title?: string;
+  active?: boolean;
+};
+
+function CsNavMenu({
+  id,
+  label,
+  active,
+  open,
+  onOpenChange,
+  items,
+  menuWidth = 208,
+  navClass,
+}: {
+  id: string;
+  label: string;
+  active: boolean;
+  open: boolean;
+  onOpenChange: (next: boolean) => void;
+  items: CsNavMenuItem[];
+  menuWidth?: number;
+  navClass: (active: boolean) => string;
+}) {
+  const btnRef = useRef<HTMLButtonElement>(null);
+  const menuRef = useRef<HTMLDivElement>(null);
+  const [pos, setPos] = useState<{ top: number; left: number } | null>(null);
+  const hoverTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const closeTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  function clearTimers() {
+    if (hoverTimer.current) clearTimeout(hoverTimer.current);
+    if (closeTimer.current) clearTimeout(closeTimer.current);
+    hoverTimer.current = null;
+    closeTimer.current = null;
+  }
+
+  useEffect(() => {
+    if (!open) {
+      setPos(null);
+      return;
+    }
+    const margin = 8;
+    function place() {
+      const btn = btnRef.current;
+      if (!btn) return;
+      const rect = btn.getBoundingClientRect();
+      const left = Math.max(margin, Math.min(rect.right - menuWidth, window.innerWidth - menuWidth - margin));
+      setPos({ top: rect.bottom + 4, left });
+    }
+    place();
+    const frame = window.requestAnimationFrame(place);
+    window.addEventListener("resize", place);
+    window.addEventListener("scroll", place, true);
+    return () => {
+      window.cancelAnimationFrame(frame);
+      window.removeEventListener("resize", place);
+      window.removeEventListener("scroll", place, true);
+    };
+  }, [open, menuWidth]);
+
+  useEffect(() => {
+    if (!open) return;
+    function onPointerDown(event: PointerEvent) {
+      const target = event.target;
+      if (!(target instanceof Node)) return;
+      if (btnRef.current?.contains(target) || menuRef.current?.contains(target)) return;
+      onOpenChange(false);
+    }
+    document.addEventListener("pointerdown", onPointerDown);
+    return () => document.removeEventListener("pointerdown", onPointerDown);
+  }, [open, onOpenChange]);
+
+  useEffect(() => () => clearTimers(), []);
+
+  if (!items.length) return null;
+
+  return (
+    <>
+      <button
+        ref={btnRef}
+        type="button"
+        className={navClass(active || open)}
+        aria-expanded={open}
+        aria-haspopup="menu"
+        aria-controls={`cs-nav-menu-${id}`}
+        onClick={() => {
+          clearTimers();
+          onOpenChange(!open);
+        }}
+        onMouseEnter={() => {
+          clearTimers();
+          hoverTimer.current = setTimeout(() => onOpenChange(true), 120);
+        }}
+        onMouseLeave={() => {
+          clearTimers();
+          closeTimer.current = setTimeout(() => onOpenChange(false), 160);
+        }}
+      >
+        {label}
+      </button>
+      {open && pos
+        ? createPortal(
+            <div
+              ref={menuRef}
+              id={`cs-nav-menu-${id}`}
+              role="menu"
+              dir="rtl"
+              className="fixed z-[80] max-h-[70vh] overflow-y-auto rounded-xl bg-white p-1 text-sm font-bold text-[#14213D] shadow-lg ring-1 ring-black/10"
+              style={{ top: pos.top, left: pos.left, width: menuWidth }}
+              onMouseEnter={() => {
+                clearTimers();
+                onOpenChange(true);
+              }}
+              onMouseLeave={() => {
+                clearTimers();
+                closeTimer.current = setTimeout(() => onOpenChange(false), 160);
+              }}
+            >
+              {items.map((item) => (
+                <Link
+                  key={item.id}
+                  href={item.href}
+                  role="menuitem"
+                  title={item.title}
+                  onClick={() => onOpenChange(false)}
+                  className={`block rounded-lg px-3 py-2 hover:bg-[#F5F5F0] ${
+                    item.active ? "bg-[#FCA311]/20 text-[#14213D]" : ""
+                  }`}
+                >
+                  {item.label}
+                </Link>
+              ))}
+            </div>,
+            document.body,
+          )
+        : null}
+    </>
+  );
+}
+
 function CsHeader() {
   const pathname = usePathname();
   const { data: session } = useSession();
-  const [shippingOpen, setShippingOpen] = useState(false);
-  const [shippingPos, setShippingPos] = useState<{ top: number; left: number } | null>(null);
-  const shippingBtnRef = useRef<HTMLButtonElement>(null);
-  const shippingMenuRef = useRef<HTMLDivElement>(null);
-  const [reportsOpen, setReportsOpen] = useState(false);
-  const [reportsPos, setReportsPos] = useState<{ top: number; left: number } | null>(null);
-  const reportsBtnRef = useRef<HTMLButtonElement>(null);
-  const reportsMenuRef = useRef<HTMLDivElement>(null);
+  const [openMenuId, setOpenMenuId] = useState<string | null>(null);
   useEffect(() => {
-    setShippingOpen(false);
-    setReportsOpen(false);
+    setOpenMenuId(null);
   }, [pathname]);
-  useEffect(() => {
-    if (!shippingOpen) return;
-    const menuWidth = 176;
-    const margin = 8;
-    function place() {
-      const btn = shippingBtnRef.current;
-      if (!btn) return;
-      const rect = btn.getBoundingClientRect();
-      const left = Math.max(margin, Math.min(rect.right - menuWidth, window.innerWidth - menuWidth - margin));
-      setShippingPos({ top: rect.bottom + 4, left });
-    }
-    shippingBtnRef.current?.scrollIntoView({ inline: "nearest", block: "nearest" });
-    place();
-    const frame = window.requestAnimationFrame(place);
-    window.addEventListener("resize", place);
-    window.addEventListener("scroll", place, true);
-    return () => {
-      window.cancelAnimationFrame(frame);
-      window.removeEventListener("resize", place);
-      window.removeEventListener("scroll", place, true);
-    };
-  }, [shippingOpen]);
-  useEffect(() => {
-    if (!shippingOpen) return;
-    function onPointerDown(event: PointerEvent) {
-      const target = event.target;
-      if (!(target instanceof Node)) return;
-      if (shippingBtnRef.current?.contains(target) || shippingMenuRef.current?.contains(target)) return;
-      setShippingOpen(false);
-    }
-    document.addEventListener("pointerdown", onPointerDown);
-    return () => document.removeEventListener("pointerdown", onPointerDown);
-  }, [shippingOpen]);
-  useEffect(() => {
-    if (!reportsOpen) return;
-    const menuWidth = 220;
-    const margin = 8;
-    function place() {
-      const btn = reportsBtnRef.current;
-      if (!btn) return;
-      const rect = btn.getBoundingClientRect();
-      const left = Math.max(margin, Math.min(rect.right - menuWidth, window.innerWidth - menuWidth - margin));
-      setReportsPos({ top: rect.bottom + 4, left });
-    }
-    reportsBtnRef.current?.scrollIntoView({ inline: "nearest", block: "nearest" });
-    place();
-    const frame = window.requestAnimationFrame(place);
-    window.addEventListener("resize", place);
-    window.addEventListener("scroll", place, true);
-    return () => {
-      window.cancelAnimationFrame(frame);
-      window.removeEventListener("resize", place);
-      window.removeEventListener("scroll", place, true);
-    };
-  }, [reportsOpen]);
-  useEffect(() => {
-    if (!reportsOpen) return;
-    function onPointerDown(event: PointerEvent) {
-      const target = event.target;
-      if (!(target instanceof Node)) return;
-      if (reportsBtnRef.current?.contains(target) || reportsMenuRef.current?.contains(target)) return;
-      setReportsOpen(false);
-    }
-    document.addEventListener("pointerdown", onPointerDown);
-    return () => document.removeEventListener("pointerdown", onPointerDown);
-  }, [reportsOpen]);
   const agentName = session?.user?.name?.trim() || "مسؤول خدمة العملاء";
   const roles = session?.user?.csRoles?.length
     ? session.user.csRoles
@@ -1382,6 +1452,172 @@ function CsHeader() {
       active ? "bg-[var(--cs-gold)] text-black" : "bg-white/10 hover:bg-white/20"
     }`;
 
+  const setMenuOpen = useCallback((id: string, next: boolean) => {
+    setOpenMenuId((prev) => {
+      if (next) return id;
+      return prev === id ? null : prev;
+    });
+  }, []);
+
+  const ordersItems: CsNavMenuItem[] = [
+    ...(showOrdersQueue
+      ? [{ id: "orders", href: "/cs", label: "الأوردرات", active: pathname === "/cs" }]
+      : []),
+    ...(isSupervisor
+      ? [{ id: "assign", href: "/cs/assign", label: "توزيع", active: pathname.startsWith("/cs/assign") }]
+      : []),
+  ];
+
+  const shippingItems: CsNavMenuItem[] = [
+    ...((isAdmin || (isSupervisor && !isCourierSupervisor))
+      ? [
+          {
+            id: "temima",
+            href: "/cs/temima",
+            label: "شيت سيد تميمة",
+            active: pathname.startsWith("/cs/temima"),
+          },
+        ]
+      : []),
+    ...((isAdmin || isCourierSupervisor)
+      ? [
+          {
+            id: "couriers",
+            href: "/cs/couriers",
+            label: "توزيع المناديب",
+            active: pathname.startsWith("/cs/couriers"),
+          },
+        ]
+      : []),
+    ...(isAdmin
+      ? [
+          {
+            id: "courier",
+            href: "/cs/courier",
+            label: "المندوب",
+            active: pathname === "/cs/courier" || pathname.startsWith("/cs/courier/"),
+          },
+        ]
+      : []),
+    ...(canMonaAccounts
+      ? [
+          {
+            id: "mona-accounts",
+            href: "/cs/mona-accounts",
+            label: "مناديب المشرفة",
+            active: pathname.startsWith("/cs/mona-accounts"),
+          },
+        ]
+      : []),
+    ...(canBosta
+      ? [{ id: "bosta", href: "/cs/bosta", label: "لوحة بوسطة", active: pathname.startsWith("/cs/bosta") }]
+      : []),
+    ...(isAdmin
+      ? [
+          {
+            id: "carriers",
+            href: "/cs/carriers",
+            label: "شركات الشحن",
+            active: pathname.startsWith("/cs/carriers"),
+          },
+        ]
+      : []),
+  ];
+
+  const maintenanceItems: CsNavMenuItem[] = [
+    ...(canMaintenanceHub
+      ? [
+          {
+            id: "maintenance",
+            href: "/cs/maintenance",
+            label: isMaintenanceTech && !isMaintenance && !isAccounting ? "فني الصيانة" : "الصيانة",
+            active: pathname.startsWith("/cs/maintenance"),
+          },
+        ]
+      : []),
+    ...(canScCenters
+      ? [
+          {
+            id: "centers",
+            href: "/cs/centers",
+            label: "مراكز الصيانة",
+            active: pathname.startsWith("/cs/centers") && !pathname.startsWith("/cs/centers/desk"),
+          },
+          {
+            id: "desk",
+            href: "/cs/centers/desk",
+            label: "الاستقبال",
+            active: pathname.startsWith("/cs/centers/desk"),
+          },
+        ]
+      : []),
+  ];
+
+  const accountsItems: CsNavMenuItem[] = [
+    ...(canTransfers
+      ? [
+          {
+            id: "transfers",
+            href: "/cs/transfers",
+            label: "التحويلات",
+            active: pathname.startsWith("/cs/transfers"),
+          },
+        ]
+      : []),
+    ...(canSettlement
+      ? [
+          {
+            id: "settlement",
+            href: "/cs/settlement",
+            label: "تصفية تميمة",
+            active: pathname.startsWith("/cs/settlement"),
+          },
+        ]
+      : []),
+    ...(isAdmin
+      ? [{ id: "users", href: "/cs/users", label: "المستخدمون", active: pathname.startsWith("/cs/users") }]
+      : []),
+  ];
+
+  const reportsItems: CsNavMenuItem[] = reportLinks.map((item) => ({
+    id: item.id,
+    href: item.href,
+    label: item.label,
+    title: item.description,
+    active: pathname === item.href || pathname.startsWith(`${item.href}?`),
+  }));
+
+  const tasksItems: CsNavMenuItem[] = [
+    {
+      id: "my-tasks",
+      href: "/cs/my-tasks",
+      label: "المهام الأساسية",
+      active: pathname.startsWith("/cs/my-tasks"),
+    },
+    {
+      id: "daily-report",
+      href: "/cs/daily-report",
+      label: "تقريري اليومي",
+      active: pathname.startsWith("/cs/daily-report"),
+    },
+    ...((isSupervisor || isAdmin)
+      ? [
+          {
+            id: "job-map",
+            href: "/cs/job-map",
+            label: "عرض المهام",
+            active: pathname.startsWith("/cs/job-map"),
+          },
+          {
+            id: "job-matrix",
+            href: "/cs/job-matrix",
+            label: "مصفوفة المهام",
+            active: pathname.startsWith("/cs/job-matrix"),
+          },
+        ]
+      : []),
+  ];
+
   return (
     <header
       className="sticky top-0 z-50 overflow-visible border-b border-black/20 px-3 py-2.5 shadow-md sm:px-4 sm:py-3"
@@ -1424,137 +1660,81 @@ function CsHeader() {
             {isAdmin || isShipping || isMaintenanceTech || isScManager ? <CsNotificationsBell /> : null}
           </div>
         </div>
-        <div className="-mx-1 flex items-center gap-2 overflow-x-auto px-1 pb-0.5 text-sm font-bold [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-          <Link
-            href="/cs/my-tasks"
-            className={navClass(pathname.startsWith("/cs/my-tasks"))}
-            onClick={() => setShippingOpen(false)}
-          >
-            المهام الأساسية
-          </Link>
-          <Link
-            href="/cs/daily-report"
-            className={navClass(pathname.startsWith("/cs/daily-report"))}
-            onClick={() => setShippingOpen(false)}
-          >
-            تقريري اليومي
-          </Link>
-          {isSupervisor || isAdmin ? (
-            <Link
-              href="/cs/job-map"
-              className={navClass(pathname.startsWith("/cs/job-map"))}
-              onClick={() => setShippingOpen(false)}
-            >
-              عرض المهام
-            </Link>
-          ) : null}
-          {isSupervisor || isAdmin ? (
-            <Link
-              href="/cs/job-matrix"
-              className={navClass(pathname.startsWith("/cs/job-matrix"))}
-              onClick={() => setShippingOpen(false)}
-            >
-              مصفوفة المهام
-            </Link>
-          ) : null}
-          {showOrdersQueue ? (
-            <Link href="/cs" className={navClass(pathname === "/cs")} onClick={() => setShippingOpen(false)}>
-              الأوردرات
-            </Link>
-          ) : null}
-          {isAdmin ? (
-            <button
-              ref={shippingBtnRef}
-              type="button"
-              onClick={() => {
-                setReportsOpen(false);
-                setShippingOpen((open) => !open);
-              }}
-              className={navClass(
-                pathname.startsWith("/cs/temima") ||
-                  pathname.startsWith("/cs/couriers") ||
-                  pathname === "/cs/courier" ||
-                  pathname.startsWith("/cs/courier/") ||
-                  pathname.startsWith("/cs/mona-accounts") ||
-                  pathname.startsWith("/cs/bosta") ||
-                  pathname.startsWith("/cs/carriers"),
-              )}
-              aria-expanded={shippingOpen}
-              aria-haspopup="menu"
-            >
-              شحن
-            </button>
-          ) : null}
-          {canSettlement ? (
-            <Link href="/cs/settlement" className={navClass(pathname.startsWith("/cs/settlement"))}>
-              تصفية تميمة
-            </Link>
-          ) : null}
-          {canTransfers ? (
-            <Link href="/cs/transfers" className={navClass(pathname.startsWith("/cs/transfers"))}>
-              التحويلات
-            </Link>
-          ) : null}
-          {canMaintenanceHub ? (
-            <Link href="/cs/maintenance" className={navClass(pathname.startsWith("/cs/maintenance"))}>
-              {isMaintenanceTech && !isMaintenance && !isAccounting ? "فني الصيانة" : "الصيانة"}
-            </Link>
-          ) : null}
-          {canScCenters ? (
-            <Link href="/cs/centers/desk" className={navClass(pathname.startsWith("/cs/centers/desk"))}>
-              الاستقبال
-            </Link>
-          ) : null}
-          {canScCenters ? (
-            <Link href="/cs/centers" className={navClass(pathname.startsWith("/cs/centers") && !pathname.startsWith("/cs/centers/desk"))}>
-              مراكز الصيانة
-            </Link>
-          ) : null}
-          {isSupervisor ? (
-            <Link href="/cs/assign" className={navClass(pathname.startsWith("/cs/assign"))}>
-              توزيع
-            </Link>
-          ) : null}
-          {isSupervisor && !isAdmin && !isCourierSupervisor ? (
-            <Link href="/cs/bosta" className={navClass(pathname.startsWith("/cs/bosta"))}>
-              لوحة بوسطة
-            </Link>
-          ) : null}
-          {isSupervisor && !isAdmin ? (
-            <Link href="/cs/temima" className={navClass(pathname.startsWith("/cs/temima"))}>
-              شيت سيد تميمة
-            </Link>
-          ) : null}
-          {isSupervisor && !isAdmin ? (
-            <Link href="/cs/mona-accounts" className={navClass(pathname.startsWith("/cs/mona-accounts"))}>
-              مناديب المشرفة
-            </Link>
-          ) : null}
+        <div className="-mx-1 flex flex-wrap items-center gap-2 px-1 pb-0.5 text-sm font-bold">
+          <CsNavMenu
+            id="orders"
+            label="الأوردرات"
+            active={pathname === "/cs" || pathname.startsWith("/cs/assign")}
+            open={openMenuId === "orders"}
+            onOpenChange={(next) => setMenuOpen("orders", next)}
+            items={ordersItems}
+            navClass={navClass}
+          />
+          <CsNavMenu
+            id="shipping"
+            label="شحن"
+            active={
+              pathname.startsWith("/cs/temima") ||
+              pathname.startsWith("/cs/couriers") ||
+              pathname === "/cs/courier" ||
+              pathname.startsWith("/cs/courier/") ||
+              pathname.startsWith("/cs/mona-accounts") ||
+              pathname.startsWith("/cs/bosta") ||
+              pathname.startsWith("/cs/carriers")
+            }
+            open={openMenuId === "shipping"}
+            onOpenChange={(next) => setMenuOpen("shipping", next)}
+            items={shippingItems}
+            navClass={navClass}
+          />
+          <CsNavMenu
+            id="maintenance"
+            label="صيانة"
+            active={pathname.startsWith("/cs/maintenance") || pathname.startsWith("/cs/centers")}
+            open={openMenuId === "maintenance"}
+            onOpenChange={(next) => setMenuOpen("maintenance", next)}
+            items={maintenanceItems}
+            navClass={navClass}
+          />
+          <CsNavMenu
+            id="accounts"
+            label="الحسابات"
+            active={
+              pathname.startsWith("/cs/transfers") ||
+              pathname.startsWith("/cs/settlement") ||
+              pathname.startsWith("/cs/users")
+            }
+            open={openMenuId === "accounts"}
+            onOpenChange={(next) => setMenuOpen("accounts", next)}
+            items={accountsItems}
+            navClass={navClass}
+          />
           {canReportsMenu ? (
-            <button
-              ref={reportsBtnRef}
-              type="button"
-              onClick={() => {
-                setShippingOpen(false);
-                setReportsOpen((open) => !open);
-              }}
-              className={navClass(pathname.startsWith("/cs/reports") || reportsOpen)}
-              aria-expanded={reportsOpen}
-              aria-haspopup="menu"
-            >
-              تقارير
-            </button>
+            <CsNavMenu
+              id="reports"
+              label="تقارير"
+              active={pathname.startsWith("/cs/reports") || openMenuId === "reports"}
+              open={openMenuId === "reports"}
+              onOpenChange={(next) => setMenuOpen("reports", next)}
+              items={reportsItems}
+              menuWidth={224}
+              navClass={navClass}
+            />
           ) : null}
-          {isAdmin ? (
-            <Link href="/cs/users" className={navClass(pathname.startsWith("/cs/users"))}>
-              المستخدمون
-            </Link>
-          ) : null}
-          {isCourierSupervisor ? (
-            <Link href="/cs/couriers" className={navClass(pathname.startsWith("/cs/couriers"))}>
-              توزيع المناديب
-            </Link>
-          ) : null}
+          <CsNavMenu
+            id="tasks"
+            label="المهام الأساسية"
+            active={
+              pathname.startsWith("/cs/my-tasks") ||
+              pathname.startsWith("/cs/daily-report") ||
+              pathname.startsWith("/cs/job-map") ||
+              pathname.startsWith("/cs/job-matrix")
+            }
+            open={openMenuId === "tasks"}
+            onOpenChange={(next) => setMenuOpen("tasks", next)}
+            items={tasksItems}
+            navClass={navClass}
+          />
           {isCourier && !isCourierSupervisor ? (
             <Link href="/cs/couriers" className={navClass(pathname.startsWith("/cs/couriers"))}>
               أوردراتي
@@ -1574,96 +1754,6 @@ function CsHeader() {
           </button>
         </div>
       </div>
-      {shippingOpen && shippingPos
-        ? createPortal(
-            <div
-              ref={shippingMenuRef}
-              role="menu"
-              dir="rtl"
-              className="fixed z-[80] w-48 rounded-xl bg-white p-1 text-sm font-bold text-[#14213D] shadow-lg ring-1 ring-black/10"
-              style={{ top: shippingPos.top, left: shippingPos.left }}
-            >
-              <Link
-                href="/cs/temima"
-                role="menuitem"
-                onClick={() => setShippingOpen(false)}
-                className="block rounded-lg px-3 py-2 hover:bg-[#F5F5F0]"
-              >
-                شيت سيد تميمة
-              </Link>
-              <Link
-                href="/cs/couriers"
-                role="menuitem"
-                onClick={() => setShippingOpen(false)}
-                className="block rounded-lg px-3 py-2 hover:bg-[#F5F5F0]"
-              >
-                توزيع المناديب
-              </Link>
-              <Link
-                href="/cs/courier"
-                role="menuitem"
-                onClick={() => setShippingOpen(false)}
-                className="block rounded-lg px-3 py-2 hover:bg-[#F5F5F0]"
-              >
-                المندوب
-              </Link>
-              <Link
-                href="/cs/mona-accounts"
-                role="menuitem"
-                onClick={() => setShippingOpen(false)}
-                className="block rounded-lg px-3 py-2 hover:bg-[#F5F5F0]"
-              >
-                مناديب المشرفة
-              </Link>
-              <Link
-                href="/cs/bosta"
-                role="menuitem"
-                onClick={() => setShippingOpen(false)}
-                className="block rounded-lg px-3 py-2 hover:bg-[#F5F5F0]"
-              >
-                لوحة بوسطة
-              </Link>
-              <Link
-                href="/cs/carriers"
-                role="menuitem"
-                onClick={() => setShippingOpen(false)}
-                className="block rounded-lg px-3 py-2 hover:bg-[#F5F5F0]"
-              >
-                شركات الشحن
-              </Link>
-            </div>,
-            document.body,
-          )
-        : null}
-      {reportsOpen && reportsPos
-        ? createPortal(
-            <div
-              ref={reportsMenuRef}
-              role="menu"
-              dir="rtl"
-              className="fixed z-[80] max-h-[70vh] w-56 overflow-y-auto rounded-xl bg-white p-1 text-sm font-bold text-[#14213D] shadow-lg ring-1 ring-black/10"
-              style={{ top: reportsPos.top, left: reportsPos.left }}
-            >
-              {reportLinks.length ? (
-                reportLinks.map((item) => (
-                  <Link
-                    key={item.id}
-                    href={item.href}
-                    role="menuitem"
-                    title={item.description}
-                    onClick={() => setReportsOpen(false)}
-                    className="block rounded-lg px-3 py-2 hover:bg-[#F5F5F0]"
-                  >
-                    {item.label}
-                  </Link>
-                ))
-              ) : (
-                <p className="px-3 py-2 text-xs font-bold text-[#14213D]/60">مفيش تقارير متاحة لصلاحيتك.</p>
-              )}
-            </div>,
-            document.body,
-          )
-        : null}
     </header>
   );
 }

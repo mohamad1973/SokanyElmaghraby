@@ -491,6 +491,7 @@
 
 | الموضوع | ماذا فُعل | Commit / ملفات |
 |---------|-----------|----------------|
+| منيو CS مجموعات دروب داون | هيدر CS: أوردرات/شحن/صيانة/حسابات/تقارير/مهام كقوائم hover-click بدل صف روابط مقطوع | `cs-shell.tsx` |
 | موافقة ديبوزت تظهر من أول مرة | كول شيت يزامن حالة الديبوزت (poll + حدث الجرس)؛ الجرس مش بيمسح القرار عند الفتح | `confirmations/[id]/route.ts`, `call-sheet.tsx`, `cs-shell.tsx` |
 | بوسطة districts حقيقية + بحث مكان | إصلاح mapDistrict (districtId/OtherName)؛ ممنوع zone كـ district؛ العبور zone→district تحت القاهرة؛ combobox بحث للمحافظة/المنطقة | `bosta-client.ts`, `bosta-place-select.tsx` |
 | حفظ بوسطة ≠ إنشاء بوليصة | الحفظ مش بينشئ AWB؛ إنشاء من الزر فقط؛ alias العبور→القليوبية؛ تطبيع عربي + notes IDs في الدروب داون | `confirmations.ts`, `call-sheet.tsx`, `bosta-place-select.tsx`, `bosta-client.ts`, `bosta-waybill.ts` |
