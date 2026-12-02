@@ -491,6 +491,7 @@
 
 | الموضوع | ماذا فُعل | Commit / ملفات |
 |---------|-----------|----------------|
+| تقرير استرجاع/استبدال + مدفوعات + ديبوزت حزمة | تقرير عملاء R/X بتاريخ ومسار؛ إعادة تسمية «مدفوعات للعملاء» + شارة استرد المبلغ؛ خصم الديبوزت من حزمة واحدة عند التقسيم | `customer-returns-report*`, `cash-payout-report-client`, `waybill-packages`, `fulfillment-panel`, `reports-*` |
 | منيو CS مجموعات دروب داون | هيدر CS: أوردرات/شحن/صيانة/حسابات/تقارير/مهام كقوائم hover-click بدل صف روابط مقطوع | `cs-shell.tsx` |
 | موافقة ديبوزت تظهر من أول مرة | كول شيت يزامن حالة الديبوزت (poll + حدث الجرس)؛ الجرس مش بيمسح القرار عند الفتح | `confirmations/[id]/route.ts`, `call-sheet.tsx`, `cs-shell.tsx` |
 | بوسطة districts حقيقية + بحث مكان | إصلاح mapDistrict (districtId/OtherName)؛ ممنوع zone كـ district؛ العبور zone→district تحت القاهرة؛ combobox بحث للمحافظة/المنطقة | `bosta-client.ts`, `bosta-place-select.tsx` |

@@ -159,6 +159,8 @@ export function CsFulfillmentPanel({
   const [splitBusyIndex, setSplitBusyIndex] = useState<number | null>(null);
   const [splitLines, setSplitLines] = useState<SplitLine[]>([]);
   const [splitNet, setSplitNet] = useState(0);
+  const [splitDeposit, setSplitDeposit] = useState(0);
+  const [depositPackageIndex, setDepositPackageIndex] = useState(0);
   const [splitBuckets, setSplitBuckets] = useState<SplitAlloc[]>([{}, {}]);
   const [savedPackages, setSavedPackages] = useState<SplitPackage[]>([]);
   const [recreatePackagePrompt, setRecreatePackagePrompt] = useState<SplitPackage | null>(null);
@@ -249,23 +251,43 @@ export function CsFulfillmentPanel({
     });
   }
 
-  function previewCods(buckets: SplitAlloc[], lines: SplitLine[], net: number) {
-    const weights = buckets.map((bucket) => {
-      let sum = 0;
-      for (const [idx, qty] of Object.entries(bucket)) {
-        const line = lines.find((row) => row.index === Number(idx));
-        if (!line || qty <= 0) continue;
-        const unit = line.quantity > 0 ? line.lineTotal / line.quantity : 0;
-        sum += unit * qty;
-      }
-      if (sum > 0) return sum;
-      return Object.values(bucket).reduce((acc, qty) => acc + Math.max(0, qty), 0);
-    });
+  function bucketGross(bucket: SplitAlloc, lines: SplitLine[]) {
+    let sum = 0;
+    for (const [idx, qty] of Object.entries(bucket)) {
+      const line = lines.find((row) => row.index === Number(idx));
+      if (!line || qty <= 0) continue;
+      const unit = line.quantity > 0 ? line.lineTotal / line.quantity : 0;
+      sum += unit * qty;
+    }
+    if (sum > 0) return Math.round(sum * 100) / 100;
+    return Object.values(bucket).reduce((acc, qty) => acc + Math.max(0, qty), 0);
+  }
+
+  function previewCods(
+    buckets: SplitAlloc[],
+    lines: SplitLine[],
+    net: number,
+    deposit = 0,
+    bearerIndex = 0,
+  ) {
+    const safeNet = Math.max(0, Math.round(net * 100) / 100);
+    const safeDeposit = Math.max(0, Math.round(deposit * 100) / 100);
+    const weights = buckets.map((bucket) => bucketGross(bucket, lines));
+    if (
+      safeDeposit > 0 &&
+      Number.isInteger(bearerIndex) &&
+      bearerIndex >= 0 &&
+      bearerIndex < buckets.length
+    ) {
+      const codes = weights.map((gross, index) => (index === bearerIndex ? 0 : gross));
+      const othersSum = Math.round(codes.reduce((a, b) => a + b, 0) * 100) / 100;
+      codes[bearerIndex] = Math.max(0, Math.round((safeNet - othersSum) * 100) / 100);
+      return codes;
+    }
     const weightTotal = weights.reduce((a, b) => a + b, 0);
     if (weightTotal <= 0) return buckets.map(() => 0);
     const codes: number[] = [];
     let assigned = 0;
-    const safeNet = Math.max(0, Math.round(net * 100) / 100);
     for (let i = 0; i < buckets.length; i += 1) {
       if (i === buckets.length - 1) {
         codes.push(Math.round((safeNet - assigned) * 100) / 100);
@@ -284,12 +306,14 @@ export function CsFulfillmentPanel({
     const data = (await res.json().catch(() => ({}))) as {
       lines?: SplitLine[];
       netCollect?: number;
+      deposit?: number;
       packages?: SplitPackage[];
       message?: string;
     };
     if (!res.ok) return;
     setSplitLines(Array.isArray(data.lines) ? data.lines : []);
     setSplitNet(Number(data.netCollect) || 0);
+    setSplitDeposit(Math.max(0, Number(data.deposit) || 0));
     setSavedPackages(Array.isArray(data.packages) ? data.packages : []);
   }
 
@@ -303,6 +327,7 @@ export function CsFulfillmentPanel({
       const data = (await res.json().catch(() => ({}))) as {
         lines?: SplitLine[];
         netCollect?: number;
+        deposit?: number;
         packages?: SplitPackage[];
         message?: string;
       };
@@ -314,6 +339,9 @@ export function CsFulfillmentPanel({
       const lines = Array.isArray(data.lines) ? data.lines : [];
       setSplitLines(lines);
       setSplitNet(Number(data.netCollect) || 0);
+      const nextDeposit = Math.max(0, Number(data.deposit) || 0);
+      setSplitDeposit(nextDeposit);
+      setDepositPackageIndex(0);
       setSavedPackages(Array.isArray(data.packages) ? data.packages : []);
       if (Array.isArray(data.packages) && data.packages.length >= 2) {
         setSplitBuckets(
@@ -358,6 +386,7 @@ export function CsFulfillmentPanel({
             }))
             .filter((row) => row.quantity > 0),
         })),
+        depositPackageIndex: splitDeposit > 0 ? depositPackageIndex : undefined,
       }),
     });
     const data = (await res.json().catch(() => ({}))) as {
@@ -1829,6 +1858,9 @@ export function CsFulfillmentPanel({
                 <p className="text-base font-extrabold text-[#14213D]">تقسيم البوليصة</p>
                 <p className="mt-1 text-xs font-bold text-[#14213D]/70">
                   وزّع الأصناف على حزم. صافي التحصيل: {splitNet.toLocaleString("ar-EG")} ج.م
+                  {splitDeposit > 0
+                    ? ` · ديبوزت ${splitDeposit.toLocaleString("ar-EG")} ج.م يُخصم من حزمة واحدة`
+                    : ""}
                 </p>
               </div>
               <button
@@ -1935,7 +1967,11 @@ export function CsFulfillmentPanel({
                           if (prev.length <= 2) return prev;
                           const last = prev[prev.length - 1];
                           if (bucketHasItems(last)) return prev;
-                          return prev.slice(0, -1);
+                          const next = prev.slice(0, -1);
+                          setDepositPackageIndex((current) =>
+                            current >= next.length ? Math.max(0, next.length - 1) : current,
+                          );
+                          return next;
                         });
                       }}
                       className={`${compactBtn} bg-white text-[#14213D] ring-1 ring-[#14213D]/15`}
@@ -1952,9 +1988,44 @@ export function CsFulfillmentPanel({
                   </button>
                 </div>
 
+                {splitDeposit > 0 ? (
+                  <div className="mt-3 rounded-xl bg-[#F0F7F4] px-3 py-2 ring-1 ring-[#556B2F]/25">
+                    <p className="text-[11px] font-extrabold text-[#14213D]">
+                      خصم الديبوزت ({splitDeposit.toLocaleString("ar-EG")} ج.م) من حزمة واحدة
+                    </p>
+                    <div className="mt-2 flex flex-wrap gap-2">
+                      {splitBuckets.map((_, bucketIndex) => (
+                        <label
+                          key={`deposit-bearer-${bucketIndex}`}
+                          className={`flex cursor-pointer items-center gap-1.5 rounded-lg px-2 py-1 text-[11px] font-extrabold ring-1 ${
+                            depositPackageIndex === bucketIndex
+                              ? "bg-[#556B2F] text-white ring-[#556B2F]"
+                              : "bg-white text-[#14213D] ring-[#14213D]/15"
+                          }`}
+                        >
+                          <input
+                            type="radio"
+                            name="deposit-package"
+                            className="sr-only"
+                            checked={depositPackageIndex === bucketIndex}
+                            onChange={() => setDepositPackageIndex(bucketIndex)}
+                          />
+                          خصم الديبوزت من هذه الحزمة · ح{bucketIndex + 1}
+                        </label>
+                      ))}
+                    </div>
+                  </div>
+                ) : null}
+
                 <div className="mt-3 grid gap-2 sm:grid-cols-2">
                   {splitBuckets.map((bucket, bucketIndex) => {
-                    const cods = previewCods(splitBuckets, splitLines, splitNet);
+                    const cods = previewCods(
+                      splitBuckets,
+                      splitLines,
+                      splitNet,
+                      splitDeposit,
+                      depositPackageIndex,
+                    );
                     const names = Object.entries(bucket)
                       .filter(([, qty]) => qty > 0)
                       .map(([idx, qty]) => {
@@ -1967,6 +2038,9 @@ export function CsFulfillmentPanel({
                       <div key={`bucket-${bucketIndex}`} className="rounded-xl bg-[#FFF8E7] p-2 ring-1 ring-[#FCA311]/40">
                         <p className="text-[11px] font-extrabold text-[#14213D]">
                           حزمة {bucketIndex + 1} · COD {cods[bucketIndex]?.toLocaleString("ar-EG") || 0} ج.م
+                          {splitDeposit > 0 && depositPackageIndex === bucketIndex
+                            ? " · حاملة الديبوزت"
+                            : ""}
                         </p>
                         <p className="mt-1 text-[10px] font-bold text-[#14213D]/70">
                           {names.length ? names.join(" — ") : "فاضية"}
@@ -1977,7 +2051,7 @@ export function CsFulfillmentPanel({
                 </div>
                 <p className="mt-2 text-[11px] font-bold text-[#14213D]/70">
                   مجموع COD المتوقع:{" "}
-                  {previewCods(splitBuckets, splitLines, splitNet)
+                  {previewCods(splitBuckets, splitLines, splitNet, splitDeposit, depositPackageIndex)
                     .reduce((a, b) => a + b, 0)
                     .toLocaleString("ar-EG")}{" "}
                   ج.م (لازم = {splitNet.toLocaleString("ar-EG")})

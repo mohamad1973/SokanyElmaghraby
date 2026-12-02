@@ -81,17 +81,21 @@ function printCashPayoutDay(day: string, rows: ReportRow[]) {
       if (row.returnNumber) lines.push(`رقم المرتد: ${escapeHtml(row.returnNumber)}`);
       if (row.customerCode) lines.push(`كود العميل: ${escapeHtml(row.customerCode)}`);
       lines.push(`الحالة: ${escapeHtml(row.statusLabel || row.status)}`);
+      if (row.status === "paid") {
+        lines.push(`<span class="paid-badge">استرد المبلغ</span>`);
+      }
       return `<div class="block">${lines.map((line) => `<div>${line}</div>`).join("")}</div>`;
     })
     .join("");
-  win.document.write(`<!doctype html><html dir="rtl"><head><title>مرتد حسابات ${escapeHtml(day)}</title>
+  win.document.write(`<!doctype html><html dir="rtl"><head><title>مدفوعات للعملاء ${escapeHtml(day)}</title>
     <style>
       body{font-family:Tahoma,Arial,sans-serif;padding:16px;color:#111}
       h1{font-size:18px;text-align:center;margin:0 0 8px}
       .meta{text-align:center;font-size:12px;margin-bottom:16px}
       .block{border:1px solid #333;padding:10px;margin:0 0 10px;page-break-inside:avoid;font-size:13px;line-height:1.6}
+      .paid-badge{display:inline-block;margin-top:4px;padding:2px 8px;border-radius:999px;background:#556B2F;color:#fff;font-weight:700;font-size:12px}
     </style></head><body>
-    <h1>مرتد نقدي — حسابات الشركة</h1>
+    <h1>مدفوعات للعملاء — حسابات الشركة</h1>
     <p class="meta">يوم ${escapeHtml(day)} · عدد: ${rows.length} (مدفوع + بانتظار)</p>
     ${blocks || `<p class="meta">مفيش صفوف للطباعة.</p>`}
     </body></html>`);
@@ -104,7 +108,7 @@ export function CashPayoutReportClient() {
   const [dateFrom, setDateFrom] = useState(cairoTodayYmd());
   const [dateTo, setDateTo] = useState(cairoTodayYmd());
   const [printDay, setPrintDay] = useState(cairoTodayYmd());
-  const [status, setStatus] = useState<"pending" | "paid" | "all">("pending");
+  const [status, setStatus] = useState<"pending" | "paid" | "all">("all");
   const [rows, setRows] = useState<ReportRow[]>([]);
   const [count, setCount] = useState(0);
   const [loading, setLoading] = useState(true);
@@ -157,7 +161,7 @@ export function CashPayoutReportClient() {
   }, []);
 
   useEffect(() => {
-    void load(cairoTodayYmd(), cairoTodayYmd(), "pending");
+    void load(cairoTodayYmd(), cairoTodayYmd(), "all");
   }, [load]);
 
   async function markPaid(ticketId: number) {
@@ -248,9 +252,9 @@ export function CashPayoutReportClient() {
   return (
     <div className="space-y-4" dir="rtl">
       <div>
-        <h1 className="text-2xl font-extrabold text-[#14213D]">مطلوب ندفعلهم</h1>
+        <h1 className="text-2xl font-extrabold text-[#14213D]">مدفوعات للعملاء</h1>
         <p className="text-sm font-bold text-[#14213D]/70">
-          مرتد نقدي من حساباتنا — المحاسبة تعلّم مدفوع بعد التحويل الفعلي. رقم المرتد وكود العميل يتحفظوا تلقائي.
+          مرتد نقدي من حساباتنا — المحاسبة تعلّم مدفوع بعد التحويل الفعلي. المدفوع يفضل ظاهر بشارة «استرد المبلغ». رقم المرتد وكود العميل يتحفظوا تلقائي.
         </p>
       </div>
 
@@ -397,7 +401,16 @@ export function CashPayoutReportClient() {
                         }}
                       />
                     </td>
-                    <td className="border border-black/10 px-2 py-2 font-bold">{row.statusLabel}</td>
+                    <td className="border border-black/10 px-2 py-2 font-bold">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span>{row.statusLabel}</span>
+                        {row.status === "paid" ? (
+                          <span className="inline-flex rounded-full bg-[#556B2F] px-2 py-0.5 text-[10px] font-extrabold text-white">
+                            استرد المبلغ
+                          </span>
+                        ) : null}
+                      </div>
+                    </td>
                     <td className="border border-black/10 px-2 py-2 text-xs font-bold">
                       {row.savedAt ? formatCairoOrderDateTime(row.savedAt).absolute : "—"}
                       {row.paidAt ? (
@@ -417,6 +430,10 @@ export function CashPayoutReportClient() {
                         >
                           {busyId === row.ticketId ? "…" : "تم التحويل"}
                         </button>
+                      ) : row.status === "paid" ? (
+                        <span className="inline-flex rounded-full bg-[#556B2F] px-2.5 py-1 text-[11px] font-extrabold text-white">
+                          استرد المبلغ
+                        </span>
                       ) : (
                         <span className="text-xs font-bold text-emerald-800">مدفوع</span>
                       )}

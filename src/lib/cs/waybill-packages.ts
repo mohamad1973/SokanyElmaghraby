@@ -136,17 +136,46 @@ export function extractOrderLines(snapshot: Record<string, unknown> | null | und
   return lines;
 }
 
+/** Package item totals (or unit counts as fallback weights). */
+function packageGrosses(packages: Array<{ lines: WaybillPackageLine[] }>) {
+  return packages.map((pkg) => {
+    const sum = pkg.lines.reduce((acc, line) => acc + Math.max(0, Number(line.lineTotal) || 0), 0);
+    if (sum > 0) return Math.round(sum * 100) / 100;
+    return pkg.lines.reduce((acc, line) => acc + Math.max(1, Number(line.quantity) || 0), 0);
+  });
+}
+
+/**
+ * Split net COD across packages.
+ * With deposit + depositPackageIndex: other packages keep full item totals;
+ * the chosen package absorbs the deposit (COD = its items − deposit), rounded so sum = net.
+ */
 export function allocatePackageCods(
   packages: Array<{ lines: WaybillPackageLine[] }>,
   netCollect: number,
+  opts?: { deposit?: number; depositPackageIndex?: number },
 ): number[] {
   const net = Math.max(0, Math.round(Number(netCollect) * 100) / 100);
-  const weights = packages.map((pkg) => {
-    const sum = pkg.lines.reduce((acc, line) => acc + Math.max(0, line.lineTotal), 0);
-    return sum > 0 ? sum : pkg.lines.reduce((acc, line) => acc + Math.max(1, line.quantity), 0);
-  });
+  if (packages.length === 0) return [];
+
+  const deposit = Math.max(0, Math.round(Number(opts?.deposit || 0) * 100) / 100);
+  const bearerRaw = Number(opts?.depositPackageIndex);
+  const bearerIndex =
+    deposit > 0 && Number.isInteger(bearerRaw) && bearerRaw >= 0 && bearerRaw < packages.length
+      ? bearerRaw
+      : -1;
+
+  if (bearerIndex >= 0) {
+    const grosses = packageGrosses(packages);
+    const codes = grosses.map((gross, index) => (index === bearerIndex ? 0 : gross));
+    const othersSum = Math.round(codes.reduce((a, b) => a + b, 0) * 100) / 100;
+    codes[bearerIndex] = Math.max(0, Math.round((net - othersSum) * 100) / 100);
+    return codes;
+  }
+
+  const weights = packageGrosses(packages);
   const weightTotal = weights.reduce((a, b) => a + b, 0);
-  if (weightTotal <= 0 || packages.length === 0) return packages.map(() => 0);
+  if (weightTotal <= 0) return packages.map(() => 0);
   const codes: number[] = [];
   let assigned = 0;
   for (let i = 0; i < packages.length; i += 1) {
@@ -286,6 +315,8 @@ function normalizePackageInput(
 export async function saveWaybillPackages(input: {
   confirmationId: number;
   packages: Array<{ allocations?: WaybillPackageAllocation[]; lineIndexes?: number[] }>;
+  /** 0-based index of the package that absorbs the approved deposit. */
+  depositPackageIndex?: number;
 }) {
   const prisma = getPrismaClient();
   if (!prisma) return { ok: false as const, message: "قاعدة البيانات غير متصلة." };
@@ -367,7 +398,7 @@ export async function saveWaybillPackages(input: {
     }
   }
 
-  const net = waybillOrSettlementCollectSplit({
+  const split = waybillOrSettlementCollectSplit({
     customerSnapshot: snap,
     depositAmount: typed.depositAmount,
     depositPaid: typed.depositPaid,
@@ -376,8 +407,24 @@ export async function saveWaybillPackages(input: {
     discountApprovalStatus: typed.discountApprovalStatus,
     keepCancelledValue: true,
     freshPaymentState: true,
-  }).net;
-  const cods = allocatePackageCods(builtPkgs, net);
+  });
+  const net = split.net;
+  const deposit = Math.max(0, Math.round(Number(split.deposit || 0) * 100) / 100);
+  const depositPackageIndexRaw = Number(input.depositPackageIndex);
+  let depositPackageIndex =
+    deposit > 0 &&
+    Number.isInteger(depositPackageIndexRaw) &&
+    depositPackageIndexRaw >= 0 &&
+    depositPackageIndexRaw < builtPkgs.length
+      ? depositPackageIndexRaw
+      : deposit > 0
+        ? 0
+        : -1;
+  if (deposit > 0 && depositPackageIndex < 0) depositPackageIndex = 0;
+  const cods = allocatePackageCods(builtPkgs, net, {
+    deposit,
+    depositPackageIndex: deposit > 0 ? depositPackageIndex : undefined,
+  });
   const codSum = Math.round(cods.reduce((a, b) => a + b, 0) * 100) / 100;
   if (Math.abs(codSum - net) > 0.02) {
     return { ok: false as const, message: "مجموع قيم البوالص لازم يساوي قيمة الأوردر." };

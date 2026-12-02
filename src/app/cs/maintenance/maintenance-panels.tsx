@@ -961,7 +961,7 @@ function CashPayoutAccountsSection() {
     <section className="space-y-3 rounded-2xl border border-[#0D9488]/30 bg-white p-4 shadow-sm">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
-          <h3 className="text-sm font-extrabold text-[#14213D]">مرتد نقدي — مطلوب ندفعلهم</h3>
+          <h3 className="text-sm font-extrabold text-[#14213D]">مرتد نقدي — مدفوعات للعملاء</h3>
           <p className="text-xs font-bold text-[#14213D]/65">
             تحويلات حسابات الشركة للعميل من تذاكر الاستقبال. علّم مدفوع بعد التحويل.
           </p>

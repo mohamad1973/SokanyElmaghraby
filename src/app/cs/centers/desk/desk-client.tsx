@@ -925,11 +925,18 @@ export function ScDeskClient() {
                     ) : (
                       <div className="mt-1 space-y-1 text-xs">
                         {selected.cashPayoutPath === "accounts" || selected.cashRefundStatus === "pending" || selected.cashRefundStatus === "paid" ? (
-                          <p className="font-extrabold text-emerald-800">
-                            {selected.cashRefundStatus === "paid"
-                              ? "العميل استرد فلوسه (مدفوع من حسابات الصيانة)"
-                              : "العميل هيسترد فلوسه — بانتظار حسابات الصيانة"}
-                          </p>
+                          <div className="flex flex-wrap items-center gap-2">
+                            {selected.cashRefundStatus === "paid" ? (
+                              <span className="inline-flex rounded-full bg-[#556B2F] px-2.5 py-1 text-[11px] font-extrabold text-white">
+                                استرد المبلغ
+                              </span>
+                            ) : null}
+                            <p className="font-extrabold text-emerald-800">
+                              {selected.cashRefundStatus === "paid"
+                                ? "العميل استرد فلوسه (مدفوع من حسابات الصيانة)"
+                                : "العميل هيسترد فلوسه — بانتظار حسابات الصيانة"}
+                            </p>
+                          </div>
                         ) : null}
                         <p>
                           الحالة: {cashRefundStatusLabel(selected.cashRefundStatus) || "—"}

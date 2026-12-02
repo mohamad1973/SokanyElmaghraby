@@ -21,8 +21,8 @@ export async function GET(request: Request) {
   const ctx = await gate();
   if (!ctx) return NextResponse.json({ message: "غير مصرح." }, { status: 403 });
   const url = new URL(request.url);
-  const statusRaw = url.searchParams.get("status") || "pending";
-  const status = statusRaw === "paid" || statusRaw === "all" ? statusRaw : "pending";
+  const statusRaw = url.searchParams.get("status") || "all";
+  const status = statusRaw === "paid" || statusRaw === "pending" ? statusRaw : "all";
   const from = url.searchParams.get("from") || "";
   const to = url.searchParams.get("to") || "";
   const listed = await listScCashPayouts({ status, from, to });

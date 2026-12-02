@@ -45,8 +45,15 @@ export function csReportCatalog(flags: CsReportFlags): CsReportLink[] {
       show: flags.isSupervisor || flags.isAdmin || flags.isAccounting,
     },
     {
+      id: "customer-returns",
+      label: "استرجاع واستبدال العملاء",
+      href: "/cs/reports?tab=customer-returns",
+      description: "فروع الاسترجاع/الاستبدال بتاريخ الإنشاء ومسار التتبع",
+      show: flags.isSupervisor || flags.isAdmin || flags.isAccounting,
+    },
+    {
       id: "cash-payouts",
-      label: "مطلوب ندفعلهم",
+      label: "مدفوعات للعملاء",
       href: "/cs/reports?tab=cash-payouts",
       description: "مرتد نقدي من حساباتنا بانتظار التحويل أو مدفوع",
       show: flags.isSupervisor || flags.isAdmin || flags.isAccounting,

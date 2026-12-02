@@ -5,6 +5,7 @@ import Link from "next/link";
 import { csReportCatalog, type CsReportFlags } from "@/lib/cs/reports-catalog";
 
 import { CashPayoutReportClient } from "./cash-payout-report-client";
+import { CustomerReturnsReportClient } from "./customer-returns-report-client";
 import { HomeConfirmReportClient } from "./home-confirm-report-client";
 import { MissingInvoiceReportClient } from "./missing-invoice-report-client";
 import { ReportsOverview } from "./reports-overview";
@@ -14,7 +15,7 @@ export function ReportsHub({
   overview,
   flags,
 }: {
-  tab: "overview" | "home-confirm" | "missing-invoice" | "cash-payouts";
+  tab: "overview" | "home-confirm" | "missing-invoice" | "cash-payouts" | "customer-returns";
   overview: {
     byStatus: Array<{ status: string; count: number }>;
     byAgent: Array<{ name: string; count: number; confirmed: number }>;
@@ -26,6 +27,7 @@ export function ReportsHub({
   const canLeadTabs = flags.isSupervisor || flags.isAdmin;
   const canMissingInvoice = flags.isSupervisor || flags.isAdmin || flags.isAccounting;
   const canCashPayouts = flags.isSupervisor || flags.isAdmin || flags.isAccounting;
+  const canCustomerReturns = flags.isSupervisor || flags.isAdmin || flags.isAccounting;
 
   return (
     <div className="space-y-4" dir="rtl">
@@ -79,6 +81,16 @@ export function ReportsHub({
             بدون فاتورة
           </Link>
         ) : null}
+        {canCustomerReturns ? (
+          <Link
+            href="/cs/reports?tab=customer-returns"
+            className={`h-9 rounded-lg px-3 text-xs font-extrabold leading-9 ${
+              tab === "customer-returns" ? "bg-[#14213D] text-white" : "bg-[#E5E5E5] text-[#14213D]"
+            }`}
+          >
+            استرجاع واستبدال
+          </Link>
+        ) : null}
         {canCashPayouts ? (
           <Link
             href="/cs/reports?tab=cash-payouts"
@@ -86,7 +98,7 @@ export function ReportsHub({
               tab === "cash-payouts" ? "bg-[#14213D] text-white" : "bg-[#E5E5E5] text-[#14213D]"
             }`}
           >
-            مطلوب ندفعلهم
+            مدفوعات للعملاء
           </Link>
         ) : null}
       </div>
@@ -94,6 +106,8 @@ export function ReportsHub({
         <HomeConfirmReportClient />
       ) : tab === "missing-invoice" && canMissingInvoice ? (
         <MissingInvoiceReportClient />
+      ) : tab === "customer-returns" && canCustomerReturns ? (
+        <CustomerReturnsReportClient />
       ) : tab === "cash-payouts" && canCashPayouts ? (
         <CashPayoutReportClient />
       ) : canLeadTabs ? (
