@@ -1265,7 +1265,14 @@ async function resolveDistrictForCreate(
       if (exact) {
         return { ok: true, ...hitFromDistrict(city, exact) };
       }
-      // Stale note often stores a zone id — ignore and rematch by area name.
+      // Stale note often stores a zone id — recover a real district under that zone first.
+      const fromZone = pickCanonicalDistrictInZone(
+        districtsResult.districts.filter((row) => row.zoneId === explicitDistrictId),
+      );
+      if (fromZone) {
+        return { ok: true, ...hitFromDistrict(city, fromZone) };
+      }
+      // Unknown id — ignore and rematch by area name.
       explicitDistrictId = "";
     } else {
       return { ok: false, message: districtsResult.message };
@@ -1336,13 +1343,22 @@ async function resolveDistrictForCreate(
 }
 
 function customerAddress(party: CsBostaParty, city: ResolvedBostaCity) {
+  // With a resolved districtId, keep the payload minimal — zone/zoneId can conflict
+  // and trigger Bosta "District Not Found" even when the district id is valid.
+  if (city.districtId) {
+    return {
+      city: city.id,
+      districtId: city.districtId,
+      firstLine: party.address,
+      secondLine: party.landmarks || "",
+    };
+  }
   return {
     city: city.id,
-    ...(city.districtId ? { districtId: city.districtId } : {}),
     ...(city.zoneId ? { zoneId: city.zoneId } : {}),
     zone: city.zoneName || city.districtName || party.area || city.nameAr,
     firstLine: party.address,
-    secondLine: party.landmarks || (!city.districtId ? party.area : "") || "",
+    secondLine: party.landmarks || party.area || "",
   };
 }
 
@@ -1443,7 +1459,11 @@ export async function createCsBostaDelivery(party: CsBostaParty): Promise<BostaD
   });
   if (!result.ok) {
     if (/district\s*not\s*found/i.test(result.message)) {
-      return { ok: false, message: unmatchedDistrictMessage(party.area, cityNameAr) };
+      return {
+        ok: false,
+        message:
+          "بوسطة رفضت المنطقة المختارة (District Not Found) — أعيدي اختيار المنطقة من القائمة ثم أنشئي.",
+      };
     }
     return { ok: false, message: result.message };
   }

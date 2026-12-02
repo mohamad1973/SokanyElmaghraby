@@ -52,6 +52,19 @@ function labelMatchesQuery(label: string, query: string) {
   return key.includes(q) || q.includes(key);
 }
 
+/** Prefer a concrete district when a stored note still holds a zone id. */
+function pickCanonicalDistrictInZone(candidates: DistrictOption[]): DistrictOption | null {
+  if (!candidates.length) return null;
+  if (candidates.length === 1) return candidates[0];
+  return (
+    candidates.find((row) => {
+      const key = placeKey(`${row.nameAr} ${row.nameEn}`);
+      return key.includes("مدينهالعبورالجديده") || key.includes("newobourcity");
+    }) ||
+    candidates[0]
+  );
+}
+
 function SearchableListBox<T extends { id: string }>({
   disabled,
   inputClassName,
@@ -266,9 +279,23 @@ export function BostaPlaceSelect({
         const pending = restoreArea || pendingAreaRef.current;
         pendingAreaRef.current = null;
         skipAreaClearRef.current = false;
-        if (pending) {
+        const city = cities.find((row) => row.id === cityId);
+        const exactById = districtIdProp ? list.find((district) => district.id === districtIdProp) : null;
+        // Stale note: districtIdProp is actually a zone id — rewrite to a real district.
+        const healedFromZone =
+          !exactById && districtIdProp
+            ? pickCanonicalDistrictInZone(list.filter((row) => row.zoneId === districtIdProp))
+            : null;
+        if (healedFromZone) {
+          onChangeRef.current({
+            governorate: city?.nameAr || governorate,
+            area: healedFromZone.nameAr,
+            cityId,
+            districtId: healedFromZone.id,
+          });
+        } else if (pending) {
           const hit =
-            (districtIdProp ? list.find((district) => district.id === districtIdProp) : null) ||
+            exactById ||
             list.find(
               (district) =>
                 namesMatch(district.nameAr, pending) ||
@@ -276,15 +303,11 @@ export function BostaPlaceSelect({
                 namesMatch(String(district.zoneName || ""), pending),
             );
           if (hit) {
-            const city = cities.find((row) => row.id === cityId);
             // Prefer a concrete district under a matched zone name (not the zone id).
             const zonePeers = list.filter((row) => row.zoneId && row.zoneId === hit.zoneId);
             const preferred =
               zonePeers.length > 1 && namesMatch(String(hit.zoneName || ""), pending)
-                ? zonePeers.find((row) => {
-                    const key = placeKey(`${row.nameAr} ${row.nameEn}`);
-                    return key.includes("مدينهالعبورالجديده") || key.includes("newobourcity");
-                  }) || zonePeers[0]
+                ? pickCanonicalDistrictInZone(zonePeers) || hit
                 : hit;
             if (!namesMatch(area, preferred.nameAr) || districtIdProp !== preferred.id || !districtIdProp) {
               onChangeRef.current({
@@ -294,6 +317,22 @@ export function BostaPlaceSelect({
                 districtId: preferred.id,
               });
             }
+          }
+        } else if (districtIdProp && !exactById && area) {
+          // City already matched; still heal by area name when stored id is invalid.
+          const hit = list.find(
+            (district) =>
+              namesMatch(district.nameAr, area) ||
+              namesMatch(district.nameEn, area) ||
+              namesMatch(String(district.zoneName || ""), area),
+          );
+          if (hit) {
+            onChangeRef.current({
+              governorate: city?.nameAr || governorate,
+              area: hit.nameAr,
+              cityId,
+              districtId: hit.id,
+            });
           }
         }
       })
@@ -308,6 +347,23 @@ export function BostaPlaceSelect({
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [cityId]);
+
+  // Heal stale zone ids even when cityId did not change (card reopen / prop sync).
+  useEffect(() => {
+    if (!cityId || !districtIdProp || !districts.length) return;
+    if (districts.some((row) => row.id === districtIdProp)) return;
+    const healed = pickCanonicalDistrictInZone(
+      districts.filter((row) => row.zoneId === districtIdProp),
+    );
+    if (!healed) return;
+    const city = cities.find((row) => row.id === cityId);
+    onChangeRef.current({
+      governorate: city?.nameAr || governorate,
+      area: healed.nameAr,
+      cityId,
+      districtId: healed.id,
+    });
+  }, [cityId, cities, districtIdProp, districts, governorate]);
 
   const filteredCities = useMemo(() => {
     return cities.filter(
