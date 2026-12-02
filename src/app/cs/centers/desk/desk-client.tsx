@@ -1026,10 +1026,16 @@ export function ScDeskClient() {
                         checked={selected.cashPayoutPath === "carrier"}
                         disabled={loading}
                         onChange={(e) => {
-                          if (!e.target.checked) return;
+                          if (e.target.checked) {
+                            void post(
+                              { action: "cash-payout", ticketId: selected.id, path: "carrier" },
+                              "اتسجّل مرتد شركة الشحن.",
+                            );
+                            return;
+                          }
                           void post(
-                            { action: "cash-payout", ticketId: selected.id, path: "carrier" },
-                            "اتسجّل مرتد شركة الشحن.",
+                            { action: "cash-payout", ticketId: selected.id, path: "none" },
+                            "اتلغى تعليم حالة الدفع.",
                           );
                         }}
                       />
@@ -1042,7 +1048,14 @@ export function ScDeskClient() {
                         checked={selected.cashPayoutPath === "accounts" || cashModalOpen}
                         disabled={loading}
                         onChange={(e) => {
-                          if (!e.target.checked) return;
+                          if (!e.target.checked) {
+                            setCashModalOpen(false);
+                            void post(
+                              { action: "cash-payout", ticketId: selected.id, path: "none" },
+                              "اتلغى تعليم حالة الدفع.",
+                            );
+                            return;
+                          }
                           const priorFrom = String(selected.cashRefundNote || "")
                             .split("\n")
                             .find((line) => line.startsWith("من حساب الشركة:"))

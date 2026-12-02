@@ -12,6 +12,7 @@ import { ensureScCenterTables, type ScAccess } from "@/lib/cs/sc-centers";
 import { normalizeScPhone } from "@/lib/cs/sc-intake";
 
 export type CashPayoutPath = "carrier" | "accounts";
+export type CashPayoutPathInput = CashPayoutPath | "none";
 export type CashRefundStatus = "none" | "pending" | "paid";
 export type CashRefundMethod = "wallet" | "instapay";
 
@@ -22,6 +23,14 @@ export function normalizeCashPayoutPath(value: unknown): CashPayoutPath | null {
     .trim()
     .toLowerCase();
   if (s === "carrier" || s === "accounts") return s;
+  return null;
+}
+
+export function normalizeCashPayoutPathInput(value: unknown): CashPayoutPathInput | null {
+  const s = String(value || "")
+    .trim()
+    .toLowerCase();
+  if (s === "none" || s === "carrier" || s === "accounts") return s;
   return null;
 }
 
@@ -141,7 +150,7 @@ export async function setScCashPayoutPath(
   agentId: number,
   input: {
     ticketId: number;
-    path: CashPayoutPath;
+    path: CashPayoutPathInput;
     amount?: number | null;
     shippingDeduct?: number | null;
     toPhone?: string | null;
@@ -168,10 +177,11 @@ export async function setScCashPayoutPath(
     return { ok: false as const, message: "المرتد مدفوع بالفعل — الأدمن فقط يقدر يغيّر المسار." };
   }
 
-  if (input.path === "carrier") {
+  if (input.path === "none" || input.path === "carrier") {
+    const clearPath = input.path === "none";
     await prisma.$executeRawUnsafe(
       `UPDATE ScTicket SET
-        cashPayoutPath = 'carrier',
+        cashPayoutPath = ${clearPath ? "NULL" : "'carrier'"},
         cashRefundAmount = NULL,
         cashRefundShippingDeduct = NULL,
         cashRefundNet = NULL,
@@ -191,7 +201,12 @@ export async function setScCashPayoutPath(
        WHERE id = ?`,
       ticketId,
     );
-    await addEvent(ticketId, "cash_payout", "مرتد نقدي تبع شركة الشحن", agentId);
+    await addEvent(
+      ticketId,
+      "cash_payout",
+      clearPath ? "إلغاء تعليم حالة الدفع" : "مرتد نقدي تبع شركة الشحن",
+      agentId,
+    );
     return { ok: true as const };
   }
 

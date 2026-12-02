@@ -491,6 +491,7 @@
 
 | الموضوع | ماذا فُعل | Commit / ملفات |
 |---------|-----------|----------------|
+| Toggle حالة الدفع على التكت | ضغطة تعلّم شركة الشحن/حسابات الشركة والضغطة التالية تلغي التعليم (`path=none`) | `sc-cash-payout.ts`, `intake/route.ts`, `desk-client.tsx` |
 | بوسطة: إنشاء بعد حفظ المنطقة | استرجاع district من zoneId القديم؛ عنوان create بدون zone متعارض؛ رسالة District Not Found مميزة؛ auto-heal في الدروب داون | `bosta-client.ts`, `bosta-place-select.tsx` |
 | تقرير استرجاع/استبدال + مدفوعات + ديبوزت حزمة | تقرير عملاء R/X بتاريخ ومسار؛ إعادة تسمية «مدفوعات للعملاء» + شارة استرد المبلغ؛ خصم الديبوزت من حزمة واحدة عند التقسيم | `customer-returns-report*`, `cash-payout-report-client`, `waybill-packages`, `fulfillment-panel`, `reports-*` |
 | منيو CS مجموعات دروب داون | هيدر CS: أوردرات/شحن/صيانة/حسابات/تقارير/مهام كقوائم hover-click بدل صف روابط مقطوع | `cs-shell.tsx` |

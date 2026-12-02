@@ -222,7 +222,8 @@ export async function POST(request: Request) {
   }
 
   if (action === "cash-payout") {
-    const path = body.path === "carrier" || body.path === "accounts" ? body.path : null;
+    const path =
+      body.path === "carrier" || body.path === "accounts" || body.path === "none" ? body.path : null;
     if (!path) return NextResponse.json({ message: "اختَر مسار المرتد النقدي." }, { status: 400 });
     const saved = await setScCashPayoutPath(ctx.access, ctx.agentId, {
       ticketId: Number(body.ticketId),
