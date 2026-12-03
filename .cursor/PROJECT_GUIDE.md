@@ -491,6 +491,7 @@
 
 | الموضوع | ماذا فُعل | Commit / ملفات |
 |---------|-----------|----------------|
+| عيد/مؤمن: شيل المؤجل + قفل بعد الرفض | إزالة عمود/زر/خيار المؤجل من الحساب؛ بعد رفض الاستلام يظهر الرفض فقط؛ API يرفض postponed | `mona-client.tsx`, `mona-courier.ts`, `mona-couriers/route.ts` |
 | رفض عيد يدخل التصفية | رفض المندوب يكتب `monaSupervisorResult=refused`؛ حساب الرفض بدون تعليم رسمي؛ إخفاء تسليم جزئي بعد الرفض | `mona-courier.ts`, `mona-client.tsx` |
 | استبدال الاستقبال قائمة بوسطة | BostaPlaceSelect قبل حفظ/إنشاء؛ districtId مطلوب ونقله لابن الاستبدال | `fulfillment-panel.tsx`, `fulfillment-return.ts` |
 | بني سويف تطبع قاهرة | تجاهل cityId متعارض مع نص المحافظة؛ منع rematch عبر القاهرة الكبرى لغير GCA | `bosta-client.ts` |

@@ -91,8 +91,11 @@ export async function POST(request: Request) {
 
   if (body.action === "official") {
     if (!access.supervisor) return NextResponse.json({ message: "غير مصرح." }, { status: 403 });
+    if (body.outcome === "postponed") {
+      return NextResponse.json({ message: "مؤجل مش متاح." }, { status: 400 });
+    }
     const result =
-      body.outcome === "delivered" || body.outcome === "refused" || body.outcome === "postponed"
+      body.outcome === "delivered" || body.outcome === "refused"
         ? body.outcome
         : body.outcome === "" || body.outcome === "clear"
           ? null
@@ -112,7 +115,10 @@ export async function POST(request: Request) {
     if (!access.viewer.isMonaCourier) {
       return NextResponse.json({ message: "التسليم من موبايل المندوب." }, { status: 403 });
     }
-    const outcome = body.outcome === "delivered" || body.outcome === "refused" || body.outcome === "postponed" ? body.outcome : null;
+    if (body.outcome === "postponed") {
+      return NextResponse.json({ message: "مؤجل مش متاح." }, { status: 400 });
+    }
+    const outcome = body.outcome === "delivered" || body.outcome === "refused" ? body.outcome : null;
     if (!outcome) return NextResponse.json({ message: "النتيجة ناقصة." }, { status: 400 });
     const result = await markMonaOutcome({
       confirmationId: Number(body.confirmationId),

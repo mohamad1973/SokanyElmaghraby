@@ -767,16 +767,9 @@ export async function markMonaOutcome(input: {
   const row = rows[0];
   if (!row) return { ok: false as const, message: "الأوردر مش عندك." };
   if (row.monaOutcome === "delivered") return { ok: false as const, message: "الأوردر اتسلم." };
+  if (row.monaOutcome === "refused") return { ok: false as const, message: "الأوردر مترفض." };
   if (input.outcome === "postponed") {
-    await prisma.$executeRaw`
-      UPDATE CsOrderConfirmation
-      SET monaOutcome = 'postponed',
-          monaRefusalReason = NULL,
-          monaCourierId = NULL,
-          monaAssignedAt = NULL
-      WHERE id = ${input.confirmationId} AND monaCourierId = ${input.courierId}
-    `;
-    return { ok: true as const, message: "اتسجل." };
+    return { ok: false as const, message: "مؤجل مش متاح." };
   }
   if (input.outcome === "refused") {
     await prisma.$executeRaw`
@@ -802,6 +795,7 @@ export async function markMonaSupervisorResult(confirmationId: number, result: O
   const prisma = getPrismaClient();
   if (!prisma) return { ok: false as const, message: "قاعدة البيانات غير متاحة." };
   if (!Number.isInteger(confirmationId)) return { ok: false as const, message: "الأوردر غير موجود." };
+  if (result === "postponed") return { ok: false as const, message: "مؤجل مش متاح." };
   await ensureMonaLargeColumn();
   const rows = await prisma.$queryRaw<Array<{ id: number; monaOutcome: string | null }>>`
     SELECT id, monaOutcome

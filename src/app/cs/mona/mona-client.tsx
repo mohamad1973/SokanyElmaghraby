@@ -88,14 +88,7 @@ function egp(value: number) {
   return Number.isInteger(rounded) ? String(rounded) : rounded.toFixed(2);
 }
 
-function orderState(order: OrderCard) {
-  if (order.outcome === "delivered") return "مسلم";
-  if (order.outcome === "postponed") return "مؤجّل";
-  if (order.outcome === "refused") return "رفض";
-  return "متوزع";
-}
-
-const SHEET_COLS = 13;
+const SHEET_COLS = 12;
 
 function phoneDigits(value: string | null | undefined) {
   return String(value || "").replace(/\D/g, "");
@@ -242,10 +235,6 @@ function goodsAfterDeposit(order: OrderCard) {
 function remainder(order: OrderCard) {
   const amount = Number(order.cashAmount);
   return Number.isFinite(amount) ? amount : 0;
-}
-
-function postponeValue(order: OrderCard) {
-  return order.official === "postponed" ? remainder(order) : 0;
 }
 
 function refusalValue(order: OrderCard) {
@@ -509,7 +498,7 @@ function CourierInvoice({
     dayYmd: string,
     amounts: { collected: number | null; shipping: number | null; remitted: number | null },
   ) => void;
-  onOfficial?: (confirmationId: number, result: "delivered" | "refused" | "postponed" | null) => void;
+  onOfficial?: (confirmationId: number, result: "delivered" | "refused" | null) => void;
   onPartial?: (order: OrderCard) => void;
   onUnassign?: (confirmationId: number) => void;
   onLarge?: (confirmationId: number, isLarge: boolean) => void;
@@ -538,14 +527,14 @@ function CourierInvoice({
       <header className="flex items-center justify-between gap-3 bg-[#14213D] px-4 py-3 text-white">
         <h3 className="text-lg font-extrabold">حساب {line.name}</h3>
         <p className="text-xs font-bold text-[#FCA311]">
-          مسلّم {line.delivered} · مؤجّل {line.postponed} · رفض {line.refused}
+          مسلّم {line.delivered} · رفض {line.refused}
         </p>
       </header>
       <div className="max-h-[calc(100vh-8rem)] overflow-auto">
         <table className="min-w-full border-separate border-spacing-0 text-sm">
           <thead className="text-right">
             <tr>
-              {["مسلسل", "أوردر", "فاتورة", "العميل", "موبايل", "المنتج", "قيمة الشحنات", "ديبوزت", "المؤجل", "الرفض", "الصافي", "الحالة", "كبير"].map(
+              {["مسلسل", "أوردر", "فاتورة", "العميل", "موبايل", "المنتج", "قيمة الشحنات", "ديبوزت", "الرفض", "الصافي", "الحالة", "كبير"].map(
                 (head) => (
                   <th key={head} className="sticky top-0 z-10 border border-[#14213D]/25 bg-[#E5E5E5] px-2 py-2">
                     {head}
@@ -638,65 +627,56 @@ function CourierInvoice({
                         {moneyCell(order.depositAmount)}
                       </td>
                       <td className="whitespace-nowrap border border-[#14213D]/25 px-2 py-2 text-center tabular-nums">
-                        {moneyCell(postponeValue(order))}
-                      </td>
-                      <td className="whitespace-nowrap border border-[#14213D]/25 px-2 py-2 text-center tabular-nums">
                         {moneyCell(refusalValue(order))}
                       </td>
                       <td className="whitespace-nowrap border border-[#14213D]/25 px-2 py-2 text-center tabular-nums">
                         {moneyCell(netValue(order))}
                       </td>
                       <td className="border border-[#14213D]/15 px-2 py-2">
-                        <select
-                          value={order.official || ""}
-                          onChange={(event) => {
-                            const value = event.target.value;
-                            if (!onOfficial) return;
-                            if (value === "delivered" || value === "refused" || value === "postponed") onOfficial(order.id, value);
-                            else onOfficial(order.id, null);
-                          }}
-                          className="h-8 rounded-lg border border-[#E5E5E5] bg-[#F5F5F0] px-2 text-xs font-bold"
-                        >
-                          <option value="">لم يُعلَّم</option>
-                          <option value="delivered">تم بنجاح</option>
-                          <option value="refused">الغاء</option>
-                          <option value="postponed">مؤجل</option>
-                        </select>
-                        {!order.parentConfirmationId &&
-                        !order.partialDelivery &&
-                        !order.official &&
-                        order.outcome !== "refused" ? (
-                          <button
-                            type="button"
-                            onClick={() => onPartial?.(order)}
-                            className="mt-1 rounded-lg bg-[#14213D] px-2 py-1 text-[10px] font-extrabold text-white"
-                          >
-                            تسليم جزئي
-                          </button>
-                        ) : null}
-                        {order.partialDelivery ? (
-                          <span className="mt-1 block w-fit rounded bg-[#FCA311]/30 px-1.5 py-0.5 text-[10px] font-extrabold text-[#14213D]">
-                            جزئي
-                            {order.partialDelivery.refusedWooOrderNumber
-                              ? ` · #${order.partialDelivery.refusedWooOrderNumber}`
-                              : ""}
-                          </span>
-                        ) : null}
-                        {order.outcome === "delivered" ? (
-                          <span className="mt-1 block w-fit rounded bg-emerald-100 px-1.5 py-0.5 text-[10px] font-extrabold text-emerald-900">
-                            تم بنجاح
-                          </span>
-                        ) : null}
                         {order.outcome === "refused" ? (
-                          <span className="mt-1 block w-fit rounded bg-red-100 px-1.5 py-0.5 text-[10px] font-extrabold text-red-800">
+                          <span className="block w-fit rounded bg-red-100 px-1.5 py-0.5 text-[10px] font-extrabold text-red-800">
                             تم الرفض{order.refusalReason ? `: ${order.refusalReason}` : ""}
                           </span>
-                        ) : null}
-                        {order.outcome === "postponed" ? (
-                          <span className="mt-1 block w-fit rounded bg-orange-100 px-1.5 py-0.5 text-[10px] font-extrabold text-orange-900">
-                            تأجيل
-                          </span>
-                        ) : null}
+                        ) : (
+                          <>
+                            <select
+                              value={order.official || ""}
+                              onChange={(event) => {
+                                const value = event.target.value;
+                                if (!onOfficial) return;
+                                if (value === "delivered" || value === "refused") onOfficial(order.id, value);
+                                else onOfficial(order.id, null);
+                              }}
+                              className="h-8 rounded-lg border border-[#E5E5E5] bg-[#F5F5F0] px-2 text-xs font-bold"
+                            >
+                              <option value="">لم يُعلَّم</option>
+                              <option value="delivered">تم بنجاح</option>
+                              <option value="refused">الغاء</option>
+                            </select>
+                            {!order.parentConfirmationId && !order.partialDelivery && !order.official ? (
+                              <button
+                                type="button"
+                                onClick={() => onPartial?.(order)}
+                                className="mt-1 rounded-lg bg-[#14213D] px-2 py-1 text-[10px] font-extrabold text-white"
+                              >
+                                تسليم جزئي
+                              </button>
+                            ) : null}
+                            {order.partialDelivery ? (
+                              <span className="mt-1 block w-fit rounded bg-[#FCA311]/30 px-1.5 py-0.5 text-[10px] font-extrabold text-[#14213D]">
+                                جزئي
+                                {order.partialDelivery.refusedWooOrderNumber
+                                  ? ` · #${order.partialDelivery.refusedWooOrderNumber}`
+                                  : ""}
+                              </span>
+                            ) : null}
+                            {order.outcome === "delivered" ? (
+                              <span className="mt-1 block w-fit rounded bg-emerald-100 px-1.5 py-0.5 text-[10px] font-extrabold text-emerald-900">
+                                تم بنجاح
+                              </span>
+                            ) : null}
+                          </>
+                        )}
                       </td>
                       <td className="border border-[#14213D]/15 px-2 py-2 text-center">
                         <input
@@ -717,9 +697,6 @@ function CourierInvoice({
                     </td>
                     <td className="whitespace-nowrap border border-[#14213D]/25 bg-[#F5F5F0] px-2 py-2 text-center font-extrabold tabular-nums">
                       {egp(sumOf(block.accountRows, (order) => order.depositAmount || 0))}
-                    </td>
-                    <td className="whitespace-nowrap border border-[#14213D]/25 bg-[#F5F5F0] px-2 py-2 text-center font-extrabold tabular-nums">
-                      {egp(sumOf(block.accountRows, postponeValue))}
                     </td>
                     <td className="whitespace-nowrap border border-[#14213D]/25 bg-[#F5F5F0] px-2 py-2 text-center font-extrabold tabular-nums">
                       {egp(sumOf(block.accountRows, refusalValue))}
@@ -771,9 +748,6 @@ function CourierInvoice({
                   {egp(sumOf(accountRows, (order) => order.depositAmount || 0))}
                 </td>
                 <td className="whitespace-nowrap border border-white/20 bg-[#14213D] px-2 py-2 text-center font-extrabold tabular-nums text-white">
-                  {egp(sumOf(accountRows, postponeValue))}
-                </td>
-                <td className="whitespace-nowrap border border-white/20 bg-[#14213D] px-2 py-2 text-center font-extrabold tabular-nums text-white">
                   {egp(sumOf(accountRows, refusalValue))}
                 </td>
                 <td className="whitespace-nowrap border border-white/20 bg-[#14213D] px-2 py-2 text-center font-extrabold tabular-nums text-white">
@@ -821,7 +795,7 @@ function OrderDetails({ order }: { order: OrderCard }) {
         </ul>
       ) : null}
       <p className="font-extrabold">تحصيل {egp(order.cashAmount)} ج.م</p>
-      {order.partialDelivery ? (
+      {order.outcome !== "refused" && order.partialDelivery ? (
         <p className="text-xs font-extrabold text-[#14213D]">
           تسليم جزئي
           {order.partialDelivery.successTotal != null ? ` · نجاح ${order.partialDelivery.successTotal}` : ""}
@@ -852,10 +826,8 @@ function CourierCard({
       ? "bg-emerald-100 ring-emerald-600"
       : order.outcome === "refused"
         ? "bg-red-100 ring-red-600"
-        : order.outcome === "postponed"
-          ? "bg-orange-100 ring-orange-500"
-          : "bg-white ring-[#14213D]/10";
-  const locked = order.outcome === "delivered" || !canAct;
+        : "bg-white ring-[#14213D]/10";
+  const locked = order.outcome === "delivered" || order.outcome === "refused" || !canAct;
   return (
     <article className={`grid gap-3 rounded-2xl p-4 shadow ring-1 ${tone}`}>
       <OrderDetails order={order} />
@@ -864,8 +836,7 @@ function CourierCard({
       {order.outcome === "refused" ? (
         <p className="text-sm font-extrabold text-red-800">تم الرفض{order.refusalReason ? `: ${order.refusalReason}` : ""}</p>
       ) : null}
-      {order.outcome === "postponed" ? <p className="text-sm font-extrabold text-orange-800">تأجيل</p> : null}
-      {order.partialDelivery ? (
+      {order.outcome !== "refused" && order.partialDelivery ? (
         <p className="text-xs font-extrabold text-[#14213D]">
           تسليم جزئي
           {order.partialDelivery.successTotal != null ? ` · نجاح ${order.partialDelivery.successTotal}` : ""}
@@ -883,7 +854,7 @@ function CourierCard({
           >
             تم التسليم
           </button>
-          {!order.parentConfirmationId && !order.partialDelivery && order.outcome !== "refused" ? (
+          {!order.parentConfirmationId && !order.partialDelivery ? (
             <button
               type="button"
               onClick={() => onPartial(order)}
@@ -898,13 +869,6 @@ function CourierCard({
             className="rounded-xl bg-red-700 px-3 py-2 text-sm font-extrabold text-white"
           >
             رفض الاستلام
-          </button>
-          <button
-            type="button"
-            onClick={() => void onPost({ action: "outcome", confirmationId: order.id, outcome: "postponed" })}
-            className="rounded-xl bg-orange-500 px-3 py-2 text-sm font-extrabold text-black"
-          >
-            تأجيل
           </button>
         </div>
       )}
@@ -927,51 +891,6 @@ function CourierCard({
           </button>
         </form>
       ) : null}
-    </article>
-  );
-}
-
-function ReturnedOrder({
-  order,
-  couriers,
-  onAssign,
-}: {
-  order: OrderCard;
-  couriers: Array<{ id: number; name: string }>;
-  onAssign: (courierId: number) => void;
-}) {
-  const [pick, setPick] = useState("");
-  return (
-    <article className="grid gap-2 rounded-2xl bg-orange-100 p-3 shadow ring-1 ring-orange-500">
-      <p className="text-sm font-extrabold text-orange-800">مؤجل</p>
-      <p className="text-sm font-extrabold text-[#14213D]">
-        #{order.wooOrderNumber} · {order.customerName || "—"}
-      </p>
-      <p className="text-xs font-bold text-[#14213D]" dir="ltr">
-        {order.phone || "—"}
-      </p>
-      <div className="flex flex-wrap gap-2">
-        <select
-          value={pick}
-          onChange={(event) => setPick(event.target.value)}
-          className="h-10 min-w-36 rounded-xl border border-orange-300 bg-white px-3 text-sm font-bold text-[#14213D]"
-        >
-          <option value="">مندوب تاني</option>
-          {couriers.map((courier) => (
-            <option key={courier.id} value={courier.id}>
-              {courier.name}
-            </option>
-          ))}
-        </select>
-        <button
-          type="button"
-          disabled={!pick}
-          onClick={() => onAssign(Number(pick))}
-          className="rounded-xl bg-[#14213D] px-3 py-2 text-sm font-extrabold text-white disabled:opacity-50"
-        >
-          توزيع
-        </button>
-      </div>
     </article>
   );
 }
@@ -1331,7 +1250,7 @@ export function MonaCourierPanel({
       ) : null}
       {mode === "courier" && desk?.ledger[0] ? (
         <p className="text-sm font-extrabold text-[#14213D]">
-          مسلّم {desk.ledger[0].delivered} · مؤجّل {desk.ledger[0].postponed} · رفض {desk.ledger[0].refused} · التحصيل{" "}
+          مسلّم {desk.ledger[0].delivered} · رفض {desk.ledger[0].refused} · التحصيل{" "}
           {egp(desk.ledger[0].collected)} · الأجر {egp(desk.ledger[0].fee)} · المتبقي {egp(desk.ledger[0].remaining)}
         </p>
       ) : null}
@@ -1388,17 +1307,6 @@ export function MonaAccountsHome() {
     void load();
   }, [load]);
 
-  async function post(body: Record<string, unknown>) {
-    const res = await fetch("/api/cs/mona-couriers", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(body),
-    });
-    const data = (await res.json().catch(() => null)) as { message?: string } | null;
-    setMessage(data?.message || (res.ok ? "تم." : "تعذر التنفيذ."));
-    if (res.ok) await load();
-  }
-
   const couriers = desk?.couriers || [];
 
   return (
@@ -1421,19 +1329,6 @@ export function MonaAccountsHome() {
           ))}
         </div>
       )}
-      {(desk?.returned || []).length ? (
-        <section className="grid gap-2">
-          <h3 className="text-sm font-extrabold text-orange-800">مؤجل — يتوزع على مندوب تاني</h3>
-          {(desk?.returned || []).map((order) => (
-            <ReturnedOrder
-              key={order.id}
-              order={order}
-              couriers={couriers}
-              onAssign={(courier) => void post({ action: "assign", orderNumber: order.wooOrderNumber, courierId: courier })}
-            />
-          ))}
-        </section>
-      ) : null}
     </section>
   );
 }
