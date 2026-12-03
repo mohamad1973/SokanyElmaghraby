@@ -491,6 +491,7 @@
 
 | الموضوع | ماذا فُعل | Commit / ملفات |
 |---------|-----------|----------------|
+| تحليلات العملاء والمبيعات | تقرير CS: فلاتر حالة/قيمة/بوسطه؛ KPIs + مناطق + منتجات | `customer-sales-analytics*`, `reports-hub`, `reports-catalog` |
 | حذف مخزون معيب أونلاين | زر حذف لسطر STK قبل تقييم الفني؛ يشيل Capture/Review/Product | `unsold-stock-intake.ts`, `maintenance/returns`, `maintenance-panels.tsx` |
 | رفض=75 + بحث موديل + صنف مكتوب | أجر رفض عيد/مؤمن 75/100؛ بحث موديل في تقرير الاسترجاع؛ اسم مكتوب في الاستبدال؛ مصدر بوسطة مباشر | `mona-*`, `customer-returns-report*`, `fulfillment-panel.tsx` |
 | تقرير استرجاع/استبدال: نوع + بوسطة | فلتر استرجاع/استبدال؛ مصدر أوردرات الاستقبال أو منصة بوسطة (type 25/30) | `customer-returns-report*`, `bosta-client.ts` |

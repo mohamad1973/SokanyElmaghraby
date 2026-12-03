@@ -6,6 +6,7 @@ import { csReportCatalog, type CsReportFlags } from "@/lib/cs/reports-catalog";
 
 import { CashPayoutReportClient } from "./cash-payout-report-client";
 import { CustomerReturnsReportClient } from "./customer-returns-report-client";
+import { CustomerSalesAnalyticsClient } from "./customer-sales-analytics-client";
 import { HomeConfirmReportClient } from "./home-confirm-report-client";
 import { MissingInvoiceReportClient } from "./missing-invoice-report-client";
 import { ReportsOverview } from "./reports-overview";
@@ -15,7 +16,13 @@ export function ReportsHub({
   overview,
   flags,
 }: {
-  tab: "overview" | "home-confirm" | "missing-invoice" | "cash-payouts" | "customer-returns";
+  tab:
+    | "overview"
+    | "home-confirm"
+    | "missing-invoice"
+    | "cash-payouts"
+    | "customer-returns"
+    | "customer-sales";
   overview: {
     byStatus: Array<{ status: string; count: number }>;
     byAgent: Array<{ name: string; count: number; confirmed: number }>;
@@ -28,6 +35,7 @@ export function ReportsHub({
   const canMissingInvoice = flags.isSupervisor || flags.isAdmin || flags.isAccounting;
   const canCashPayouts = flags.isSupervisor || flags.isAdmin || flags.isAccounting;
   const canCustomerReturns = flags.isSupervisor || flags.isAdmin || flags.isAccounting;
+  const canCustomerSales = flags.isSupervisor || flags.isAdmin || flags.isAccounting;
 
   return (
     <div className="space-y-4" dir="rtl">
@@ -91,6 +99,16 @@ export function ReportsHub({
             استرجاع واستبدال
           </Link>
         ) : null}
+        {canCustomerSales ? (
+          <Link
+            href="/cs/reports?tab=customer-sales"
+            className={`h-9 rounded-lg px-3 text-xs font-extrabold leading-9 ${
+              tab === "customer-sales" ? "bg-[#14213D] text-white" : "bg-[#E5E5E5] text-[#14213D]"
+            }`}
+          >
+            تحليلات المبيعات
+          </Link>
+        ) : null}
         {canCashPayouts ? (
           <Link
             href="/cs/reports?tab=cash-payouts"
@@ -108,6 +126,8 @@ export function ReportsHub({
         <MissingInvoiceReportClient />
       ) : tab === "customer-returns" && canCustomerReturns ? (
         <CustomerReturnsReportClient />
+      ) : tab === "customer-sales" && canCustomerSales ? (
+        <CustomerSalesAnalyticsClient />
       ) : tab === "cash-payouts" && canCashPayouts ? (
         <CashPayoutReportClient />
       ) : canLeadTabs ? (

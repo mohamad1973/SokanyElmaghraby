@@ -52,6 +52,13 @@ export function csReportCatalog(flags: CsReportFlags): CsReportLink[] {
       show: flags.isSupervisor || flags.isAdmin || flags.isAccounting,
     },
     {
+      id: "customer-sales",
+      label: "تحليلات العملاء والمبيعات",
+      href: "/cs/reports?tab=customer-sales",
+      description: "أوردرات وإيراد حسب الحالة والقيمة ومنطقة بوسطة والمنتجات",
+      show: flags.isSupervisor || flags.isAdmin || flags.isAccounting,
+    },
+    {
       id: "cash-payouts",
       label: "مدفوعات للعملاء",
       href: "/cs/reports?tab=cash-payouts",

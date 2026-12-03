@@ -25,7 +25,13 @@ export default async function CsReportsPage({
 
   const params = (await searchParams) || {};
   const requested = params.tab;
-  let tab: "overview" | "home-confirm" | "missing-invoice" | "cash-payouts" | "customer-returns" =
+  let tab:
+    | "overview"
+    | "home-confirm"
+    | "missing-invoice"
+    | "cash-payouts"
+    | "customer-returns"
+    | "customer-sales" =
     requested === "home-confirm"
       ? "home-confirm"
       : requested === "missing-invoice"
@@ -34,12 +40,15 @@ export default async function CsReportsPage({
           ? "cash-payouts"
           : requested === "customer-returns"
             ? "customer-returns"
-            : "overview";
+            : requested === "customer-sales"
+              ? "customer-sales"
+              : "overview";
   if (
     !(isSupervisor || isAdmin) &&
     tab !== "missing-invoice" &&
     tab !== "cash-payouts" &&
-    tab !== "customer-returns"
+    tab !== "customer-returns" &&
+    tab !== "customer-sales"
   ) {
     tab = "cash-payouts";
   }
