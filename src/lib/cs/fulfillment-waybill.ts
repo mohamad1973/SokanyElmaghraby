@@ -62,17 +62,28 @@ function itemParts(items: unknown) {
   const list = Array.isArray(items) ? (items as SnapshotItem[]) : [];
   const outbound: string[] = [];
   const returning: string[] = [];
-  let count = 0;
+  let outboundCount = 0;
+  let returningCount = 0;
   for (const item of list) {
     if (!item || typeof item !== "object") continue;
     const line = formatItemLine(item);
     if (!line) continue;
-    count += line.qty;
     const role = String(item.role || "").trim();
-    if (role === "outbound") outbound.push(line.text);
-    else returning.push(line.text);
+    if (role === "outbound") {
+      outbound.push(line.text);
+      outboundCount += line.qty;
+    } else {
+      returning.push(line.text);
+      returningCount += line.qty;
+    }
   }
-  return { outbound, returning, count };
+  return {
+    outbound,
+    returning,
+    outboundCount,
+    returningCount,
+    count: outboundCount + returningCount,
+  };
 }
 
 /**
@@ -110,11 +121,14 @@ export function fulfillmentWaybillDraft(
   }
 
   const description = parts.join(" — ").replace(/\s+/g, " ").trim().slice(0, 500);
+  // Exchange waybill delivers outbound pieces only; return waybill picks up returning pieces only.
+  const pieces =
+    kind === "exchange" ? items.outboundCount || items.returningCount : items.returningCount || items.outboundCount;
   return {
     deliveryKind: kind,
     cod,
     description,
-    itemsCount: Math.max(1, items.count || 1),
+    itemsCount: Math.max(1, pieces || 1),
   };
 }
 
