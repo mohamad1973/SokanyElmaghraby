@@ -548,6 +548,10 @@ export async function saveMonaDayAccount(
   return { ok: true as const, message: "اتحفظ حساب اليوم." };
 }
 
+function isAccountingRefused(card: { official: Outcome | null; outcome: Outcome | null }) {
+  return card.official === "refused" || (!card.official && card.outcome === "refused");
+}
+
 function ledgerOf(
   couriers: Array<{ id: number; name: string }>,
   cards: MonaOrderCard[],
@@ -558,7 +562,7 @@ function ledgerOf(
     const mine = cards.filter((card) => card.courierId === Number(courier.id));
     const delivered = mine.filter((card) => card.official === "delivered");
     const goods = mine
-      .filter((card) => card.official !== "refused")
+      .filter((card) => !isAccountingRefused(card))
       .reduce((sum, card) => sum + card.cashAmount, 0);
     const collected = delivered.reduce((sum, card) => sum + monaSheetNet(card), 0);
     const fee = delivered.reduce((sum, card) => sum + (card.isLarge ? MONA_LARGE_FEE : MONA_COURIER_FEE), 0);
@@ -572,7 +576,7 @@ function ledgerOf(
       name: courier.name,
       delivered: delivered.length,
       postponed: mine.filter((card) => card.official === "postponed").length,
-      refused: mine.filter((card) => card.official === "refused").length,
+      refused: mine.filter((card) => isAccountingRefused(card)).length,
       goods,
       collected,
       fee,
@@ -774,12 +778,22 @@ export async function markMonaOutcome(input: {
     `;
     return { ok: true as const, message: "اتسجل." };
   }
-  await prisma.$executeRaw`
-    UPDATE CsOrderConfirmation
-    SET monaOutcome = ${input.outcome},
-        monaRefusalReason = ${input.outcome === "refused" ? reason : null}
-    WHERE id = ${input.confirmationId} AND monaCourierId = ${input.courierId}
-  `;
+  if (input.outcome === "refused") {
+    await prisma.$executeRaw`
+      UPDATE CsOrderConfirmation
+      SET monaOutcome = 'refused',
+          monaRefusalReason = ${reason},
+          monaSupervisorResult = 'refused'
+      WHERE id = ${input.confirmationId} AND monaCourierId = ${input.courierId}
+    `;
+  } else {
+    await prisma.$executeRaw`
+      UPDATE CsOrderConfirmation
+      SET monaOutcome = ${input.outcome},
+          monaRefusalReason = NULL
+      WHERE id = ${input.confirmationId} AND monaCourierId = ${input.courierId}
+    `;
+  }
   await captureDeskReturnFromConfirmation(input.confirmationId);
   return { ok: true as const, message: "اتسجل." };
 }

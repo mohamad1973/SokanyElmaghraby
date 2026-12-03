@@ -229,8 +229,12 @@ function shipmentValue(order: OrderCard) {
   return Number.isFinite(amount) ? amount : 0;
 }
 
+function isAccountingRefused(order: OrderCard) {
+  return order.official === "refused" || (!order.official && order.outcome === "refused");
+}
+
 function goodsAfterDeposit(order: OrderCard) {
-  if (order.official === "refused") return 0;
+  if (isAccountingRefused(order)) return 0;
   const net = shipmentValue(order) - (Number(order.depositAmount) || 0);
   return shipmentValue(order) < 0 ? net : Math.max(0, net);
 }
@@ -245,7 +249,7 @@ function postponeValue(order: OrderCard) {
 }
 
 function refusalValue(order: OrderCard) {
-  return order.official === "refused" ? remainder(order) : 0;
+  return isAccountingRefused(order) ? remainder(order) : 0;
 }
 
 function netValue(order: OrderCard) {
@@ -658,7 +662,10 @@ function CourierInvoice({
                           <option value="refused">الغاء</option>
                           <option value="postponed">مؤجل</option>
                         </select>
-                        {!order.parentConfirmationId && !order.partialDelivery && !order.official ? (
+                        {!order.parentConfirmationId &&
+                        !order.partialDelivery &&
+                        !order.official &&
+                        order.outcome !== "refused" ? (
                           <button
                             type="button"
                             onClick={() => onPartial?.(order)}
@@ -876,7 +883,7 @@ function CourierCard({
           >
             تم التسليم
           </button>
-          {!order.parentConfirmationId && !order.partialDelivery ? (
+          {!order.parentConfirmationId && !order.partialDelivery && order.outcome !== "refused" ? (
             <button
               type="button"
               onClick={() => onPartial(order)}

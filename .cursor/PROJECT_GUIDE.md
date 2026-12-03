@@ -491,6 +491,7 @@
 
 | الموضوع | ماذا فُعل | Commit / ملفات |
 |---------|-----------|----------------|
+| رفض عيد يدخل التصفية | رفض المندوب يكتب `monaSupervisorResult=refused`؛ حساب الرفض بدون تعليم رسمي؛ إخفاء تسليم جزئي بعد الرفض | `mona-courier.ts`, `mona-client.tsx` |
 | استبدال الاستقبال قائمة بوسطة | BostaPlaceSelect قبل حفظ/إنشاء؛ districtId مطلوب ونقله لابن الاستبدال | `fulfillment-panel.tsx`, `fulfillment-return.ts` |
 | بني سويف تطبع قاهرة | تجاهل cityId متعارض مع نص المحافظة؛ منع rematch عبر القاهرة الكبرى لغير GCA | `bosta-client.ts` |
 | بوليصة استبدال عدد القطع | itemsCount للاستبدال من خارج فقط (مش خارج+راجع) عشان يظهر 1 | `fulfillment-waybill.ts` |
