@@ -12,6 +12,7 @@ import {
   parseBostaDistrictId,
 } from "@/lib/cs/bosta-place-ids";
 import { listCsAreasForGovernorate, listCsGovernorates } from "@/lib/cs/egypt-areas";
+import { customReturnProductId } from "@/lib/cs/custom-return-product-id";
 import { usesSokanyWaybillPrint } from "@/lib/cs/sokany-waybill-types";
 
 export type FulfillmentSnapshot = {
@@ -1394,7 +1395,12 @@ export function CsFulfillmentPanel({
                 className={`${inputCls} mt-1`}
               />
               {fulfillmentOutbound ? (
-                <p className="mt-1 text-[11px] font-bold text-emerald-800">{fulfillmentOutbound.name}</p>
+                <p className="mt-1 text-[11px] font-bold text-emerald-800">
+                  {fulfillmentOutbound.name}
+                  {fulfillmentOutbound.productId != null && fulfillmentOutbound.productId <= 0 ? (
+                    <span className="mr-1 text-[#14213D]/60"> · مكتوب يدويًا</span>
+                  ) : null}
+                </p>
               ) : null}
               {fulfillmentHitTarget === "out" && fulfillmentHits.length ? (
                 <ul className="mt-1 max-h-36 overflow-y-auto rounded-lg bg-white ring-1 ring-[#E5E5E5]">
@@ -1415,6 +1421,20 @@ export function CsFulfillmentPanel({
                     </li>
                   ))}
                 </ul>
+              ) : null}
+              {fulfillmentOutboundQ.trim().length >= 2 ? (
+                <button
+                  type="button"
+                  className="mt-1 rounded-lg bg-white px-2 py-1 text-[11px] font-extrabold text-[#14213D] ring-1 ring-[#14213D]/20"
+                  onClick={() => {
+                    const name = fulfillmentOutboundQ.trim();
+                    setFulfillmentOutbound({ productId: customReturnProductId(name), name, sku: "" });
+                    setFulfillmentHits([]);
+                    setFulfillmentHitTarget(null);
+                  }}
+                >
+                  استخدم الاسم المكتوب: {fulfillmentOutboundQ.trim()}
+                </button>
               ) : null}
             </div>
           ) : null}
@@ -1450,7 +1470,12 @@ export function CsFulfillmentPanel({
               className={`${inputCls} mt-1`}
             />
             {fulfillmentReturning ? (
-              <p className="mt-1 text-[11px] font-bold text-emerald-800">{fulfillmentReturning.name}</p>
+              <p className="mt-1 text-[11px] font-bold text-emerald-800">
+                {fulfillmentReturning.name}
+                {fulfillmentReturning.productId != null && fulfillmentReturning.productId <= 0 ? (
+                  <span className="mr-1 text-[#14213D]/60"> · مكتوب يدويًا</span>
+                ) : null}
+              </p>
             ) : null}
             {fulfillmentHitTarget === "back" && fulfillmentHits.length ? (
               <ul className="mt-1 max-h-36 overflow-y-auto rounded-lg bg-white ring-1 ring-[#E5E5E5]">
@@ -1471,6 +1496,20 @@ export function CsFulfillmentPanel({
                   </li>
                 ))}
               </ul>
+            ) : null}
+            {fulfillmentReturnQ.trim().length >= 2 ? (
+              <button
+                type="button"
+                className="mt-1 rounded-lg bg-white px-2 py-1 text-[11px] font-extrabold text-[#14213D] ring-1 ring-[#14213D]/20"
+                onClick={() => {
+                  const name = fulfillmentReturnQ.trim();
+                  setFulfillmentReturning({ productId: customReturnProductId(name), name, sku: "" });
+                  setFulfillmentHits([]);
+                  setFulfillmentHitTarget(null);
+                }}
+              >
+                استخدم الاسم المكتوب: {fulfillmentReturnQ.trim()}
+              </button>
             ) : null}
           </div>
           <div className="mt-3 grid gap-2 rounded-xl bg-white/80 p-2 ring-1 ring-[#FCA311]/40">

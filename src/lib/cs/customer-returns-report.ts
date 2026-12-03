@@ -20,6 +20,9 @@ export type CustomerReturnsReportRow = {
   kind: "return" | "exchange";
   kindLabel: string;
   shippingLabel: string;
+  sourceLabel: string;
+  productNames: string;
+  productSkus: string;
   trackingNumber: string;
   trackStage: string;
   trackStageLabel: string;
@@ -37,6 +40,7 @@ export type CustomerReturnsReportInput = {
   dateTo?: string;
   kind?: string;
   source?: string;
+  q?: string;
 };
 
 function isYmd(value?: string): value is string {
@@ -111,10 +115,49 @@ function normalizeOrderRef(value: string | null | undefined) {
     .replace(/^#/, "");
 }
 
+function productFieldsOf(snapshot: Record<string, unknown> | null) {
+  const items = Array.isArray(snapshot?.items) ? snapshot!.items : [];
+  const names: string[] = [];
+  const skus: string[] = [];
+  for (const raw of items) {
+    if (!raw || typeof raw !== "object") continue;
+    const item = raw as { name?: unknown; sku?: unknown; quantity?: unknown };
+    const name = String(item.name || "").trim();
+    const sku = String(item.sku || "").trim();
+    const qty = Number(item.quantity);
+    if (name) names.push(Number.isFinite(qty) && qty > 1 ? `${name} × ${qty}` : name);
+    if (sku) skus.push(sku);
+  }
+  return {
+    productNames: names.length ? names.join(" · ") : "—",
+    productSkus: skus.length ? [...new Set(skus)].join(" · ") : "",
+  };
+}
+
+function matchesReportQuery(row: CustomerReturnsReportRow, q: string) {
+  const needle = q.trim().toLowerCase();
+  if (!needle) return true;
+  const hay = [
+    row.productNames,
+    row.productSkus,
+    row.wooOrderNumber,
+    row.parentWooOrderNumber,
+    row.customerName,
+    row.phone,
+    row.trackingNumber,
+    row.kindLabel,
+    row.shippingLabel,
+  ]
+    .join(" ")
+    .toLowerCase();
+  return hay.includes(needle);
+}
+
 async function getDeskCustomerReturnsReport(
   dateFrom: string,
   dateTo: string,
   kind: CustomerReturnsReportKind,
+  q: string,
 ) {
   const prisma = getPrismaClient();
   if (!prisma) return { ok: false as const, message: "قاعدة البيانات غير متصلة." };
@@ -205,6 +248,7 @@ async function getDeskCustomerReturnsReport(
       moneyOrNull(snap.wooTotal) ??
       moneyOrNull(snap.fulfillmentAccountAmount);
     const cashStatus = String(row.cashRefundStatus || "").trim();
+    const products = productFieldsOf(snap);
     return {
       confirmationId: Number(row.id),
       wooOrderNumber: String(row.wooOrderNumber || ""),
@@ -215,6 +259,9 @@ async function getDeskCustomerReturnsReport(
       kind: rowKind,
       kindLabel: rowKind === "exchange" ? "استبدال" : "استرجاع",
       shippingLabel: shippingLabelOf(row.shippingCompany),
+      sourceLabel: "أوردرات الاستقبال",
+      productNames: products.productNames,
+      productSkus: products.productSkus,
       trackingNumber: String(
         row.trackingNumber || (track && "trackingNumber" in track ? track.trackingNumber : "") || "",
       ).trim(),
@@ -228,7 +275,7 @@ async function getDeskCustomerReturnsReport(
       cashRefundNet: moneyOrNull(row.cashRefundNet),
       ticketId: row.ticketId == null ? null : Number(row.ticketId),
     };
-  });
+  }).filter((row) => matchesReportQuery(row, q));
 
   return {
     ok: true as const,
@@ -236,6 +283,7 @@ async function getDeskCustomerReturnsReport(
     dateTo,
     kind,
     source: "desk" as const,
+    q,
     count: mapped.length,
     rows: mapped,
   };
@@ -245,6 +293,7 @@ async function getBostaCustomerReturnsReport(
   dateFrom: string,
   dateTo: string,
   kind: CustomerReturnsReportKind,
+  q: string,
 ) {
   const listed = await listBostaReturnExchangeDeliveries({
     from: dateFrom,
@@ -262,6 +311,7 @@ async function getBostaCustomerReturnsReport(
     ticketId: number | null;
     cashRefundStatus: string | null;
     cashRefundNet: unknown;
+    customerSnapshot: unknown;
   };
   const trackings = listed.rows.map((row) => row.trackingNumber).filter(Boolean);
   const refs = listed.rows.map((row) => normalizeOrderRef(row.businessReference)).filter(Boolean);
@@ -293,6 +343,7 @@ async function getBostaCustomerReturnsReport(
           ticketId: number | null;
           cashRefundStatus: string | null;
           cashRefundNet: unknown;
+          customerSnapshot: unknown;
         }>
       >(
         `SELECT
@@ -300,6 +351,7 @@ async function getBostaCustomerReturnsReport(
             c.wooOrderNumber,
             c.trackingNumber,
             c.parentConfirmationId,
+            c.customerSnapshot,
             p.wooOrderNumber AS parentWooOrderNumber,
             t.id AS ticketId,
             t.cashRefundStatus,
@@ -320,6 +372,7 @@ async function getBostaCustomerReturnsReport(
           ticketId: row.ticketId == null ? null : Number(row.ticketId),
           cashRefundStatus: row.cashRefundStatus,
           cashRefundNet: row.cashRefundNet,
+          customerSnapshot: row.customerSnapshot,
         };
         const tracking = String(row.trackingNumber || "").trim();
         if (tracking) matchByTracking.set(tracking, payload);
@@ -329,35 +382,42 @@ async function getBostaCustomerReturnsReport(
     }
   }
 
-  const mapped: CustomerReturnsReportRow[] = listed.rows.map((row) => {
-    const linked =
-      matchByTracking.get(row.trackingNumber) ||
-      matchByOrder.get(normalizeOrderRef(row.businessReference)) ||
-      null;
-    const createdAt = isoOrNull(row.eventAt) || isoOrNull(row.updatedAt);
-    const cashStatus = String(linked?.cashRefundStatus || "").trim();
-    return {
-      confirmationId: linked?.id || 0,
-      wooOrderNumber: linked?.wooOrderNumber || normalizeOrderRef(row.businessReference) || row.trackingNumber,
-      parentWooOrderNumber: String(linked?.parentWooOrderNumber || "").replace(/^#/, ""),
-      parentConfirmationId: linked?.parentConfirmationId ?? null,
-      customerName: row.customerName || "—",
-      phone: row.phone || "",
-      kind: row.kind,
-      kindLabel: row.kind === "exchange" ? "استبدال" : "استرجاع",
-      shippingLabel: "بوسطة",
-      trackingNumber: row.trackingNumber,
-      trackStage: "",
-      trackStageLabel: row.statusLabel || "—",
-      createdAt,
-      createdDay: createdAt ? cairoYmdFromIso(createdAt) || "" : "",
-      amount: null,
-      cashRefundStatus: cashStatus,
-      cashRefundStatusLabel: cashRefundStatusLabel(cashStatus) || "",
-      cashRefundNet: moneyOrNull(linked?.cashRefundNet),
-      ticketId: linked?.ticketId ?? null,
-    };
-  });
+  const mapped: CustomerReturnsReportRow[] = listed.rows
+    .map((row) => {
+      const linked =
+        matchByTracking.get(row.trackingNumber) ||
+        matchByOrder.get(normalizeOrderRef(row.businessReference)) ||
+        null;
+      const createdAt = isoOrNull(row.eventAt) || isoOrNull(row.updatedAt);
+      const cashStatus = String(linked?.cashRefundStatus || "").trim();
+      const products = productFieldsOf(snapshotOf(linked?.customerSnapshot || null));
+      return {
+        confirmationId: linked?.id || 0,
+        wooOrderNumber:
+          linked?.wooOrderNumber || normalizeOrderRef(row.businessReference) || row.trackingNumber,
+        parentWooOrderNumber: String(linked?.parentWooOrderNumber || "").replace(/^#/, ""),
+        parentConfirmationId: linked?.parentConfirmationId ?? null,
+        customerName: row.customerName || "—",
+        phone: row.phone || "",
+        kind: row.kind,
+        kindLabel: row.kind === "exchange" ? "استبدال" : "استرجاع",
+        shippingLabel: "بوسطة",
+        sourceLabel: "منصة بوسطة مباشرة",
+        productNames: products.productNames,
+        productSkus: products.productSkus,
+        trackingNumber: row.trackingNumber,
+        trackStage: "",
+        trackStageLabel: row.statusLabel || "—",
+        createdAt,
+        createdDay: createdAt ? cairoYmdFromIso(createdAt) || "" : "",
+        amount: null,
+        cashRefundStatus: cashStatus,
+        cashRefundStatusLabel: cashRefundStatusLabel(cashStatus) || "",
+        cashRefundNet: moneyOrNull(linked?.cashRefundNet),
+        ticketId: linked?.ticketId ?? null,
+      };
+    })
+    .filter((row) => matchesReportQuery(row, q));
 
   return {
     ok: true as const,
@@ -365,6 +425,7 @@ async function getBostaCustomerReturnsReport(
     dateTo,
     kind,
     source: "bosta" as const,
+    q,
     count: mapped.length,
     rows: mapped,
   };
@@ -374,6 +435,7 @@ export async function getCustomerReturnsReport(input?: CustomerReturnsReportInpu
   let dateFromInput: string | undefined;
   let kindRaw: string | undefined;
   let sourceRaw: string | undefined;
+  let q = "";
   if (typeof input === "string" || input == null) {
     dateFromInput = input;
   } else {
@@ -381,6 +443,7 @@ export async function getCustomerReturnsReport(input?: CustomerReturnsReportInpu
     dateToInput = input.dateTo ?? dateToInput;
     kindRaw = input.kind;
     sourceRaw = input.source;
+    q = String(input.q || "").trim();
   }
 
   const dateFrom = isYmd(dateFromInput) ? dateFromInput : cairoTodayYmd();
@@ -390,7 +453,7 @@ export async function getCustomerReturnsReport(input?: CustomerReturnsReportInpu
   const source = parseSource(sourceRaw);
 
   if (source === "bosta") {
-    return getBostaCustomerReturnsReport(dateFrom, dateTo, kind);
+    return getBostaCustomerReturnsReport(dateFrom, dateTo, kind, q);
   }
-  return getDeskCustomerReturnsReport(dateFrom, dateTo, kind);
+  return getDeskCustomerReturnsReport(dateFrom, dateTo, kind, q);
 }

@@ -255,9 +255,14 @@ function shippingOrder(order: OrderCard) {
   return order.outcome === "delivered" || order.official === "delivered";
 }
 
+/** Shipping wage (75/100): delivered or accounting-refused — not goods/net. */
+function feeOrder(order: OrderCard) {
+  return shippingOrder(order) || isAccountingRefused(order);
+}
+
 function dayShipping(rows: OrderCard[]) {
   return rows.reduce((sum, order) => {
-    if (!shippingOrder(order)) return sum;
+    if (!feeOrder(order)) return sum;
     return sum + (order.isLarge ? MONA_DAY_LARGE_FEE : MONA_DAY_FEE);
   }, 0);
 }
@@ -681,7 +686,7 @@ function CourierInvoice({
                       <td className="border border-[#14213D]/15 px-2 py-2 text-center">
                         <input
                           type="checkbox"
-                          disabled={!shippingOrder(order)}
+                          disabled={!feeOrder(order)}
                           checked={order.isLarge}
                           onChange={(event) => onLarge?.(order.id, event.target.checked)}
                         />
@@ -1007,7 +1012,13 @@ export function MonaCourierPanel({
             ? {
                 ...order,
                 official: result,
-                isLarge: result === "delivered" || order.outcome === "delivered" ? (isLarge ?? order.isLarge) : false,
+                isLarge:
+                  result === "delivered" ||
+                  result === "refused" ||
+                  order.outcome === "delivered" ||
+                  order.outcome === "refused"
+                    ? (isLarge ?? order.isLarge)
+                    : false,
               }
             : order,
         ),

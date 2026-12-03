@@ -18,6 +18,9 @@ type ReportRow = {
   kind: "return" | "exchange";
   kindLabel: string;
   shippingLabel: string;
+  sourceLabel: string;
+  productNames: string;
+  productSkus: string;
   trackingNumber: string;
   trackStage: string;
   trackStageLabel: string;
@@ -35,6 +38,9 @@ const DATE_CONTROL =
 
 const SELECT_CONTROL =
   "h-9 rounded-lg border border-[#E5E5E5] bg-[#F5F5F0] px-2.5 text-xs font-bold text-[#14213D] outline-none focus:border-[#FCA311]";
+
+const SEARCH_CONTROL =
+  "h-9 min-w-[14rem] flex-1 rounded-lg border border-[#E5E5E5] bg-[#F5F5F0] px-2.5 text-xs font-bold text-[#14213D] outline-none focus:border-[#FCA311]";
 
 function openDateField(event: MouseEvent<HTMLDivElement>) {
   const input = event.currentTarget.querySelector("input[type='date']");
@@ -57,50 +63,55 @@ export function CustomerReturnsReportClient() {
   const [dateTo, setDateTo] = useState(cairoTodayYmd());
   const [kind, setKind] = useState<ReportKind>("all");
   const [source, setSource] = useState<ReportSource>("desk");
+  const [query, setQuery] = useState("");
   const [rows, setRows] = useState<ReportRow[]>([]);
   const [count, setCount] = useState(0);
   const [loading, setLoading] = useState(true);
   const [message, setMessage] = useState("");
 
-  const load = useCallback(async (from: string, to: string, nextKind: ReportKind, nextSource: ReportSource) => {
-    setLoading(true);
-    setMessage("");
-    const qs = new URLSearchParams({ from, to, kind: nextKind, source: nextSource });
-    try {
-      const res = await fetch(`/api/cs/customer-returns-report?${qs}`);
-      const data = (await res.json()) as {
-        message?: string;
-        dateFrom?: string;
-        dateTo?: string;
-        kind?: ReportKind;
-        source?: ReportSource;
-        count?: number;
-        rows?: ReportRow[];
-      };
-      if (!res.ok) {
-        setMessage(data.message || "تعذر التحميل.");
+  const load = useCallback(
+    async (from: string, to: string, nextKind: ReportKind, nextSource: ReportSource, nextQ: string) => {
+      setLoading(true);
+      setMessage("");
+      const qs = new URLSearchParams({ from, to, kind: nextKind, source: nextSource });
+      if (nextQ.trim()) qs.set("q", nextQ.trim());
+      try {
+        const res = await fetch(`/api/cs/customer-returns-report?${qs}`);
+        const data = (await res.json()) as {
+          message?: string;
+          dateFrom?: string;
+          dateTo?: string;
+          kind?: ReportKind;
+          source?: ReportSource;
+          count?: number;
+          rows?: ReportRow[];
+        };
+        if (!res.ok) {
+          setMessage(data.message || "تعذر التحميل.");
+          setRows([]);
+          setCount(0);
+          setLoading(false);
+          return;
+        }
+        if (data.dateFrom) setDateFrom(data.dateFrom);
+        if (data.dateTo) setDateTo(data.dateTo);
+        if (data.kind === "return" || data.kind === "exchange" || data.kind === "all") setKind(data.kind);
+        if (data.source === "desk" || data.source === "bosta") setSource(data.source);
+        const nextRows = data.rows || [];
+        setRows(nextRows);
+        setCount(typeof data.count === "number" ? data.count : nextRows.length);
+      } catch {
+        setMessage("تعذر التحميل.");
         setRows([]);
         setCount(0);
-        setLoading(false);
-        return;
       }
-      if (data.dateFrom) setDateFrom(data.dateFrom);
-      if (data.dateTo) setDateTo(data.dateTo);
-      if (data.kind === "return" || data.kind === "exchange" || data.kind === "all") setKind(data.kind);
-      if (data.source === "desk" || data.source === "bosta") setSource(data.source);
-      const nextRows = data.rows || [];
-      setRows(nextRows);
-      setCount(typeof data.count === "number" ? data.count : nextRows.length);
-    } catch {
-      setMessage("تعذر التحميل.");
-      setRows([]);
-      setCount(0);
-    }
-    setLoading(false);
-  }, []);
+      setLoading(false);
+    },
+    [],
+  );
 
   useEffect(() => {
-    void load(cairoTodayYmd(), cairoTodayYmd(), "all", "desk");
+    void load(cairoTodayYmd(), cairoTodayYmd(), "all", "desk", "");
   }, [load]);
 
   return (
@@ -108,7 +119,7 @@ export function CustomerReturnsReportClient() {
       <div>
         <h1 className="text-2xl font-extrabold text-[#14213D]">استرجاع واستبدال العملاء</h1>
         <p className="text-sm font-bold text-[#14213D]/70">
-          فلتر استرجاع أو استبدال، من أوردرات الاستقبال أو مباشرة من منصة بوسطة حسب التاريخ.
+          فلتر استرجاع/استبدال وبحث بالموديل. مصدر «منصة بوسطة مباشرة» يجيب من سيستم بوسطة مش من تكت الاستقبال.
         </p>
       </div>
 
@@ -148,12 +159,22 @@ export function CustomerReturnsReportClient() {
           aria-label="المصدر"
         >
           <option value="desk">أوردرات الاستقبال</option>
-          <option value="bosta">منصة بوسطة</option>
+          <option value="bosta">منصة بوسطة مباشرة</option>
         </select>
+        <input
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === "Enter") void load(dateFrom, dateTo, kind, source, query);
+          }}
+          placeholder="بحث: اسم/موديل/SKU/أوردر"
+          className={SEARCH_CONTROL}
+          aria-label="بحث الموديل"
+        />
         <button
           type="button"
           disabled={loading}
-          onClick={() => void load(dateFrom, dateTo, kind, source)}
+          onClick={() => void load(dateFrom, dateTo, kind, source, query)}
           className="h-9 rounded-lg bg-[#14213D] px-3 text-xs font-extrabold text-white disabled:opacity-60"
         >
           {loading ? "جاري التحميل…" : "عرض"}
@@ -164,12 +185,14 @@ export function CustomerReturnsReportClient() {
       {message ? <p className="rounded-xl bg-red-50 px-3 py-2 text-sm font-bold text-red-800">{message}</p> : null}
 
       <div className="overflow-x-auto rounded-2xl bg-white shadow ring-1 ring-[#14213D]/10">
-        <table className="min-w-[1200px] w-full border-collapse text-right text-sm">
+        <table className="min-w-[1400px] w-full border-collapse text-right text-sm">
           <thead className="bg-[#F5F5F0] text-xs font-extrabold text-[#14213D]">
             <tr>
               <th className="border border-black/10 px-2 py-2">الأب / الفرع</th>
               <th className="border border-black/10 px-2 py-2">العميل</th>
+              <th className="border border-black/10 px-2 py-2">المنتج / الموديل</th>
               <th className="border border-black/10 px-2 py-2">النوع</th>
+              <th className="border border-black/10 px-2 py-2">المصدر</th>
               <th className="border border-black/10 px-2 py-2">الشركة</th>
               <th className="border border-black/10 px-2 py-2">التتبع</th>
               <th className="border border-black/10 px-2 py-2">حالة المسار</th>
@@ -215,7 +238,26 @@ export function CustomerReturnsReportClient() {
                       </div>
                     ) : null}
                   </td>
+                  <td className="border border-black/10 px-2 py-2 font-bold">
+                    {row.productNames || "—"}
+                    {row.productSkus ? (
+                      <div className="text-[11px] font-bold text-[#14213D]/60" dir="ltr">
+                        {row.productSkus}
+                      </div>
+                    ) : null}
+                  </td>
                   <td className="border border-black/10 px-2 py-2 font-bold">{row.kindLabel}</td>
+                  <td className="border border-black/10 px-2 py-2 font-bold">
+                    <span
+                      className={`inline-block rounded px-1.5 py-0.5 text-[10px] font-extrabold ${
+                        source === "bosta" || row.sourceLabel?.includes("بوسطة")
+                          ? "bg-[#0D9488]/15 text-[#0F766E]"
+                          : "bg-[#14213D]/10 text-[#14213D]"
+                      }`}
+                    >
+                      {row.sourceLabel || (source === "bosta" ? "منصة بوسطة مباشرة" : "أوردرات الاستقبال")}
+                    </span>
+                  </td>
                   <td className="border border-black/10 px-2 py-2 font-bold">{row.shippingLabel}</td>
                   <td className="border border-black/10 px-2 py-2 font-bold" dir="ltr">
                     {row.trackingNumber || "—"}
@@ -253,7 +295,7 @@ export function CustomerReturnsReportClient() {
               ))
             ) : (
               <tr>
-                <td colSpan={9} className="px-3 py-8 text-center text-sm font-bold text-[#14213D]/50">
+                <td colSpan={11} className="px-3 py-8 text-center text-sm font-bold text-[#14213D]/50">
                   {loading ? "جاري التحميل…" : "مفيش صفوف في المدى."}
                 </td>
               </tr>

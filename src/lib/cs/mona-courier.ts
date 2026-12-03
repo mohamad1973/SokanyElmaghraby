@@ -233,7 +233,12 @@ function cardFrom(row: OrderRow, answers: AnswerRow[]): MonaOrderCard {
       .map((item) => String(item.name || "").trim())
       .filter(Boolean)
       .join("، "),
-    isLarge: (official === "delivered" || outcome === "delivered") && Boolean(row.monaIsLarge),
+    isLarge:
+      (official === "delivered" ||
+        official === "refused" ||
+        outcome === "delivered" ||
+        (!official && outcome === "refused")) &&
+      Boolean(row.monaIsLarge),
     fulfillmentKind:
       row.fulfillmentKind === "exchange" || snap.fulfillmentKind === "exchange"
         ? "exchange"
@@ -561,11 +566,14 @@ function ledgerOf(
   return couriers.map((courier) => {
     const mine = cards.filter((card) => card.courierId === Number(courier.id));
     const delivered = mine.filter((card) => card.official === "delivered");
+    const feeCards = mine.filter(
+      (card) => card.official === "delivered" || isAccountingRefused(card),
+    );
     const goods = mine
       .filter((card) => !isAccountingRefused(card))
       .reduce((sum, card) => sum + card.cashAmount, 0);
     const collected = delivered.reduce((sum, card) => sum + monaSheetNet(card), 0);
-    const fee = delivered.reduce((sum, card) => sum + (card.isLarge ? MONA_LARGE_FEE : MONA_COURIER_FEE), 0);
+    const fee = feeCards.reduce((sum, card) => sum + (card.isLarge ? MONA_LARGE_FEE : MONA_COURIER_FEE), 0);
     const paid = remitted.get(courier.id) || 0;
     const adjust = adjusts.get(Number(courier.id));
     const invoiceCollected = collected;
@@ -805,7 +813,11 @@ export async function markMonaSupervisorResult(confirmationId: number, result: O
     LIMIT 1
   `;
   if (!rows[0]) return { ok: false as const, message: "الأوردر مش من أوردرات المشرفة." };
-  const keepLarge = rows[0].monaOutcome === "delivered" || result === "delivered";
+  const keepLarge =
+    rows[0].monaOutcome === "delivered" ||
+    rows[0].monaOutcome === "refused" ||
+    result === "delivered" ||
+    result === "refused";
   if (!result) {
     await prisma.$executeRaw`
       UPDATE CsOrderConfirmation
@@ -845,10 +857,13 @@ export async function markMonaLarge(confirmationId: number, isLarge: boolean) {
     UPDATE CsOrderConfirmation
     SET monaIsLarge = ${isLarge}
     WHERE id = ${confirmationId}
-      AND (monaSupervisorResult = 'delivered' OR monaOutcome = 'delivered')
+      AND (
+        monaSupervisorResult IN ('delivered', 'refused')
+        OR monaOutcome IN ('delivered', 'refused')
+      )
       AND (monaCourierId IS NOT NULL OR monaOutcome = 'postponed')
   `;
-  if (!Number(changed)) return { ok: false as const, message: "كبير يتسجل مع تم بنجاح فقط." };
+  if (!Number(changed)) return { ok: false as const, message: "كبير يتسجل مع تم بنجاح أو الرفض فقط." };
   return { ok: true as const, message: "اتسجل في الحسابات." };
 }
 
