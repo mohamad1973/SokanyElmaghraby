@@ -491,6 +491,7 @@
 
 | الموضوع | ماذا فُعل | Commit / ملفات |
 |---------|-----------|----------------|
+| حذف مخزون معيب أونلاين | زر حذف لسطر STK قبل تقييم الفني؛ يشيل Capture/Review/Product | `unsold-stock-intake.ts`, `maintenance/returns`, `maintenance-panels.tsx` |
 | رفض=75 + بحث موديل + صنف مكتوب | أجر رفض عيد/مؤمن 75/100؛ بحث موديل في تقرير الاسترجاع؛ اسم مكتوب في الاستبدال؛ مصدر بوسطة مباشر | `mona-*`, `customer-returns-report*`, `fulfillment-panel.tsx` |
 | تقرير استرجاع/استبدال: نوع + بوسطة | فلتر استرجاع/استبدال؛ مصدر أوردرات الاستقبال أو منصة بوسطة (type 25/30) | `customer-returns-report*`, `bosta-client.ts` |
 | عيد/مؤمن: شيل المؤجل + قفل بعد الرفض | إزالة عمود/زر/خيار المؤجل من الحساب؛ بعد رفض الاستلام يظهر الرفض فقط؛ API يرفض postponed | `mona-client.tsx`, `mona-courier.ts`, `mona-couriers/route.ts` |

@@ -27,7 +27,7 @@ import {
   maintenanceRange,
 } from "@/lib/cs/maintenance-returns";
 import { cairoTodayYmd } from "@/lib/cs/order-window";
-import { registerUnsoldStockDefects } from "@/lib/cs/unsold-stock-intake";
+import { deleteUnsoldStockLine, registerUnsoldStockDefects } from "@/lib/cs/unsold-stock-intake";
 import { loadScTicketById } from "@/lib/cs/sc-intake";
 import { requireCsSession } from "@/lib/session-guards";
 
@@ -308,6 +308,15 @@ export async function POST(request: Request) {
         defect: String(body?.defect || "manufacturing"),
         defectOther: String(body?.defectOther || ""),
       });
+      if (!result.ok) return NextResponse.json({ message: result.message }, { status: 400 });
+      return NextResponse.json(result);
+    }
+
+    if (action === "unsold-stock-delete") {
+      if (!(viewer.isMaintenance || viewer.isAdmin)) {
+        return NextResponse.json({ message: "غير مصرح." }, { status: 403 });
+      }
+      const result = await deleteUnsoldStockLine(String(body?.trackingNumber || ""));
       if (!result.ok) return NextResponse.json({ message: result.message }, { status: 400 });
       return NextResponse.json(result);
     }

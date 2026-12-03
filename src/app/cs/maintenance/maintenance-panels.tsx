@@ -1306,6 +1306,7 @@ export function UnsoldStockPanel({
   const [note, setNote] = useState("");
   const [searching, setSearching] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [deletingTracking, setDeletingTracking] = useState("");
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
 
@@ -1427,6 +1428,37 @@ export function UnsoldStockPanel({
       setError("تعذر تسجيل المخزون المعيب.");
     } finally {
       setSaving(false);
+    }
+  }
+
+  async function removeLine(row: PanelRow) {
+    const tracking = String(row.trackingNumber || "").trim();
+    if (!tracking) return;
+    if (row.review?.grade) {
+      setError("ممنوع الحذف بعد تقييم الفني.");
+      return;
+    }
+    if (!window.confirm(`تشيل القطعة ${tracking} من مخزون معيب؟`)) return;
+    setDeletingTracking(tracking);
+    setError("");
+    setNotice("");
+    try {
+      const response = await fetch("/api/cs/maintenance/returns", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "unsold-stock-delete", trackingNumber: tracking }),
+      });
+      const body = (await response.json()) as { message?: string };
+      if (!response.ok) {
+        setError(body.message || "تعذر حذف السطر.");
+        return;
+      }
+      setNotice(body.message || "اتشال السطر.");
+      onChanged();
+    } catch {
+      setError("تعذر حذف السطر.");
+    } finally {
+      setDeletingTracking("");
     }
   }
 
@@ -1583,11 +1615,23 @@ export function UnsoldStockPanel({
                     {row.note ? ` · ملاحظة: ${row.note}` : ""}
                   </p>
                 </div>
-                <div className="text-xs font-extrabold text-[#14213D]">
+                <div className="flex flex-col items-end gap-2 text-xs font-extrabold text-[#14213D]">
                   <span className="rounded-full bg-[#FCA311] px-2 py-0.5 text-black">
                     {originBadgeLabel("unsold_stock")}
                   </span>
-                  <p className="mt-1">{row.day || "—"}</p>
+                  <p>{row.day || "—"}</p>
+                  {row.review?.grade ? (
+                    <span className="text-[11px] font-bold text-[#14213D]/55">بعد التقييم — مفيش حذف</span>
+                  ) : (
+                    <button
+                      type="button"
+                      disabled={deletingTracking === row.trackingNumber}
+                      onClick={() => void removeLine(row)}
+                      className="rounded-full border border-red-200 px-3 py-1 text-[11px] font-extrabold text-red-700 disabled:opacity-50"
+                    >
+                      {deletingTracking === row.trackingNumber ? "جارٍ الحذف…" : "حذف"}
+                    </button>
+                  )}
                 </div>
               </div>
             ))}

@@ -154,3 +154,69 @@ export async function registerUnsoldStockDefects(input: {
 
   return { ok: true as const, count: trackings.length, trackings };
 }
+
+/** Remove a mistaken unsold-stock unit before tech grading. */
+export async function deleteUnsoldStockLine(trackingNumberInput: string) {
+  const prisma = getPrismaClient();
+  if (!prisma) return { ok: false as const, message: "قاعدة البيانات غير متصلة." };
+
+  const trackingNumber = String(trackingNumberInput || "").trim().slice(0, 64);
+  if (!trackingNumber) return { ok: false as const, message: "رقم التتبع ناقص." };
+
+  await ensureMaintenanceLifecycleColumns();
+  await ensureBostaReturnCaptureTable();
+  await ensureBostaReturnReviewTable();
+  await ensureBostaReturnProductTable();
+
+  const captures = await prisma.$queryRawUnsafe<Array<{ source: string | null }>>(
+    `SELECT \`source\` FROM \`CsBostaReturnCapture\` WHERE \`trackingNumber\` = ? LIMIT 1`,
+    trackingNumber,
+  );
+  const capture = captures[0];
+  if (!capture) return { ok: false as const, message: "السطر مش موجود." };
+  if (String(capture.source || "").trim() !== "unsold_stock") {
+    return { ok: false as const, message: "الحذف لمخزون معيب (مخزن أونلاين) فقط." };
+  }
+
+  const graded = await prisma.$queryRawUnsafe<Array<{ n: number }>>(
+    `SELECT 1 AS n FROM \`CsBostaReturnReview\`
+      WHERE \`trackingNumber\` = ? AND \`gradedAt\` IS NOT NULL
+      LIMIT 1`,
+    trackingNumber,
+  );
+  if (graded[0]) {
+    return { ok: false as const, message: "ممنوع الحذف بعد تقييم الفني." };
+  }
+  const gradedProduct = await prisma.$queryRawUnsafe<Array<{ n: number }>>(
+    `SELECT 1 AS n FROM \`CsBostaReturnProduct\`
+      WHERE \`trackingNumber\` = ? AND \`gradedAt\` IS NOT NULL
+      LIMIT 1`,
+    trackingNumber,
+  );
+  if (gradedProduct[0]) {
+    return { ok: false as const, message: "ممنوع الحذف بعد تقييم الفني." };
+  }
+
+  await prisma.$executeRawUnsafe(
+    `DELETE FROM \`CsBostaReturnProduct\` WHERE \`trackingNumber\` = ?`,
+    trackingNumber,
+  );
+  await prisma.$executeRawUnsafe(
+    `DELETE FROM \`CsBostaReturnReview\` WHERE \`trackingNumber\` = ?`,
+    trackingNumber,
+  );
+  try {
+    await prisma.$executeRawUnsafe(
+      `DELETE FROM \`CsReturnTrackEvent\` WHERE \`trackingNumber\` = ?`,
+      trackingNumber,
+    );
+  } catch {
+    // Track table may be missing on older DBs.
+  }
+  await prisma.$executeRawUnsafe(
+    `DELETE FROM \`CsBostaReturnCapture\` WHERE \`trackingNumber\` = ? AND \`source\` = 'unsold_stock'`,
+    trackingNumber,
+  );
+
+  return { ok: true as const, message: "اتشال السطر من مخزون معيب.", trackingNumber };
+}
