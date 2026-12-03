@@ -2344,6 +2344,108 @@ export async function listBostaHeadingReturns(): Promise<
   return { ok: true, rows };
 }
 
+export type BostaReturnExchangeDelivery = {
+  trackingNumber: string;
+  kind: "return" | "exchange";
+  customerName: string;
+  phone: string;
+  businessReference: string;
+  statusLabel: string;
+  eventAt: string;
+  updatedAt: string;
+};
+
+function returnExchangeEventAt(row: Record<string, unknown>) {
+  return returnReceivedAt(row) || String(row.updatedAt || "").trim() || rowCreatedAt(row);
+}
+
+/**
+ * CRP (25) / Exchange (30) deliveries from Bosta within a Cairo YMD range.
+ * Searches by type + return-related states, then filters kind/date client-side.
+ */
+export async function listBostaReturnExchangeDeliveries(input: {
+  from: string;
+  to: string;
+  kind?: "return" | "exchange" | "all";
+}): Promise<{ ok: true; rows: BostaReturnExchangeDelivery[] } | { ok: false; message: string }> {
+  const from = String(input.from || "").trim();
+  const to = String(input.to || "").trim();
+  const kindFilter = input.kind === "return" || input.kind === "exchange" ? input.kind : "all";
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(from) || !/^\d{4}-\d{2}-\d{2}$/.test(to)) {
+    return { ok: false, message: "فترة التاريخ غير صحيحة." };
+  }
+
+  const { isWithinCairoDateRange } = await import("@/lib/cs/order-window");
+  const dateBody = {
+    dateFrom: from,
+    dateTo: to,
+    fromDate: from,
+    toDate: to,
+    startDate: from,
+    endDate: to,
+    updatedAtStart: from,
+    updatedAtEnd: to,
+  };
+  const typeCodes =
+    kindFilter === "exchange" ? ["30"] : kindFilter === "return" ? ["25"] : ["25", "30"];
+  const searchBodies: Array<Record<string, unknown>> = [
+    { typeCodes, types: typeCodes.map(Number), pageLimit: 50, ...dateBody },
+    { stateCodes: [HEADING_TO_YOU_CODE], pageLimit: 50, ...dateBody },
+    { state: 46, stateCodes: ["46"], states: [46, "46", "returned_to_business"], pageLimit: 50, ...dateBody },
+  ];
+
+  const seen = new Set<string>();
+  const collected: Record<string, unknown>[] = [];
+  let failure = "";
+
+  for (const body of searchBodies) {
+    for (let page = 0; page < 12; page += 1) {
+      const searched = await bostaFetch("/deliveries/search", {
+        method: "POST",
+        body: JSON.stringify({ ...body, pageNumber: page, page: page + 1, limit: body.pageLimit }),
+      });
+      if (!searched.ok) {
+        if (!collected.length) failure = searched.message;
+        break;
+      }
+      const batch = deliveryRecords(searched.data);
+      for (const row of batch) {
+        const trackingNumber = rowTracking(row) || "";
+        if (!trackingNumber || seen.has(trackingNumber)) continue;
+        seen.add(trackingNumber);
+        collected.push(row);
+      }
+      if (batch.length < Number(body.pageLimit || 50)) break;
+    }
+  }
+
+  const rows: BostaReturnExchangeDelivery[] = [];
+  for (const row of collected) {
+    const kind = headingKind(row);
+    if (kind !== "return" && kind !== "exchange") continue;
+    if (kindFilter !== "all" && kind !== kindFilter) continue;
+    const trackingNumber = rowTracking(row) || "";
+    if (!trackingNumber) continue;
+    const eventAt = returnExchangeEventAt(row);
+    if (!eventAt || !isWithinCairoDateRange(eventAt, from, to)) continue;
+    const status = readBostaStatus(row) || "";
+    rows.push({
+      trackingNumber,
+      kind,
+      customerName: rowName(row).trim(),
+      phone: rowPhone(row),
+      businessReference: rowBusinessReference(row),
+      statusLabel: getBostaStatusLabelAr(status),
+      eventAt,
+      updatedAt: String(row.updatedAt || "").trim(),
+    });
+  }
+
+  if (!rows.length && failure) return { ok: false, message: failure };
+  rows.sort((a, b) => Date.parse(b.eventAt || "0") - Date.parse(a.eventAt || "0"));
+  return { ok: true, rows };
+}
+
 export async function fetchCsBostaDelivery(trackingNumber: string) {
   const business = await bostaFetch(`/deliveries/business/${encodeURIComponent(trackingNumber)}`);
   if (business.ok) return business;

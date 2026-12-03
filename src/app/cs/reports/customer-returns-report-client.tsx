@@ -5,6 +5,9 @@ import { useCallback, useEffect, useState, type MouseEvent } from "react";
 
 import { cairoTodayYmd, formatCairoOrderDateTime } from "@/lib/cs/order-window";
 
+type ReportKind = "all" | "return" | "exchange";
+type ReportSource = "desk" | "bosta";
+
 type ReportRow = {
   confirmationId: number;
   wooOrderNumber: string;
@@ -30,6 +33,9 @@ type ReportRow = {
 const DATE_CONTROL =
   "h-9 min-w-[11rem] rounded-lg border border-[#E5E5E5] bg-[#F5F5F0] px-2.5 text-xs font-bold text-[#14213D] outline-none focus:border-[#FCA311]";
 
+const SELECT_CONTROL =
+  "h-9 rounded-lg border border-[#E5E5E5] bg-[#F5F5F0] px-2.5 text-xs font-bold text-[#14213D] outline-none focus:border-[#FCA311]";
+
 function openDateField(event: MouseEvent<HTMLDivElement>) {
   const input = event.currentTarget.querySelector("input[type='date']");
   if (!(input instanceof HTMLInputElement)) return;
@@ -41,24 +47,33 @@ function openDateField(event: MouseEvent<HTMLDivElement>) {
   }
 }
 
+function rowKey(row: ReportRow) {
+  if (row.confirmationId > 0) return `c-${row.confirmationId}`;
+  return `t-${row.trackingNumber || row.wooOrderNumber}-${row.kind}`;
+}
+
 export function CustomerReturnsReportClient() {
   const [dateFrom, setDateFrom] = useState(cairoTodayYmd());
   const [dateTo, setDateTo] = useState(cairoTodayYmd());
+  const [kind, setKind] = useState<ReportKind>("all");
+  const [source, setSource] = useState<ReportSource>("desk");
   const [rows, setRows] = useState<ReportRow[]>([]);
   const [count, setCount] = useState(0);
   const [loading, setLoading] = useState(true);
   const [message, setMessage] = useState("");
 
-  const load = useCallback(async (from: string, to: string) => {
+  const load = useCallback(async (from: string, to: string, nextKind: ReportKind, nextSource: ReportSource) => {
     setLoading(true);
     setMessage("");
-    const qs = new URLSearchParams({ from, to });
+    const qs = new URLSearchParams({ from, to, kind: nextKind, source: nextSource });
     try {
       const res = await fetch(`/api/cs/customer-returns-report?${qs}`);
       const data = (await res.json()) as {
         message?: string;
         dateFrom?: string;
         dateTo?: string;
+        kind?: ReportKind;
+        source?: ReportSource;
         count?: number;
         rows?: ReportRow[];
       };
@@ -71,6 +86,8 @@ export function CustomerReturnsReportClient() {
       }
       if (data.dateFrom) setDateFrom(data.dateFrom);
       if (data.dateTo) setDateTo(data.dateTo);
+      if (data.kind === "return" || data.kind === "exchange" || data.kind === "all") setKind(data.kind);
+      if (data.source === "desk" || data.source === "bosta") setSource(data.source);
       const nextRows = data.rows || [];
       setRows(nextRows);
       setCount(typeof data.count === "number" ? data.count : nextRows.length);
@@ -83,7 +100,7 @@ export function CustomerReturnsReportClient() {
   }, []);
 
   useEffect(() => {
-    void load(cairoTodayYmd(), cairoTodayYmd());
+    void load(cairoTodayYmd(), cairoTodayYmd(), "all", "desk");
   }, [load]);
 
   return (
@@ -91,7 +108,7 @@ export function CustomerReturnsReportClient() {
       <div>
         <h1 className="text-2xl font-extrabold text-[#14213D]">استرجاع واستبدال العملاء</h1>
         <p className="text-sm font-bold text-[#14213D]/70">
-          أوردرات الاسترجاع/الاستبدال حسب تاريخ إنشاء الفرع، مع مسار التتبع وحالة المرتد النقدي إن وُجد.
+          فلتر استرجاع أو استبدال، من أوردرات الاستقبال أو مباشرة من منصة بوسطة حسب التاريخ.
         </p>
       </div>
 
@@ -114,10 +131,29 @@ export function CustomerReturnsReportClient() {
             className="h-full min-w-0 flex-1 cursor-pointer border-0 bg-transparent p-0 text-xs font-bold text-[#14213D] outline-none"
           />
         </div>
+        <select
+          value={kind}
+          onChange={(e) => setKind(e.target.value as ReportKind)}
+          className={SELECT_CONTROL}
+          aria-label="النوع"
+        >
+          <option value="all">الكل</option>
+          <option value="return">استرجاع</option>
+          <option value="exchange">استبدال</option>
+        </select>
+        <select
+          value={source}
+          onChange={(e) => setSource(e.target.value as ReportSource)}
+          className={SELECT_CONTROL}
+          aria-label="المصدر"
+        >
+          <option value="desk">أوردرات الاستقبال</option>
+          <option value="bosta">منصة بوسطة</option>
+        </select>
         <button
           type="button"
           disabled={loading}
-          onClick={() => void load(dateFrom, dateTo)}
+          onClick={() => void load(dateFrom, dateTo, kind, source)}
           className="h-9 rounded-lg bg-[#14213D] px-3 text-xs font-extrabold text-white disabled:opacity-60"
         >
           {loading ? "جاري التحميل…" : "عرض"}
@@ -145,11 +181,15 @@ export function CustomerReturnsReportClient() {
           <tbody>
             {rows.length ? (
               rows.map((row) => (
-                <tr key={row.confirmationId} className="border-t border-black/5">
+                <tr key={rowKey(row)} className="border-t border-black/5">
                   <td className="border border-black/10 px-2 py-2 font-extrabold">
-                    <Link href={`/cs/orders/${row.confirmationId}`} className="text-[#0D9488] underline">
-                      #{row.wooOrderNumber}
-                    </Link>
+                    {row.confirmationId > 0 ? (
+                      <Link href={`/cs/orders/${row.confirmationId}`} className="text-[#0D9488] underline">
+                        #{row.wooOrderNumber}
+                      </Link>
+                    ) : (
+                      <span>#{row.wooOrderNumber || "—"}</span>
+                    )}
                     {row.parentWooOrderNumber ? (
                       <div className="text-[11px] font-bold text-[#14213D]/65">
                         أب #{row.parentWooOrderNumber}

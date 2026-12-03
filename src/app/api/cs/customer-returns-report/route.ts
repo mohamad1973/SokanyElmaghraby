@@ -26,7 +26,9 @@ export async function GET(request: Request) {
     const url = new URL(request.url);
     const from = url.searchParams.get("from") || undefined;
     const to = url.searchParams.get("to") || undefined;
-    const report = await getCustomerReturnsReport(from, to);
+    const kind = url.searchParams.get("kind") || undefined;
+    const source = url.searchParams.get("source") || undefined;
+    const report = await getCustomerReturnsReport({ dateFrom: from, dateTo: to, kind, source });
     if (!report.ok) return NextResponse.json({ message: report.message }, { status: 503 });
     return NextResponse.json(report);
   } catch (error) {

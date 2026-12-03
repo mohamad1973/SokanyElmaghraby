@@ -5,6 +5,10 @@ import { cairoTodayYmd, cairoYmdBounds, cairoYmdFromIso } from "@/lib/cs/order-w
 import { getReturnTrackLine, RETURN_STAGE_LABEL } from "@/lib/cs/return-track";
 import { cashRefundStatusLabel } from "@/lib/cs/sc-cash-payout-labels";
 import { getPrismaClient } from "@/lib/db";
+import { listBostaReturnExchangeDeliveries } from "@/lib/shipping/bosta-client";
+
+export type CustomerReturnsReportKind = "all" | "return" | "exchange";
+export type CustomerReturnsReportSource = "desk" | "bosta";
 
 export type CustomerReturnsReportRow = {
   confirmationId: number;
@@ -28,8 +32,25 @@ export type CustomerReturnsReportRow = {
   ticketId: number | null;
 };
 
+export type CustomerReturnsReportInput = {
+  dateFrom?: string;
+  dateTo?: string;
+  kind?: string;
+  source?: string;
+};
+
 function isYmd(value?: string): value is string {
   return Boolean(value && /^\d{4}-\d{2}-\d{2}$/.test(value));
+}
+
+function parseKind(value?: string): CustomerReturnsReportKind {
+  const raw = String(value || "").trim().toLowerCase();
+  if (raw === "return" || raw === "exchange") return raw;
+  return "all";
+}
+
+function parseSource(value?: string): CustomerReturnsReportSource {
+  return String(value || "").trim().toLowerCase() === "bosta" ? "bosta" : "desk";
 }
 
 function snapshotOf(snapshot: unknown): Record<string, unknown> | null {
@@ -84,17 +105,29 @@ async function mapPool<T, R>(items: T[], concurrency: number, fn: (item: T) => P
   return results;
 }
 
-export async function getCustomerReturnsReport(dateFromInput?: string, dateToInput?: string) {
+function normalizeOrderRef(value: string | null | undefined) {
+  return String(value || "")
+    .trim()
+    .replace(/^#/, "");
+}
+
+async function getDeskCustomerReturnsReport(
+  dateFrom: string,
+  dateTo: string,
+  kind: CustomerReturnsReportKind,
+) {
   const prisma = getPrismaClient();
   if (!prisma) return { ok: false as const, message: "قاعدة البيانات غير متصلة." };
-  await ensureCsTables();
 
-  const dateFrom = isYmd(dateFromInput) ? dateFromInput : cairoTodayYmd();
-  let dateTo = isYmd(dateToInput) ? dateToInput : dateFrom;
-  if (dateTo < dateFrom) dateTo = dateFrom;
   const fromBounds = cairoYmdBounds(dateFrom);
   const toBounds = cairoYmdBounds(dateTo);
   if (!fromBounds || !toBounds) return { ok: false as const, message: "تاريخ غير صالح." };
+
+  const kindSql =
+    kind === "return" || kind === "exchange"
+      ? "AND c.fulfillmentKind = ?"
+      : "AND c.fulfillmentKind IN ('return', 'exchange')";
+  const kindParams = kind === "return" || kind === "exchange" ? [kind] : [];
 
   const rows = await prisma.$queryRawUnsafe<
     Array<{
@@ -128,11 +161,13 @@ export async function getCustomerReturnsReport(dateFromInput?: string, dateToInp
       FROM CsOrderConfirmation c
       LEFT JOIN CsOrderConfirmation p ON p.id = c.parentConfirmationId
       LEFT JOIN ScTicket t ON t.confirmationId = c.id
-      WHERE c.fulfillmentKind IN ('return', 'exchange')
+      WHERE 1=1
+        ${kindSql}
         AND c.createdAt >= ?
         AND c.createdAt < ?
       ORDER BY c.createdAt DESC, c.id DESC
       LIMIT 2000`,
+    ...kindParams,
     fromBounds.start,
     toBounds.endExclusive,
   );
@@ -151,7 +186,7 @@ export async function getCustomerReturnsReport(dateFromInput?: string, dateToInp
 
   const mapped: CustomerReturnsReportRow[] = rows.map((row, index) => {
     const snap = snapshotOf(row.customerSnapshot) || {};
-    const kind: "return" | "exchange" =
+    const rowKind: "return" | "exchange" =
       String(row.fulfillmentKind || "").trim() === "exchange" ? "exchange" : "return";
     const createdAt = isoOrNull(row.createdAt);
     const parentFromSnap = String(snap.parentWooOrderNumber || "").trim();
@@ -177,10 +212,12 @@ export async function getCustomerReturnsReport(dateFromInput?: string, dateToInp
       parentConfirmationId: row.parentConfirmationId == null ? null : Number(row.parentConfirmationId),
       customerName: String(snap.customerName || "").trim() || "—",
       phone: String(snap.phone || "").trim() === "null" ? "" : String(snap.phone || "").trim(),
-      kind,
-      kindLabel: kind === "exchange" ? "استبدال" : "استرجاع",
+      kind: rowKind,
+      kindLabel: rowKind === "exchange" ? "استبدال" : "استرجاع",
       shippingLabel: shippingLabelOf(row.shippingCompany),
-      trackingNumber: String(row.trackingNumber || (track && "trackingNumber" in track ? track.trackingNumber : "") || "").trim(),
+      trackingNumber: String(
+        row.trackingNumber || (track && "trackingNumber" in track ? track.trackingNumber : "") || "",
+      ).trim(),
       trackStage,
       trackStageLabel: String(trackStageLabel || "—"),
       createdAt,
@@ -197,7 +234,163 @@ export async function getCustomerReturnsReport(dateFromInput?: string, dateToInp
     ok: true as const,
     dateFrom,
     dateTo,
+    kind,
+    source: "desk" as const,
     count: mapped.length,
     rows: mapped,
   };
+}
+
+async function getBostaCustomerReturnsReport(
+  dateFrom: string,
+  dateTo: string,
+  kind: CustomerReturnsReportKind,
+) {
+  const listed = await listBostaReturnExchangeDeliveries({
+    from: dateFrom,
+    to: dateTo,
+    kind,
+  });
+  if (!listed.ok) return { ok: false as const, message: listed.message };
+
+  const prisma = getPrismaClient();
+  type LinkedConfirmation = {
+    id: number;
+    wooOrderNumber: string;
+    parentConfirmationId: number | null;
+    parentWooOrderNumber: string | null;
+    ticketId: number | null;
+    cashRefundStatus: string | null;
+    cashRefundNet: unknown;
+  };
+  const trackings = listed.rows.map((row) => row.trackingNumber).filter(Boolean);
+  const refs = listed.rows.map((row) => normalizeOrderRef(row.businessReference)).filter(Boolean);
+  const matchByTracking = new Map<string, LinkedConfirmation>();
+  const matchByOrder = new Map<string, LinkedConfirmation>();
+
+  if (prisma && (trackings.length || refs.length)) {
+    await ensureCsTables();
+    const trackingMarks = trackings.map(() => "?").join(", ");
+    const refMarks = refs.map(() => "?").join(", ");
+    const clauses: string[] = [];
+    const params: string[] = [];
+    if (trackings.length) {
+      clauses.push(`c.trackingNumber IN (${trackingMarks})`);
+      params.push(...trackings);
+    }
+    if (refs.length) {
+      clauses.push(`c.wooOrderNumber IN (${refMarks})`);
+      params.push(...refs);
+    }
+    if (clauses.length) {
+      const linked = await prisma.$queryRawUnsafe<
+        Array<{
+          id: number;
+          wooOrderNumber: string;
+          trackingNumber: string | null;
+          parentConfirmationId: number | null;
+          parentWooOrderNumber: string | null;
+          ticketId: number | null;
+          cashRefundStatus: string | null;
+          cashRefundNet: unknown;
+        }>
+      >(
+        `SELECT
+            c.id,
+            c.wooOrderNumber,
+            c.trackingNumber,
+            c.parentConfirmationId,
+            p.wooOrderNumber AS parentWooOrderNumber,
+            t.id AS ticketId,
+            t.cashRefundStatus,
+            t.cashRefundNet
+          FROM CsOrderConfirmation c
+          LEFT JOIN CsOrderConfirmation p ON p.id = c.parentConfirmationId
+          LEFT JOIN ScTicket t ON t.confirmationId = c.id
+          WHERE ${clauses.join(" OR ")}
+          LIMIT 4000`,
+        ...params,
+      );
+      for (const row of linked) {
+        const payload = {
+          id: Number(row.id),
+          wooOrderNumber: String(row.wooOrderNumber || ""),
+          parentConfirmationId: row.parentConfirmationId == null ? null : Number(row.parentConfirmationId),
+          parentWooOrderNumber: row.parentWooOrderNumber == null ? null : String(row.parentWooOrderNumber),
+          ticketId: row.ticketId == null ? null : Number(row.ticketId),
+          cashRefundStatus: row.cashRefundStatus,
+          cashRefundNet: row.cashRefundNet,
+        };
+        const tracking = String(row.trackingNumber || "").trim();
+        if (tracking) matchByTracking.set(tracking, payload);
+        const orderNo = normalizeOrderRef(row.wooOrderNumber);
+        if (orderNo) matchByOrder.set(orderNo, payload);
+      }
+    }
+  }
+
+  const mapped: CustomerReturnsReportRow[] = listed.rows.map((row) => {
+    const linked =
+      matchByTracking.get(row.trackingNumber) ||
+      matchByOrder.get(normalizeOrderRef(row.businessReference)) ||
+      null;
+    const createdAt = isoOrNull(row.eventAt) || isoOrNull(row.updatedAt);
+    const cashStatus = String(linked?.cashRefundStatus || "").trim();
+    return {
+      confirmationId: linked?.id || 0,
+      wooOrderNumber: linked?.wooOrderNumber || normalizeOrderRef(row.businessReference) || row.trackingNumber,
+      parentWooOrderNumber: String(linked?.parentWooOrderNumber || "").replace(/^#/, ""),
+      parentConfirmationId: linked?.parentConfirmationId ?? null,
+      customerName: row.customerName || "—",
+      phone: row.phone || "",
+      kind: row.kind,
+      kindLabel: row.kind === "exchange" ? "استبدال" : "استرجاع",
+      shippingLabel: "بوسطة",
+      trackingNumber: row.trackingNumber,
+      trackStage: "",
+      trackStageLabel: row.statusLabel || "—",
+      createdAt,
+      createdDay: createdAt ? cairoYmdFromIso(createdAt) || "" : "",
+      amount: null,
+      cashRefundStatus: cashStatus,
+      cashRefundStatusLabel: cashRefundStatusLabel(cashStatus) || "",
+      cashRefundNet: moneyOrNull(linked?.cashRefundNet),
+      ticketId: linked?.ticketId ?? null,
+    };
+  });
+
+  return {
+    ok: true as const,
+    dateFrom,
+    dateTo,
+    kind,
+    source: "bosta" as const,
+    count: mapped.length,
+    rows: mapped,
+  };
+}
+
+export async function getCustomerReturnsReport(input?: CustomerReturnsReportInput | string, dateToInput?: string) {
+  let dateFromInput: string | undefined;
+  let kindRaw: string | undefined;
+  let sourceRaw: string | undefined;
+  if (typeof input === "string" || input == null) {
+    dateFromInput = input;
+  } else {
+    dateFromInput = input.dateFrom;
+    dateToInput = input.dateTo ?? dateToInput;
+    kindRaw = input.kind;
+    sourceRaw = input.source;
+  }
+
+  const dateFrom = isYmd(dateFromInput) ? dateFromInput : cairoTodayYmd();
+  let dateTo = isYmd(dateToInput) ? dateToInput : dateFrom;
+  if (dateTo < dateFrom) dateTo = dateFrom;
+  const kind = parseKind(kindRaw);
+  const source = parseSource(sourceRaw);
+
+  if (source === "bosta") {
+    return getBostaCustomerReturnsReport(dateFrom, dateTo, kind);
+  }
+  return getDeskCustomerReturnsReport(dateFrom, dateTo, kind);
 }
