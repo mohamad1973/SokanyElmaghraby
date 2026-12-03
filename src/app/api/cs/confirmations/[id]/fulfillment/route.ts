@@ -67,6 +67,8 @@ export async function POST(request: Request, context: Context) {
     governorate?: string | null;
     area?: string | null;
     customerName?: string | null;
+    cityId?: string | null;
+    districtId?: string | null;
   } = {};
   try {
     body = (await request.json()) as typeof body;
@@ -99,6 +101,8 @@ export async function POST(request: Request, context: Context) {
     governorate: body.governorate,
     area: body.area,
     customerName: body.customerName,
+    cityId: body.cityId,
+    districtId: body.districtId,
   });
 
   if (!result.ok) {

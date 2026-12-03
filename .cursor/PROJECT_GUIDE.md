@@ -491,6 +491,7 @@
 
 | الموضوع | ماذا فُعل | Commit / ملفات |
 |---------|-----------|----------------|
+| استبدال الاستقبال قائمة بوسطة | BostaPlaceSelect قبل حفظ/إنشاء؛ districtId مطلوب ونقله لابن الاستبدال | `fulfillment-panel.tsx`, `fulfillment-return.ts` |
 | بني سويف تطبع قاهرة | تجاهل cityId متعارض مع نص المحافظة؛ منع rematch عبر القاهرة الكبرى لغير GCA | `bosta-client.ts` |
 | بوليصة استبدال عدد القطع | itemsCount للاستبدال من خارج فقط (مش خارج+راجع) عشان يظهر 1 | `fulfillment-waybill.ts` |
 | بوليصة استبدال عدد القطع | itemsCount للاستبدال من خارج فقط (مش خارج+راجع) عشان يظهر 1 | `fulfillment-waybill.ts` |

@@ -3,7 +3,14 @@
 import Link from "next/link";
 import { type ReactNode, useEffect, useMemo, useState } from "react";
 
+import { BostaPlaceSelect } from "@/components/cs/bosta-place-select";
 import { SHIPPING_COMPANY_LABEL, type CsChecklistAnswerInput } from "@/lib/cs/checklist";
+import {
+  encodeBostaCityNote,
+  encodeBostaDistrictNote,
+  parseBostaCityId,
+  parseBostaDistrictId,
+} from "@/lib/cs/bosta-place-ids";
 import { listCsAreasForGovernorate, listCsGovernorates } from "@/lib/cs/egypt-areas";
 import { usesSokanyWaybillPrint } from "@/lib/cs/sokany-waybill-types";
 
@@ -665,11 +672,15 @@ export function CsFulfillmentPanel({
   const [partyAddress, setPartyAddress] = useState("");
   const [partyGovernorate, setPartyGovernorate] = useState("");
   const [partyArea, setPartyArea] = useState("");
+  const [partyCityId, setPartyCityId] = useState("");
+  const [partyDistrictId, setPartyDistrictId] = useState("");
   const answerName = String(answers.find((row) => row.itemKey === "customer_name")?.value || "").trim();
   const answerPhone = String(answers.find((row) => row.itemKey === "primary_phone")?.value || "").trim();
   const answerAddress = String(answers.find((row) => row.itemKey === "address_complete")?.value || "").trim();
   const answerGovernorate = String(answers.find((row) => row.itemKey === "governorate_confirm")?.value || "").trim();
   const answerArea = String(answers.find((row) => row.itemKey === "area_confirm")?.value || "").trim();
+  const answerCityId = parseBostaCityId(answers.find((row) => row.itemKey === "governorate_confirm")?.note);
+  const answerDistrictId = parseBostaDistrictId(answers.find((row) => row.itemKey === "area_confirm")?.note);
   const governorateOptions = useMemo(() => {
     const names = listCsGovernorates();
     if (partyGovernorate && !names.includes(partyGovernorate)) names.unshift(partyGovernorate);
@@ -765,9 +776,13 @@ export function CsFulfillmentPanel({
     // Agent Bosta dropdown answers must win over Woo snapshot (e.g. العبور under wrong city).
     setPartyGovernorate(String(answerGovernorate || snapshot?.governorate || "").trim());
     setPartyArea(String(answerArea || snapshot?.area || "").trim());
+    setPartyCityId(answerCityId);
+    setPartyDistrictId(answerDistrictId);
   }, [
     answerAddress,
     answerArea,
+    answerCityId,
+    answerDistrictId,
     answerGovernorate,
     answerName,
     answerPhone,
@@ -785,10 +800,18 @@ export function CsFulfillmentPanel({
   }
 
   function partyAnswers(): CsChecklistAnswerInput[] {
-    const govAnswer = answers.find((row) => row.itemKey === "governorate_confirm");
-    const areaAnswer = answers.find((row) => row.itemKey === "area_confirm");
-    const governorate = String(answerGovernorate || partyGovernorate || "").trim();
-    const area = String(answerArea || partyArea || "").trim();
+    const governorate = String(partyGovernorate || answerGovernorate || "").trim();
+    const area = String(partyArea || answerArea || "").trim();
+    const cityId = String(partyCityId || answerCityId || "").trim();
+    const districtId = String(partyDistrictId || answerDistrictId || "").trim();
+    const govNote =
+      encodeBostaCityNote(cityId) ||
+      String(answers.find((row) => row.itemKey === "governorate_confirm")?.note || "").trim() ||
+      undefined;
+    const areaNote =
+      encodeBostaDistrictNote(districtId) ||
+      String(answers.find((row) => row.itemKey === "area_confirm")?.note || "").trim() ||
+      undefined;
     return [
       { itemKey: "customer_name", confirmed: Boolean(partyName.trim()), value: partyName.trim() },
       { itemKey: "primary_phone", confirmed: Boolean(partyPhone.trim()), value: partyPhone.trim() },
@@ -797,13 +820,13 @@ export function CsFulfillmentPanel({
         itemKey: "governorate_confirm",
         confirmed: Boolean(governorate),
         value: governorate,
-        note: String(govAnswer?.note || "").trim() || undefined,
+        note: govNote,
       },
       {
         itemKey: "area_confirm",
         confirmed: Boolean(area),
         value: area,
-        note: String(areaAnswer?.note || "").trim() || undefined,
+        note: areaNote,
       },
     ];
   }
@@ -910,6 +933,10 @@ export function CsFulfillmentPanel({
       tell("اختَر المحافظة في خانات البوليصة.");
       return;
     }
+    if (fulfillmentDesk === "bosta" && !partyDistrictId.trim()) {
+      tell("اختاري المحافظة والمنطقة من قائمة بوسطة ثم «حفظ وطباعة البوليصة».");
+      return;
+    }
     const persisted = await persistParty();
     if (!persisted.ok) {
       tell(persisted.message);
@@ -947,6 +974,8 @@ export function CsFulfillmentPanel({
         governorate,
         area: partyArea.trim(),
         customerName: partyName.trim(),
+        cityId: partyCityId.trim() || undefined,
+        districtId: partyDistrictId.trim() || undefined,
       }),
     });
     const data = (await res.json().catch(() => null)) as {
@@ -1235,6 +1264,8 @@ export function CsFulfillmentPanel({
   const originalItems = snapshot?.items || [];
   const missingOrder = !confirmationId;
   const missingGovernorate = Boolean(confirmationId) && !partyGovernorate.trim();
+  const missingBostaDistrict =
+    Boolean(confirmationId) && fulfillmentDesk === "bosta" && !partyDistrictId.trim();
 
   return (
     <div className="space-y-2" dir="rtl">
@@ -1466,37 +1497,56 @@ export function CsFulfillmentPanel({
                 className={`${inputCls} mt-1`}
               />
             </label>
-            <div className="grid gap-2 sm:grid-cols-2">
-              <label className="block text-[11px] font-extrabold text-[#14213D]">
-                المحافظة
-                <select
-                  value={partyGovernorate}
-                  onChange={(e) => setPartyGovernorate(e.target.value)}
-                  className={`${inputCls} mt-1`}
-                >
-                  <option value="">اختَر المحافظة</option>
-                  {governorateOptions.map((name) => (
-                    <option key={name} value={name}>
-                      {name}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <label className="block text-[11px] font-extrabold text-[#14213D]">
-                المنطقة
-                <input
-                  list={`cs-waybill-areas-${confirmationId || "new"}`}
-                  value={partyArea}
-                  onChange={(e) => setPartyArea(e.target.value)}
-                  className={`${inputCls} mt-1`}
+            {fulfillmentDesk === "bosta" ? (
+              <div className="mt-2 space-y-1">
+                <p className="text-[11px] font-extrabold text-[#14213D]">المحافظة والمنطقة (قائمة بوسطة)</p>
+                <BostaPlaceSelect
+                  selectClassName={inputCls}
+                  governorate={partyGovernorate}
+                  area={partyArea}
+                  cityId={partyCityId}
+                  districtId={partyDistrictId}
+                  onChange={(next) => {
+                    setPartyGovernorate(next.governorate);
+                    setPartyArea(next.area);
+                    setPartyCityId(next.cityId);
+                    setPartyDistrictId(next.districtId);
+                  }}
                 />
-                <datalist id={`cs-waybill-areas-${confirmationId || "new"}`}>
-                  {areaOptions.map((name) => (
-                    <option key={name} value={name} />
-                  ))}
-                </datalist>
-              </label>
-            </div>
+              </div>
+            ) : (
+              <div className="grid gap-2 sm:grid-cols-2">
+                <label className="block text-[11px] font-extrabold text-[#14213D]">
+                  المحافظة
+                  <select
+                    value={partyGovernorate}
+                    onChange={(e) => setPartyGovernorate(e.target.value)}
+                    className={`${inputCls} mt-1`}
+                  >
+                    <option value="">اختَر المحافظة</option>
+                    {governorateOptions.map((name) => (
+                      <option key={name} value={name}>
+                        {name}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <label className="block text-[11px] font-extrabold text-[#14213D]">
+                  المنطقة
+                  <input
+                    list={`cs-waybill-areas-${confirmationId || "new"}`}
+                    value={partyArea}
+                    onChange={(e) => setPartyArea(e.target.value)}
+                    className={`${inputCls} mt-1`}
+                  />
+                  <datalist id={`cs-waybill-areas-${confirmationId || "new"}`}>
+                    {areaOptions.map((name) => (
+                      <option key={name} value={name} />
+                    ))}
+                  </datalist>
+                </label>
+              </div>
+            )}
           </div>
           {missingOrder ? (
             <p className="mt-2 rounded-lg bg-red-50 px-2 py-1.5 text-[11px] font-extrabold text-red-800">
@@ -1508,9 +1558,14 @@ export function CsFulfillmentPanel({
               اختَر المحافظة في خانات البوليصة.
             </p>
           ) : null}
+          {missingBostaDistrict ? (
+            <p className="mt-2 rounded-lg bg-amber-50 px-2 py-1.5 text-[11px] font-extrabold text-amber-900">
+              اختاري منطقة من قائمة بوسطة (النص الحر من الكارت مش يكفي).
+            </p>
+          ) : null}
           <button
             type="button"
-            disabled={fulfillmentBusy || missingOrder || missingGovernorate}
+            disabled={fulfillmentBusy || missingOrder || missingGovernorate || missingBostaDistrict}
             onClick={() => void submitFulfillment()}
             className="mt-2 w-full rounded-xl bg-[#14213D] px-3 py-2 text-xs font-extrabold text-white disabled:opacity-60"
           >

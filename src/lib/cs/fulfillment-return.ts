@@ -2,6 +2,12 @@ import "server-only";
 
 import { ensureCsTables } from "@/lib/cs/agents";
 import { ensureCsBostaWaybill } from "@/lib/cs/bosta-waybill";
+import {
+  encodeBostaCityNote,
+  encodeBostaDistrictNote,
+  parseBostaCityId,
+  parseBostaDistrictId,
+} from "@/lib/cs/bosta-place-ids";
 import { ensureCsSokanyWaybill } from "@/lib/cs/sokany-waybill";
 import { CS_CONFIRMATION_STATUS } from "@/lib/cs/checklist";
 import { listMonaCourierAgents, monaCourierBucketFromName } from "@/lib/cs/mona-courier";
@@ -177,6 +183,9 @@ export async function createFulfillmentFromOrder(input: {
   governorate?: string | null;
   area?: string | null;
   customerName?: string | null;
+  /** Live Bosta catalog ids from desk place select. */
+  cityId?: string | null;
+  districtId?: string | null;
 }) {
   const prisma = getPrismaClient();
   if (!prisma) return { ok: false as const, message: "قاعدة البيانات غير متصلة." };
@@ -254,9 +263,21 @@ export async function createFulfillmentFromOrder(input: {
     String(input.area || "").trim() ||
     textAnswer("area_confirm") ||
     String(parentSnap.area || "").trim();
+  const parentGovNote = String(answerMap.get("governorate_confirm")?.note || "").trim();
+  const parentAreaNote = String(answerMap.get("area_confirm")?.note || "").trim();
+  const cityId =
+    String(input.cityId || "").trim() || parseBostaCityId(parentGovNote) || "";
+  const districtId =
+    String(input.districtId || "").trim() || parseBostaDistrictId(parentAreaNote) || "";
 
   if (!customerName || !phone || !address || !governorate) {
     return { ok: false as const, message: "بيانات العميل ناقصة (الاسم/التليفون/العنوان/المحافظة)." };
+  }
+  if (input.desk === "bosta" && !districtId) {
+    return {
+      ok: false as const,
+      message: "اختاري المحافظة والمنطقة من قائمة بوسطة ثم «حفظ وطباعة البوليصة».",
+    };
   }
 
   const parentSaved =
@@ -377,12 +398,22 @@ export async function createFulfillmentFromOrder(input: {
     },
   });
 
-  const answerRows: Array<{ itemKey: string; value: string }> = [
+  const cityNote = encodeBostaCityNote(cityId);
+  const districtNote = encodeBostaDistrictNote(districtId);
+  const answerRows: Array<{ itemKey: string; value: string; note?: string | null }> = [
     { itemKey: "customer_name", value: customerName },
     { itemKey: "primary_phone", value: phone },
     { itemKey: "address_complete", value: address },
-    { itemKey: "governorate_confirm", value: governorate },
-    { itemKey: "area_confirm", value: area || governorate },
+    {
+      itemKey: "governorate_confirm",
+      value: governorate,
+      note: cityNote || parentGovNote || null,
+    },
+    {
+      itemKey: "area_confirm",
+      value: area || governorate,
+      note: districtNote || parentAreaNote || null,
+    },
     { itemKey: "shipping_company", value: input.desk },
     {
       itemKey: "address_landmarks",
@@ -396,6 +427,7 @@ export async function createFulfillmentFromOrder(input: {
         itemKey: row.itemKey,
         confirmed: true,
         value: row.value,
+        note: row.note ?? null,
       },
     });
   }
