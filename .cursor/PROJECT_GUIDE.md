@@ -293,6 +293,31 @@
 - **التعبئة:** `npm run pack:final` → ينتج `final/app` (`node server.js`). المجلد `final/app` مستثنى من Git لكبر حجمه؛ أعد التعبئة محليًا قبل الرفع.
 - **البناء:** `next.config.ts` يستخدم `output: "standalone"`.
 
+### حظر زيارات الصين على `sokany-eg.com` (بدون Cloudflare)
+
+النطاق المستهدف فقط: **`sokany-eg.com`** (WordPress/Woo على Hostinger). لا نلمس `tooliano.com` ولا نثبّت Cloudflare (تغيير nameservers خطر على DNS/SSL).
+
+**1) شوف أكثر الدول زيارة**
+
+1. ادخل [hPanel Hostinger](https://hpanel.hostinger.com) → الموقع `sokany-eg.com`.
+2. افتح **Statistics / Analytics / Websites → Analytics** (الاسم يختلف حسب الخطة).
+3. راقب توزيع الدول / Countries أو Access logs.
+4. بديل: من File Manager → سجلات الوصول `access.log` وابحث عن عناوين IP صينية متكررة.
+
+**2) حظر الصين بدون Cloudflare**
+
+1. في hPanel: **Security → Firewall / IP Manager** (أو Imunify إن وُجد).
+2. لو فيه **Country block**: اختر **China (CN)** → Block / Deny.
+3. لو مفيش حظر بلد: أضف IPs المتكررة من اللوجات يدويًا إلى **Deny list**.
+4. بديل داخل وردبريس (بدون تغيير DNS): إضافة Country Block أو Wordfence → حظر دولة China. أقل كفاءة من حافة الشبكة لكنها آمنة على الـ DNS.
+
+**3) اختبار بعد التفعيل**
+
+- افتح الموقع من مصر: الرئيسية + منتج + إضافة سلة.
+- لو حصل كسر: ألغِ قاعدة البلد فورًا من نفس اللوحة.
+
+**ملاحظة:** المتصفح لا يعطي «رقم جهاز» للحظر. المعرّف العملي = **بلد أو IP**. Cloudflare يبقى خيار لاحق لو حابب حماية أقوى بعد ما تطمّن على DNS.
+
 ---
 
 ## الداشبورد — صفحات الأدمن (فرونت)
@@ -491,6 +516,7 @@
 
 | الموضوع | ماذا فُعل | Commit / ملفات |
 |---------|-----------|----------------|
+| تحليلات مبيعات موسّعة | دمج تسليم بوسطة 45؛ مصروف دعاية يدوي + تكلفة القطعة؛ دوران/رواكد/أقل مبيعًا؛ دليل حظر CN على sokany-eg.com بدون Cloudflare | `customer-sales-analytics*`, `ad-spend*`, `bosta-client`, `CsAdSpendEntry` |
 | تحليلات العملاء والمبيعات | تقرير CS: فلاتر حالة/قيمة/بوسطه؛ KPIs + مناطق + منتجات | `customer-sales-analytics*`, `reports-hub`, `reports-catalog` |
 | حذف مخزون معيب أونلاين | زر حذف لسطر STK قبل تقييم الفني؛ يشيل Capture/Review/Product | `unsold-stock-intake.ts`, `maintenance/returns`, `maintenance-panels.tsx` |
 | رفض=75 + بحث موديل + صنف مكتوب | أجر رفض عيد/مؤمن 75/100؛ بحث موديل في تقرير الاسترجاع؛ اسم مكتوب في الاستبدال؛ مصدر بوسطة مباشر | `mona-*`, `customer-returns-report*`, `fulfillment-panel.tsx` |

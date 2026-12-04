@@ -751,6 +751,19 @@ model CsWarehouseSheet {
   updatedAt DateTime @updatedAt
 }
 
+model CsAdSpendEntry {
+  id        Int      @id @default(autoincrement())
+  dateFrom  String   @db.VarChar(10)
+  dateTo    String   @db.VarChar(10)
+  amountEgp Decimal  @db.Decimal(12, 2)
+  channel   String   @default("") @db.VarChar(64)
+  note      String   @default("") @db.VarChar(255)
+  createdBy Int?
+  createdAt DateTime @default(now())
+
+  @@index([dateFrom, dateTo])
+}
+
 model CsCarrier {
   id                 Int      @id @default(autoincrement())
   code               String   @unique @db.VarChar(32)

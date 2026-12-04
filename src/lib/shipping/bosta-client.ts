@@ -2248,6 +2248,147 @@ function rowPickedUpAt(row: Record<string, unknown>) {
   return "";
 }
 
+export type BostaDeliveredDelivery = {
+  trackingNumber: string;
+  status: string;
+  statusLabel: string;
+  customerName: string;
+  phone: string;
+  businessReference: string;
+  deliveredAt: string;
+  updatedAt: string;
+};
+
+function rowDeliveredAt(row: Record<string, unknown>) {
+  const state = asRecord(row.state) || {};
+  const delivered = asRecord(state.deliveredAt) || asRecord(row.deliveredAt) || {};
+  for (const value of [
+    state.deliveredAt,
+    delivered.time,
+    delivered.date,
+    row.deliveredAt,
+    row.deliveryDate,
+    row.changedToDeliveredDate,
+    state.timestamp,
+    row.updatedAt,
+  ]) {
+    if (value && typeof value === "object") {
+      const nested = asRecord(value);
+      const nestedTime = String(nested?.time || nested?.date || "").trim();
+      if (nestedTime) return nestedTime;
+      continue;
+    }
+    const text = String(value || "").trim();
+    if (text) return text;
+  }
+  return "";
+}
+
+function isDeliveredStateCode(status: string) {
+  const key = String(status || "")
+    .trim()
+    .toLowerCase();
+  return key === "45" || key === "delivered" || key.includes("delivered");
+}
+
+/** Deliveries Bosta marks as delivered to customer (state 45) inside the Cairo YMD range. */
+export async function listBostaDeliveredDeliveries(range: { from: string; to: string }): Promise<
+  { ok: true; rows: BostaDeliveredDelivery[] } | { ok: false; message: string }
+> {
+  const from = String(range.from || "").trim();
+  const to = String(range.to || "").trim();
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(from) || !/^\d{4}-\d{2}-\d{2}$/.test(to)) {
+    return { ok: false, message: "فترة التاريخ غير صحيحة." };
+  }
+
+  const { isWithinCairoDateRange } = await import("@/lib/cs/order-window");
+  const dateBody = {
+    dateFrom: from,
+    dateTo: to,
+    fromDate: from,
+    toDate: to,
+    startDate: from,
+    endDate: to,
+    updatedAtStart: from,
+    updatedAtEnd: to,
+  };
+  const collected: Record<string, unknown>[] = [];
+  const seenKeys = new Set<string>();
+  const remember = (raw: unknown) => {
+    let added = 0;
+    for (const row of deliveryRecords(raw)) {
+      const key = rowTracking(row) || JSON.stringify(row).slice(0, 80);
+      if (seenKeys.has(key)) continue;
+      seenKeys.add(key);
+      collected.push(row);
+      added += 1;
+    }
+    return added;
+  };
+  const errors: string[] = [];
+
+  for (let page = 0; page < 8; page += 1) {
+    const params = new URLSearchParams({ pageNumber: String(page), pageLimit: "200", state: "45" });
+    params.set("dateFrom", from);
+    params.set("dateTo", to);
+    const listed = await bostaFetch(`/deliveries?${params.toString()}`);
+    if (!listed.ok) {
+      if (page === 0) errors.push(listed.message);
+      break;
+    }
+    const added = remember(listed.data);
+    if (added < 200) break;
+  }
+
+  for (let page = 0; page < 12; page += 1) {
+    const searched = await bostaFetch("/deliveries/search", {
+      method: "POST",
+      body: JSON.stringify({
+        state: 45,
+        stateCodes: ["45"],
+        states: [45, "45", "delivered"],
+        pageNumber: page,
+        page: page + 1,
+        pageLimit: 200,
+        limit: 200,
+        ...dateBody,
+      }),
+    });
+    if (!searched.ok) {
+      if (page === 0 && !collected.length) errors.push(searched.message);
+      break;
+    }
+    const added = remember(searched.data);
+    if (added < 200) break;
+  }
+
+  const seen = new Set<string>();
+  const rows: BostaDeliveredDelivery[] = [];
+  for (const row of collected) {
+    const status = readBostaStatus(row) || "";
+    if (!isDeliveredStateCode(status) && status) continue;
+    const trackingNumber = rowTracking(row) || "";
+    if (!trackingNumber || seen.has(trackingNumber)) continue;
+    const deliveredAt = rowDeliveredAt(row) || String(row.updatedAt || "").trim();
+    if (!deliveredAt || !isWithinCairoDateRange(deliveredAt, from, to)) continue;
+    seen.add(trackingNumber);
+    rows.push({
+      trackingNumber,
+      status: status || "45",
+      statusLabel: getBostaStatusLabelAr(status || "45"),
+      customerName: rowName(row).trim(),
+      phone: rowPhone(row),
+      businessReference: rowBusinessReference(row),
+      deliveredAt,
+      updatedAt: String(row.updatedAt || "").trim(),
+    });
+  }
+
+  if (!rows.length && errors.length) return { ok: false, message: errors[0] };
+  rows.sort((a, b) => Date.parse(b.deliveredAt || "0") - Date.parse(a.deliveredAt || "0"));
+  return { ok: true, rows };
+}
+
 /** Shipments Bosta actually picked up (pickedUpTime) inside the given Cairo YMD range. */
 export async function listBostaPickedUpDeliveries(range: { from: string; to: string }): Promise<
   { ok: true; rows: BostaPickedUpDelivery[] } | { ok: false; message: string }
