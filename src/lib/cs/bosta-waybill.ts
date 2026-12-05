@@ -1167,7 +1167,7 @@ export async function ensureBostaCodAligned(confirmationId: number): Promise<{
       aligned: false,
       expectedCod,
       liveCod: afterCod,
-      message: `قيمة التحصيل على بوسطة (${afterCod == null ? "—" : afterCod}) مش مطابقة للمطلوب (${expectedCod}).`,
+      message: `قيمة التحصيل على بوسطة (${afterCod == null ? "—" : afterCod}) مش مطابقة للمطلوب بعد الخصم/الديبوزت (${expectedCod}). الطباعة اتوقفت لحد ما الرقم يتظبط.`,
     };
   }
 

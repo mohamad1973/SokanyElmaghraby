@@ -516,6 +516,7 @@
 
 | الموضوع | ماذا فُعل | Commit / ملفات |
 |---------|-----------|----------------|
+| خصم بوسطة بعد الموافقة | خصم معتمد و`waybillTotal=0` ما يرجعش إجمالي ووكومرس لو الأوردر cancelled؛ الطباعة توقف لو COD بوسطة مش مطابق بعد التحديث | `order-window.ts`, `bosta-waybill.ts`, `bosta-awb`, `bulk-bosta-awb` |
 | طباعة البوالص المقسومة | إنشاء الجزء مرة واحدة بالمرجع `Woocommerce_{order}-P{n}`؛ الطباعة على التتبع الموجود؛ طباعة الكل تطبع الجزئين مع COD لكل جزء | `waybill-packages.ts`, `bosta-awb`, `fulfillment-panel.tsx`, `bulk-waybill-print.ts` |
 | إحصائيات بوسطة في تقرير المبيعات | بلوك منفصل بنفس أرقام لوحة بوسطة: ناجح/غير ناجح/نسبة/أسباب/محافظات/تحصيل دورات الكاش حسب تاريخ الاستلام | `fetchBostaDashboardAnalytics`, `customer-sales-analytics*` |
 | تحليلات مبيعات موسّعة | دمج تسليم بوسطة 45؛ مصروف دعاية يدوي + تكلفة القطعة؛ دوران/رواكد/أقل مبيعًا؛ دليل حظر CN على sokany-eg.com بدون Cloudflare | `customer-sales-analytics*`, `ad-spend*`, `bosta-client`, `CsAdSpendEntry` |

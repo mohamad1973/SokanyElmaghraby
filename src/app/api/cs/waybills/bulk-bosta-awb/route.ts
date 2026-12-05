@@ -58,7 +58,11 @@ export async function POST(request: Request) {
       continue;
     }
     const align = await ensureBostaCodAligned(confirmationId);
-    if (!align.ok && align.message) {
+    const staleCod =
+      align.expectedCod != null &&
+      align.liveCod != null &&
+      Math.abs(align.liveCod - align.expectedCod) >= 1;
+    if ((!align.ok && align.message) || staleCod) {
       const row = prisma
         ? await prisma.csOrderConfirmation.findUnique({
             where: { id: confirmationId },
@@ -66,7 +70,13 @@ export async function POST(request: Request) {
           })
         : null;
       const tracking = String(row?.trackingNumber || "").trim();
-      skipped.push({ confirmationId, tracking, message: align.message });
+      skipped.push({
+        confirmationId,
+        tracking,
+        message:
+          align.message ||
+          `قيمة التحصيل على بوسطة (${align.liveCod}) مش مطابقة للمطلوب (${align.expectedCod}).`,
+      });
       if (tracking) {
         const idx = printTrackings.indexOf(tracking);
         if (idx >= 0) printTrackings.splice(idx, 1);

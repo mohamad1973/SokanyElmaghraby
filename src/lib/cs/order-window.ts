@@ -289,6 +289,7 @@ export function fulfillmentAccountAmount(
 /** Prefer waybillTotal (post-discount COD base) when set; else wooTotal/total. */
 export function baseTotalFromSnapshot(
   snap: FulfillmentMoneySnap | null | undefined,
+  opts?: { discountApproved?: boolean },
 ): number {
   if (!snap) return 0;
   const signed = fulfillmentAccountAmount(snap);
@@ -300,6 +301,9 @@ export function baseTotalFromSnapshot(
     // Only fall back when payment actually completed. Awaiting online/Fawry + approved
     // full discount legitimately has waybillTotal 0 — keep 0 so AWB COD prints 0.
     if (waybill === 0 && woo > 0) {
+      // Approved full discount stores waybillTotal 0. Cancelled/failed Woo status must
+      // not restore the pre-discount goods value for Bosta/Temima collect.
+      if (opts?.discountApproved) return 0;
       const wooStatus = snap.wooStatus == null ? null : String(snap.wooStatus);
       const paymentState = effectivePaymentState({
         paymentMethod: snap.paymentMethod == null ? null : String(snap.paymentMethod),
@@ -371,9 +375,10 @@ export function sheetSplitFromConfirmation(input: {
   const deltaRaw = Number(input.orderTotalDelta);
   const delta =
     !waybillSet && Number.isFinite(deltaRaw) ? deltaRaw : null;
+  const discountApproved = String(input.discountApprovalStatus || "").toLowerCase() === "approved";
 
   return {
-    total: baseTotalFromSnapshot(snap),
+    total: baseTotalFromSnapshot(snap, { discountApproved }),
     wooStatus: snap.wooStatus,
     paymentState,
     depositAmount: parseMoneyAmount(input.depositAmount),
@@ -466,6 +471,8 @@ export function applyWebsiteCollectRules(
   const hasOverride = override != null && Number.isFinite(Number(override));
 
   if (isCancelledWooStatus(wooStatus)) {
+    // Approved discount already reduced collectible goods. Keep that net.
+    if (input.discountApproved) return split;
     return { deposit: 0, net: goodsTotal };
   }
 
@@ -545,7 +552,23 @@ export function computeExpectedBostaCod(
     keepCancelledValue: input.keepCancelledValue !== false,
     freshPaymentState: input.freshPaymentState !== false,
   });
-  return Math.max(0, Math.round(Number(split.net) * 100) / 100);
+  let net = Math.max(0, Math.round(Number(split.net) * 100) / 100);
+  const approved =
+    String(input.discountApprovalStatus || "").toLowerCase() === "approved";
+  const delta = Number(input.orderTotalDelta);
+  if (approved && Number.isFinite(delta) && delta < 0) {
+    const snap = (input.customerSnapshot || {}) as {
+      wooTotal?: unknown;
+      total?: unknown;
+      waybillTotal?: unknown;
+    };
+    const woo = parseMoneyAmount(snap.wooTotal ?? snap.total);
+    const afterDiscount = Math.max(0, woo + delta);
+    const waybillCap = hasWaybillTotal(snap) ? parseMoneyAmount(snap.waybillTotal) : afterDiscount;
+    const cap = Math.min(afterDiscount, Math.max(0, waybillCap));
+    net = Math.min(net, cap);
+  }
+  return net;
 }
 
 /**

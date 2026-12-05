@@ -125,10 +125,16 @@ export async function GET(request: Request, context: Context) {
     await ensureSplitBostaCodAligned(numericId);
   } else {
     const codAlign = await ensureBostaCodAligned(numericId);
-    if (!codAlign.ok && codAlign.message) {
+    const staleCod =
+      codAlign.expectedCod != null &&
+      codAlign.liveCod != null &&
+      Math.abs(codAlign.liveCod - codAlign.expectedCod) >= 1;
+    if ((!codAlign.ok && codAlign.message) || staleCod) {
       return NextResponse.json(
         {
-          message: codAlign.message,
+          message:
+            codAlign.message ||
+            `قيمة التحصيل على بوسطة (${codAlign.liveCod}) مش مطابقة للمطلوب (${codAlign.expectedCod}). الطباعة اتوقفت.`,
           code: codAlign.locked ? "cod_locked" : "cod_mismatch",
           expectedCod: codAlign.expectedCod,
           liveCod: codAlign.liveCod,
