@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 
 import { ensureBostaCodAligned } from "@/lib/cs/bosta-waybill";
 import { markWaybillsPrinted } from "@/lib/cs/bulk-waybill-print";
+import { ensureSplitBostaCodAligned, listWaybillPackages } from "@/lib/cs/waybill-packages";
 import { isHomeConfirmOnlyAgent } from "@/lib/cs/home-confirm";
 import { recordOrderActivityMany } from "@/lib/cs/order-activity";
 import { getPrismaClient } from "@/lib/db";
@@ -48,6 +49,14 @@ export async function POST(request: Request) {
   const printTrackings = [...trackings];
   const skipped: Array<{ confirmationId: number; tracking: string; message: string }> = [];
   for (const confirmationId of [...new Set(idsToAlign)]) {
+    const packages = await listWaybillPackages(confirmationId);
+    if (packages.length >= 2) {
+      const split = await ensureSplitBostaCodAligned(confirmationId);
+      for (const fail of split.failed) {
+        skipped.push({ confirmationId, tracking: fail.tracking, message: fail.message });
+      }
+      continue;
+    }
     const align = await ensureBostaCodAligned(confirmationId);
     if (!align.ok && align.message) {
       const row = prisma

@@ -1061,6 +1061,22 @@ export async function ensureBostaCodAligned(confirmationId: number): Promise<{
   if (String(typed.shippingCompany || "").trim() !== "bosta") {
     return { ok: true, aligned: false, expectedCod: null, liveCod: null, message: null };
   }
+  try {
+    const { listWaybillPackages, ensureSplitBostaCodAligned } = await import("@/lib/cs/waybill-packages");
+    const packages = await listWaybillPackages(confirmationId);
+    if (packages.length >= 2) {
+      const split = await ensureSplitBostaCodAligned(confirmationId);
+      return {
+        ok: true,
+        aligned: split.ok,
+        expectedCod: null,
+        liveCod: null,
+        message: split.failed[0]?.message || null,
+      };
+    }
+  } catch {
+    /* fall through to parent COD align */
+  }
 
   if (bostaStatusLocksEdits(typed.bostaStatus)) {
     const expectedLocked = computeExpectedBostaCod({
@@ -1353,6 +1369,20 @@ export async function ensureCsBostaWaybill(
   if (usesSokanyWaybillPrint(typed.shippingCompany)) {
     return { ok: false, message: "هذه الشركة تطبع بوليصة سوكانى، مش بوسطة." };
   }
+  try {
+    const splitRows = await prisma.$queryRawUnsafe<Array<{ c: number | bigint }>>(
+      `SELECT COUNT(*) AS c FROM \`CsWaybillPackage\` WHERE \`confirmationId\` = ?`,
+      confirmationId,
+    );
+    if (Number(splitRows[0]?.c || 0) > 0) {
+      return {
+        ok: false,
+        message: "الأوردر مقسوم — أنشئي بوليصة كل جزء من التقسيم، مش بوليصة أوردر كامل.",
+      };
+    }
+  } catch {
+    /* package table may not exist yet */
+  }
   const preserveShippingCompany = Boolean(opts?.preserveShippingCompany);
 
   const existingTracking = String(typed.trackingNumber || "").trim();
@@ -1408,6 +1438,15 @@ export async function alignCsBostaWaybillBeforePrint(confirmationId: number) {
   if (!tracking) return;
   if (String(typed.shippingCompany || "").trim() !== "bosta") return;
   if (/^SK-/i.test(tracking)) return;
+  try {
+    const splitRows = await prisma.$queryRawUnsafe<Array<{ c: number | bigint }>>(
+      `SELECT COUNT(*) AS c FROM \`CsWaybillPackage\` WHERE \`confirmationId\` = ?`,
+      confirmationId,
+    );
+    if (Number(splitRows[0]?.c || 0) > 0) return;
+  } catch {
+    /* package table may not exist yet */
+  }
   const fee =
     typed.bostaShippingFee == null || !Number.isFinite(Number(typed.bostaShippingFee))
       ? null

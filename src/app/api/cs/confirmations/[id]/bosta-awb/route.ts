@@ -3,7 +3,7 @@ import { NextResponse } from "next/server";
 import { alignCsBostaWaybillBeforePrint, ensureBostaCodAligned } from "@/lib/cs/bosta-waybill";
 import { isHomeConfirmOnlyAgent } from "@/lib/cs/home-confirm";
 import { recordOrderActivity } from "@/lib/cs/order-activity";
-import { listWaybillPackages } from "@/lib/cs/waybill-packages";
+import { ensureSplitBostaCodAligned, listWaybillPackages } from "@/lib/cs/waybill-packages";
 import { getPrismaClient } from "@/lib/db";
 import { fetchBostaAwbPdf, fetchBostaAwbPdfMany } from "@/lib/shipping/bosta-client";
 import { requireCsSession } from "@/lib/session-guards";
@@ -36,11 +36,17 @@ async function resolveOwnedTrackings(confirmationId: number, opts: { tracking?: 
   for (const pkg of packageTrackings) owned.add(pkg.tracking);
 
   if (opts.all) {
-    const trackings = [...owned];
+    const splitTrackings = packageTrackings.map((pkg) => pkg.tracking);
+    const trackings = packages.length >= 2 && splitTrackings.length ? [...new Set(splitTrackings)] : [...owned];
     if (!trackings.length) {
       return { ok: false as const, message: "مفيش بوليصة بوسطة للطباعة.", status: 400, code: "missing_waybill" };
     }
-    return { ok: true as const, trackings, filename: `bosta-${confirmationId}-all.pdf` };
+    return {
+      ok: true as const,
+      trackings,
+      filename: `bosta-${confirmationId}-all.pdf`,
+      split: packages.length >= 2,
+    };
   }
 
   if (opts.packageIndex && opts.packageIndex > 0) {
@@ -53,7 +59,12 @@ async function resolveOwnedTrackings(confirmationId: number, opts: { tracking?: 
         code: "missing_waybill",
       };
     }
-    return { ok: true as const, trackings: [pkg.tracking], filename: `bosta-${pkg.tracking}.pdf` };
+    return {
+      ok: true as const,
+      trackings: [pkg.tracking],
+      filename: `bosta-${pkg.tracking}.pdf`,
+      split: true,
+    };
   }
 
   const requested = String(opts.tracking || "").trim();
@@ -61,13 +72,18 @@ async function resolveOwnedTrackings(confirmationId: number, opts: { tracking?: 
     if (!owned.has(requested)) {
       return { ok: false as const, message: "رقم التراك مش تابع للأوردر ده.", status: 403 };
     }
-    return { ok: true as const, trackings: [requested], filename: `bosta-${requested}.pdf` };
+    return {
+      ok: true as const,
+      trackings: [requested],
+      filename: `bosta-${requested}.pdf`,
+      split: packages.length >= 2,
+    };
   }
 
   if (!mainTracking) {
     return { ok: false as const, message: "مفيش بوليصة بوسطة للطباعة.", status: 400, code: "missing_waybill" };
   }
-  return { ok: true as const, trackings: [mainTracking], filename: `bosta-${mainTracking}.pdf` };
+  return { ok: true as const, trackings: [mainTracking], filename: `bosta-${mainTracking}.pdf`, split: packages.length >= 2 };
 }
 
 export async function GET(request: Request, context: Context) {
@@ -103,22 +119,26 @@ export async function GET(request: Request, context: Context) {
     );
   }
 
-  // Always align COD (deposit/discount) before print — never ship a stale full-total AWB.
-  const codAlign = await ensureBostaCodAligned(numericId);
-  if (!codAlign.ok && codAlign.message) {
-    return NextResponse.json(
-      {
-        message: codAlign.message,
-        code: codAlign.locked ? "cod_locked" : "cod_mismatch",
-        expectedCod: codAlign.expectedCod,
-        liveCod: codAlign.liveCod,
-      },
-      { status: 400 },
-    );
-  }
-
-  if (forceAlign) {
-    await alignCsBostaWaybillBeforePrint(numericId);
+  const packagesForAlign = await listWaybillPackages(numericId);
+  const splitOrder = packagesForAlign.length >= 2 || Boolean("split" in resolved && resolved.split);
+  if (splitOrder) {
+    await ensureSplitBostaCodAligned(numericId);
+  } else {
+    const codAlign = await ensureBostaCodAligned(numericId);
+    if (!codAlign.ok && codAlign.message) {
+      return NextResponse.json(
+        {
+          message: codAlign.message,
+          code: codAlign.locked ? "cod_locked" : "cod_mismatch",
+          expectedCod: codAlign.expectedCod,
+          liveCod: codAlign.liveCod,
+        },
+        { status: 400 },
+      );
+    }
+    if (forceAlign) {
+      await alignCsBostaWaybillBeforePrint(numericId);
+    }
   }
 
   const printOne = async (tracking: string) => {

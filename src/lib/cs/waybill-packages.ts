@@ -11,7 +11,13 @@ import {
   toSokanyPrintPayload,
 } from "@/lib/cs/sokany-waybill";
 import { stampCsActorOnNotes } from "@/lib/cs/bosta-waybill";
-import { createBostaDelivery } from "@/lib/shipping/bosta-client";
+import {
+  createBostaDelivery,
+  fetchCsBostaDelivery,
+  findBostaDeliveryByBusinessReference,
+  readBostaLiveDetails,
+  updateBostaDeliveryCod,
+} from "@/lib/shipping/bosta-client";
 import { getAdminOrder } from "@/lib/orders";
 
 export type WaybillPackageLine = {
@@ -533,6 +539,71 @@ export async function markWaybillPackagePrinted(input: {
   return { ok: true as const, package: refreshed || { ...pkg, status: "printed", printedAt: new Date().toISOString() } };
 }
 
+function isRealBostaTracking(tracking: string | null | undefined) {
+  const value = String(tracking || "").trim();
+  return Boolean(value) && !value.startsWith("WB-");
+}
+
+async function persistCreatedBostaPackage(input: {
+  confirmationId: number;
+  packageId: number;
+  tracking: string;
+  deliveryId?: string | null;
+}) {
+  const prisma = getPrismaClient();
+  if (!prisma) return;
+  await prisma.$executeRawUnsafe(
+    `UPDATE \`CsWaybillPackage\`
+     SET \`tracking\` = ?, \`bostaDeliveryId\` = ?, \`status\` = 'created', \`printedAt\` = NULL, \`updatedAt\` = NOW(3)
+     WHERE \`id\` = ?`,
+    input.tracking,
+    input.deliveryId || null,
+    input.packageId,
+  );
+  const confTrack = await prisma.csOrderConfirmation.findUnique({
+    where: { id: input.confirmationId },
+    select: { trackingNumber: true },
+  });
+  if (!String((confTrack as { trackingNumber?: string | null } | null)?.trackingNumber || "").trim()) {
+    await prisma.csOrderConfirmation.update({
+      where: { id: input.confirmationId },
+      data: { trackingNumber: input.tracking } as never,
+    });
+  }
+}
+
+/** Align each split package AWB to that package COD. One failure does not block the rest. */
+export async function ensureSplitBostaCodAligned(confirmationId: number): Promise<{
+  ok: boolean;
+  printableTrackings: string[];
+  failed: Array<{ tracking: string; message: string }>;
+}> {
+  const packages = await listWaybillPackages(confirmationId);
+  const printableTrackings: string[] = [];
+  const failed: Array<{ tracking: string; message: string }> = [];
+  for (const pkg of packages) {
+    if (pkg.provider !== "bosta" || !isRealBostaTracking(pkg.tracking)) continue;
+    const tracking = pkg.tracking.trim();
+    const live = await fetchCsBostaDelivery(tracking);
+    if (!live.ok) {
+      failed.push({ tracking, message: live.message || "تعذر قراءة بوليصة الجزء." });
+      continue;
+    }
+    const liveCod = readBostaLiveDetails(live.data).cod;
+    if (liveCod != null && Math.abs(liveCod - pkg.cod) < 1) {
+      printableTrackings.push(tracking);
+      continue;
+    }
+    const pushed = await updateBostaDeliveryCod(tracking, pkg.cod, pkg.itemsCount);
+    if (!pushed.ok) {
+      failed.push({ tracking, message: pushed.message || "تعذر تحديث تحصيل الجزء." });
+      continue;
+    }
+    printableTrackings.push(tracking);
+  }
+  return { ok: printableTrackings.length > 0, printableTrackings, failed };
+}
+
 export async function createWaybillPackageDelivery(input: {
   confirmationId: number;
   packageIndex: number;
@@ -635,24 +706,54 @@ export async function createWaybillPackageDelivery(input: {
     };
   }
 
-  // Bosta package — already created unless force recreate.
-  if (
-    !force &&
-    (pkg.bostaDeliveryId || (pkg.status !== "draft" && pkg.tracking && !pkg.tracking.startsWith("WB-")))
-  ) {
-    return {
-      ok: true as const,
-      package: pkg,
-      tracking: pkg.tracking,
-      alreadyExists: true as const,
-      message: "بوليصة بوسطة الجزء دي موجودة.",
-    };
+  const wooClean = String(typed.wooOrderNumber).replace(/^#/, "");
+  const stableRef = `Woocommerce_${wooClean}-P${pkg.packageIndex}`;
+
+  // Reuse local or Bosta-side package AWB. Never POST a second delivery on print/retry.
+  if (!force) {
+    if (isRealBostaTracking(pkg.tracking)) {
+      return {
+        ok: true as const,
+        package: pkg,
+        tracking: pkg.tracking,
+        alreadyExists: true as const,
+        message: "بوليصة بوسطة الجزء دي موجودة.",
+      };
+    }
+    const existing = await findBostaDeliveryByBusinessReference(stableRef);
+    const existingTracking = String(existing.details?.trackingNumber || "").trim();
+    if (existingTracking) {
+      await persistCreatedBostaPackage({
+        confirmationId: input.confirmationId,
+        packageId: pkg.id,
+        tracking: existingTracking,
+        deliveryId: existing.details?.deliveryId || pkg.bostaDeliveryId || null,
+      });
+      const refreshedExisting = (await listWaybillPackages(input.confirmationId)).find(
+        (row) => row.packageIndex === pkg.packageIndex,
+      );
+      return {
+        ok: true as const,
+        package: refreshedExisting || { ...pkg, tracking: existingTracking, status: "created" },
+        tracking: existingTracking,
+        alreadyExists: true as const,
+        message: "بوليصة بوسطة الجزء دي موجودة واتربطت من غير إنشاء جديد.",
+      };
+    }
+    if (pkg.bostaDeliveryId) {
+      return {
+        ok: true as const,
+        package: pkg,
+        tracking: isRealBostaTracking(pkg.tracking) ? pkg.tracking : "",
+        alreadyExists: true as const,
+        message: "البوليصة اتعملت على بوسطة. اضغطي إنشاء تاني عشان نربط رقم التتبع من غير شحنة جديدة.",
+      };
+    }
   }
 
   const order = await getAdminOrder(String(typed.wooOrderId));
   if (!order) return { ok: false as const, message: "تعذر تحميل الأوردر من المتجر." };
 
-  const wooClean = String(typed.wooOrderNumber).replace(/^#/, "");
   const orderNumber = force
     ? `${wooClean}-P${pkg.packageIndex}-R${Date.now().toString(36)}`
     : `${wooClean}-P${pkg.packageIndex}`;
@@ -686,40 +787,45 @@ export async function createWaybillPackageDelivery(input: {
     },
   );
 
-  // createBostaDelivery uses Woocommerce_${number} from order.number — we passed -P{n} suffix.
-  // If create failed, surface message.
-  if (!created.ok || !created.trackingNumber) {
+  let trackingNumber = String(created.trackingNumber || "").trim();
+  let deliveryId = created.deliveryId || null;
+  if (!trackingNumber) {
+    for (let attempt = 0; attempt < 4 && !trackingNumber; attempt += 1) {
+      if (attempt > 0) await new Promise((resolve) => setTimeout(resolve, 700));
+      const recovered = await findBostaDeliveryByBusinessReference(businessRef);
+      trackingNumber = String(recovered.details?.trackingNumber || "").trim();
+      deliveryId = recovered.details?.deliveryId || deliveryId;
+    }
+  }
+  if (!created.ok && !trackingNumber) {
     return { ok: false as const, message: created.message || "تعذر إنشاء بوليصة بوسطة للجزء." };
   }
-
-  await prisma.$executeRawUnsafe(
-    `UPDATE \`CsWaybillPackage\`
-     SET \`tracking\` = ?, \`bostaDeliveryId\` = ?, \`status\` = 'created', \`printedAt\` = NULL, \`updatedAt\` = NOW(3)
-     WHERE \`id\` = ?`,
-    created.trackingNumber,
-    created.deliveryId || null,
-    pkg.id,
-  );
-
-  // Also stamp first package tracking on confirmation for card display when empty.
-  const confTrack = await prisma.csOrderConfirmation.findUnique({
-    where: { id: input.confirmationId },
-    select: { trackingNumber: true },
-  });
-  if (!String((confTrack as { trackingNumber?: string | null } | null)?.trackingNumber || "").trim()) {
-    await prisma.csOrderConfirmation.update({
-      where: { id: input.confirmationId },
-      data: { trackingNumber: created.trackingNumber } as never,
-    });
+  if (!trackingNumber) {
+    // Bosta already created the shipment. Returning a create failure would make the
+    // next click POST again. The next click looks the same reference up first.
+    return {
+      ok: true as const,
+      package: pkg,
+      tracking: "",
+      alreadyExists: true as const,
+      message: "البوليصة اتعملت على بوسطة. اضغطي إنشاء تاني عشان نربط رقم التتبع من غير شحنة جديدة.",
+    };
   }
+
+  await persistCreatedBostaPackage({
+    confirmationId: input.confirmationId,
+    packageId: pkg.id,
+    tracking: trackingNumber,
+    deliveryId,
+  });
 
   const refreshed = (await listWaybillPackages(input.confirmationId)).find(
     (row) => row.packageIndex === pkg.packageIndex,
   );
   return {
     ok: true as const,
-    package: refreshed || { ...pkg, tracking: created.trackingNumber, status: "created", bostaDeliveryId: created.deliveryId || null },
-    tracking: created.trackingNumber,
+    package: refreshed || { ...pkg, tracking: trackingNumber, status: "created", bostaDeliveryId: deliveryId },
+    tracking: trackingNumber,
     businessReference: businessRef,
     message: `تم إنشاء بوليصة بوسطة · جزء ${pkg.packageIndex} من ${packageCount}.`,
   };

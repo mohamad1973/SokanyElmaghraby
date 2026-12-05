@@ -510,6 +510,60 @@ export async function findBostaDeliveryByOrderReference(input: {
   return { details: picked.details, error: null };
 }
 
+/** Lookup one Bosta delivery by exact businessReference, e.g. Woocommerce_123-P1. */
+export async function findBostaDeliveryByBusinessReference(
+  businessReference: string,
+): Promise<BostaCustomerLookup> {
+  const ref = String(businessReference || "").trim();
+  if (!ref) return { details: null, error: "مرجع الشحنة غير موجود." };
+
+  const searched = await bostaFetch("/deliveries/search", {
+    method: "POST",
+    body: JSON.stringify({
+      businessReference: ref,
+      uniqueBusinessReference: ref,
+      businessReferences: [ref],
+    }),
+  });
+  const found = searched.ok ? deliveryRecords(searched.data) : [];
+  const matched = found.filter((row) => rowBusinessReference(row) === ref);
+  if (!matched.length) {
+    if (!searched.ok) return { details: null, error: searched.message };
+    return { details: null, error: null };
+  }
+
+  const ranked = matched
+    .map((row) => {
+      const details = readBostaLiveDetails(row);
+      const trackingNumber = details.trackingNumber || rowTracking(row);
+      const created = Date.parse(String(row.createdAt || row.updatedAt || "")) || 0;
+      return { details: { ...details, trackingNumber }, created };
+    })
+    .filter((row) => row.details.trackingNumber)
+    .sort((a, b) => b.created - a.created);
+
+  const picked = ranked[0];
+  if (!picked?.details.trackingNumber) return { details: null, error: null };
+  const live = await fetchCsBostaDelivery(picked.details.trackingNumber);
+  if (live.ok) {
+    const full = readBostaLiveDetails(live.data);
+    return {
+      details: {
+        trackingNumber: full.trackingNumber || picked.details.trackingNumber,
+        deliveryId: full.deliveryId || picked.details.deliveryId,
+        status: full.status || picked.details.status,
+        shippingFee: full.shippingFee ?? picked.details.shippingFee,
+        cod: full.cod ?? picked.details.cod,
+        lastEvent: full.lastEvent || picked.details.lastEvent,
+        placeLabel: full.placeLabel || picked.details.placeLabel,
+        events: full.events.length ? full.events : picked.details.events,
+      },
+      error: null,
+    };
+  }
+  return { details: picked.details, error: null };
+}
+
 export const DEFAULT_BOSTA_WEBHOOK_SECRET = "sokany-bosta-webhook-secret";
 
 export function getBostaWebhookSecret() {
@@ -564,14 +618,13 @@ export async function createBostaDelivery(
     return { ok: false, message: result.message };
   }
 
-  const data = result.data;
-
+  const details = readBostaLiveDetails(result.data);
   return {
     ok: true,
     message: "تم إنشاء شحنة Bosta بنجاح.",
-    deliveryId: data._id,
-    trackingNumber: data.trackingNumber,
-    raw: data,
+    deliveryId: details.deliveryId || undefined,
+    trackingNumber: details.trackingNumber || undefined,
+    raw: bostaPayload(result.data) || result.data,
   };
 }
 

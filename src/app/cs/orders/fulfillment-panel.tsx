@@ -473,11 +473,8 @@ export function CsFulfillmentPanel({
   }
 
   function isBostaPackageCreated(pkg: SplitPackage) {
-    if (Boolean(pkg.bostaDeliveryId)) return true;
-    if (pkg.status === "printed" || Boolean(pkg.printedAt)) return true;
     const tracking = String(pkg.tracking || "").trim();
-    if (!tracking || tracking.startsWith("WB-")) return false;
-    return pkg.status === "created" || pkg.status !== "draft";
+    return Boolean(tracking) && !tracking.startsWith("WB-");
   }
 
   function applyCreatedPackageLocally(packageIndex: number, data: { tracking?: string; package?: SplitPackage }) {
@@ -512,7 +509,7 @@ export function CsFulfillmentPanel({
     if (splitBusyIndex != null) return;
     if (pkg.provider !== "bosta") return;
     if (isBostaPackageCreated(pkg) && !opts?.force) {
-      setRecreatePackagePrompt(pkg);
+      await printPackageWaybill(pkg);
       return;
     }
     const andPrint = opts?.andPrint !== false;
@@ -537,13 +534,10 @@ export function CsFulfillmentPanel({
         tell(data.message || "تعذر إنشاء بوليصة الجزء.");
         return;
       }
-      if (data.alreadyExists && !opts?.force) {
-        setRecreatePackagePrompt(data.package || pkg);
-        return;
-      }
-      if (data.tracking) {
-        setTrackingNumber(data.tracking);
-        onTrackingChange?.(data.tracking);
+      const tracking = String(data.tracking || data.package?.tracking || "").trim();
+      if (tracking) {
+        setTrackingNumber(tracking);
+        onTrackingChange?.(tracking);
       }
       applyCreatedPackageLocally(pkg.packageIndex, {
         ...data,
@@ -553,11 +547,15 @@ export function CsFulfillmentPanel({
       });
       await refreshSplitPackages();
       setRecreatePackagePrompt(null);
+      if (!tracking || tracking.startsWith("WB-")) {
+        tell(data.message || "البوليصة اتعملت على بوسطة. اضغطي إنشاء تاني عشان نربط رقم التتبع.");
+        return;
+      }
       if (andPrint) {
         const toPrint: SplitPackage = {
           ...pkg,
           ...(data.package || {}),
-          tracking: String(data.tracking || data.package?.tracking || pkg.tracking),
+          tracking,
           status: "created",
           printedAt: null,
           bostaDeliveryId: data.package?.bostaDeliveryId || pkg.bostaDeliveryId || "created",
@@ -566,7 +564,11 @@ export function CsFulfillmentPanel({
         await printPackageWaybill(toPrint);
         return;
       }
-      tell(data.message || `تم إنشاء بوليصة الجزء ${pkg.packageIndex}.`);
+      tell(
+        data.alreadyExists
+          ? data.message || `بوليصة الجزء ${pkg.packageIndex} موجودة.`
+          : data.message || `تم إنشاء بوليصة الجزء ${pkg.packageIndex}.`,
+      );
     } finally {
       setSplitBusyIndex(null);
     }
@@ -593,11 +595,12 @@ export function CsFulfillmentPanel({
         tell(`اتفتحت بوليصة الجزء ${pkg.packageIndex} للطباعة.`);
         return;
       }
-      if (!isBostaPackageCreated(pkg) || !pkg.tracking) {
+      const tracking = String(pkg.tracking || "").trim();
+      if (!tracking || tracking.startsWith("WB-")) {
         tell(`الجزء ${pkg.packageIndex} لسه متعملش — اضغطي إنشاء الأول.`);
         return;
       }
-      const printed = await printWaybillPdf(pkg.tracking);
+      const printed = await printWaybillPdf(tracking);
       if (printed) {
         await markPackagePrinted(pkg.packageIndex);
       }
@@ -608,62 +611,54 @@ export function CsFulfillmentPanel({
 
   async function printAllBostaPackages() {
     const ready = savedPackages.filter(
-      (pkg) => pkg.provider === "bosta" && pkg.tracking && !pkg.tracking.startsWith("WB-"),
+      (pkg) => pkg.provider === "bosta" && pkg.tracking && !String(pkg.tracking).startsWith("WB-"),
     );
+    const missing = savedPackages.filter(
+      (pkg) => pkg.provider === "bosta" && (!pkg.tracking || String(pkg.tracking).startsWith("WB-")),
+    );
+    const sokanyReady = savedPackages.filter((pkg) => pkg.provider === "sokany");
+    if (sokanyReady.length) {
+      const items = sokanyReady.map((pkg) => `${confirmationId}:${pkg.packageIndex}`).join(",");
+      window.open(`/cs/print/sokany-awb/batch?items=${encodeURIComponent(items)}`, `sokany-awb-all-${confirmationId}`);
+    }
     if (!ready.length) {
-      tell("مفيش بوالص بوسطة جاهزة للطباعة.");
+      tell(
+        missing.length
+          ? `جزء ${missing.map((pkg) => pkg.packageIndex).join(" و")} لسه متعملش — اضغطي إنشاء للجزء الناقص.`
+          : sokanyReady.length
+            ? "اتفتحت بوالص سوكاني للطباعة."
+            : "مفيش بوالص بوسطة جاهزة للطباعة.",
+      );
       return;
     }
+    const preview = window.open("", `bosta-awb-all-${confirmationId}`);
     setPrintingWaybill(true);
     tell("");
-    const preview = window.open("", `bosta-awb-all-${confirmationId}`);
     try {
       const res = await fetch(`/api/cs/confirmations/${confirmationId}/bosta-awb?all=1`);
       if (!res.ok) {
         preview?.close();
         const data = (await res.json().catch(() => null)) as { message?: string } | null;
         tell(data?.message || "تعذر طباعة بوالص بوسطة.");
+        setPrintingWaybill(false);
         return;
       }
       const blob = await res.blob();
-      const url = URL.createObjectURL(new Blob([blob], { type: "application/pdf" }));
-      if (preview) {
-        preview.location.href = url;
-        window.setTimeout(() => {
-          try {
-            preview.focus();
-            preview.print();
-          } catch {
-            /* ignore */
-          }
-          window.setTimeout(() => {
-            if (!preview.closed) preview.close();
-            URL.revokeObjectURL(url);
-          }, 1500);
-        }, 400);
-      } else {
-        const frame = document.createElement("iframe");
-        frame.style.display = "none";
-        frame.src = url;
-        document.body.appendChild(frame);
-        frame.onload = () => {
-          try {
-            frame.contentWindow?.focus();
-            frame.contentWindow?.print();
-          } catch {
-            /* ignore */
-          }
-          window.setTimeout(() => {
-            frame.remove();
-            URL.revokeObjectURL(url);
-          }, 1500);
-        };
+      const signature = new TextDecoder().decode(await blob.slice(0, 4).arrayBuffer());
+      if (signature !== "%PDF") {
+        preview?.close();
+        tell("بوسطة رجّعت ملف مش جاهز للطباعة.");
+        setPrintingWaybill(false);
+        return;
       }
-      setWaybillPrinted(true);
-      onWaybillPrinted?.();
-      tell(`اتفتحت ${ready.length} بوليصة بوسطة للطباعة.`);
-    } finally {
+      printFetchedBostaPdf(blob, preview, confirmationId);
+      if (missing.length) {
+        tell(`اتطبعت الأجزاء الجاهزة. جزء ${missing.map((pkg) => pkg.packageIndex).join(" و")} لسه متعملش.`);
+      }
+    } catch {
+      preview?.close();
       setPrintingWaybill(false);
+      tell("تعذر طباعة بوالص بوسطة.");
     }
   }
   const [fulfillmentChildren, setFulfillmentChildren] = useState<FulfillmentChild[]>([]);
@@ -1079,7 +1074,11 @@ export function CsFulfillmentPanel({
       );
       return false;
     }
-    const blob = fetched.blob;
+    printFetchedBostaPdf(fetched.blob, preview, targetId);
+    return true;
+  }
+
+  function printFetchedBostaPdf(blob: Blob, preview: Window | null, targetId: number) {
     const url = URL.createObjectURL(new Blob([blob], { type: "application/pdf" }));
     let marked = false;
     const release = (target: Window | null, frame?: HTMLIFrameElement) => {
@@ -1128,12 +1127,12 @@ export function CsFulfillmentPanel({
         return;
       }
       target.addEventListener("load", arm);
-      window.setTimeout(arm, 400);
+      window.setTimeout(arm, 2500);
     };
     if (preview && !preview.closed) {
       printWhenReady(preview);
       preview.location.href = url;
-      return true;
+      return;
     }
     const frame = document.createElement("iframe");
     frame.setAttribute("title", "طباعة البوليصة");
@@ -1157,7 +1156,6 @@ export function CsFulfillmentPanel({
     };
     document.body.appendChild(frame);
     frame.src = url;
-    return true;
   }
 
   function openSokanyPrintFallback(printUrl: string) {
@@ -1218,6 +1216,19 @@ export function CsFulfillmentPanel({
   }
 
   async function printWaybill() {
+    if (savedPackages.length > 0) {
+      if (printSokanyAwb || savedPackages.every((pkg) => pkg.provider === "sokany")) {
+        const items = savedPackages.map((pkg) => `${confirmationId}:${pkg.packageIndex}`).join(",");
+        window.open(
+          `/cs/print/sokany-awb/batch?items=${encodeURIComponent(items)}`,
+          `sokany-awb-all-${confirmationId}`,
+        );
+        tell("اتفتحت بوالص الأجزاء للطباعة.");
+        return;
+      }
+      await printAllBostaPackages();
+      return;
+    }
     if (printSokanyAwb) {
       await openSokanyAwb();
       return;
@@ -1228,6 +1239,11 @@ export function CsFulfillmentPanel({
 
   async function createWaybillAndPrint() {
     if (creatingWaybill || printingWaybill) return;
+    if (savedPackages.length > 0) {
+      setWaybillCreatePrompt(false);
+      tell("الأوردر مقسوم — أنشئي بوليصة كل جزء من التقسيم، مش بوليصة أوردر كامل.");
+      return;
+    }
     if (printSokanyAwb) {
       await openSokanyAwb();
       return;
