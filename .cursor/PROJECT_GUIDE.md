@@ -516,6 +516,7 @@
 
 | الموضوع | ماذا فُعل | Commit / ملفات |
 |---------|-----------|----------------|
+| إحصائيات بوسطة في تقرير المبيعات | بلوك منفصل بنفس أرقام لوحة بوسطة: ناجح/غير ناجح/نسبة/أسباب/محافظات/تحصيل دورات الكاش حسب تاريخ الاستلام | `fetchBostaDashboardAnalytics`, `customer-sales-analytics*` |
 | تحليلات مبيعات موسّعة | دمج تسليم بوسطة 45؛ مصروف دعاية يدوي + تكلفة القطعة؛ دوران/رواكد/أقل مبيعًا؛ دليل حظر CN على sokany-eg.com بدون Cloudflare | `customer-sales-analytics*`, `ad-spend*`, `bosta-client`, `CsAdSpendEntry` |
 | تحليلات العملاء والمبيعات | تقرير CS: فلاتر حالة/قيمة/بوسطه؛ KPIs + مناطق + منتجات | `customer-sales-analytics*`, `reports-hub`, `reports-catalog` |
 | حذف مخزون معيب أونلاين | زر حذف لسطر STK قبل تقييم الفني؛ يشيل Capture/Review/Product | `unsold-stock-intake.ts`, `maintenance/returns`, `maintenance-panels.tsx` |

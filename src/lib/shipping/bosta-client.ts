@@ -2592,3 +2592,165 @@ export async function fetchCsBostaDelivery(trackingNumber: string) {
   if (business.ok) return business;
   return bostaFetch(`/deliveries/track/${encodeURIComponent(trackingNumber)}`);
 }
+
+const BOSTA_UNSUCCESS_REASON_AR: Record<string, string> = {
+  "1": "العميل غير متواجد في العنوان",
+  "2": "رقم هاتف العميل غير صحيح",
+  "3": "طلب العميل تأجيل التوصيل ليوم آخر",
+  "4": "العميل يريد فتح الشحنة قبل الاستلام",
+  "8": "العميل رفض استلام الطلب",
+  "13": "عنوان العميل غير واضح",
+  "14": "قام العميل بتغيير العنوان",
+  "17": "العميل طلب إلغاء الطلب",
+  "24": "المنطقة خارج نطاق التغطية",
+  "104": "طلب الراسل إرجاع الشحنة",
+  lost: "شحنة مفقودة",
+  damaged: "شحنة تالفة",
+};
+
+export type BostaDashboardAnalytics = {
+  dateFrom: string;
+  dateTo: string;
+  totalOrders: number;
+  successfulOrders: number;
+  unsuccessfulOrders: number;
+  successRate: number;
+  returns: number;
+  lostAndDamaged: number;
+  inProgress: number;
+  cashCollected: number;
+  bostaFees: number;
+  reasons: Array<{ code: string; label: string; count: number; pct: number }>;
+  cities: Array<{
+    name: string;
+    totalOrders: number;
+    successfulOrders: number;
+    unsuccessfulOrders: number;
+    successRate: number;
+  }>;
+  attempts: Array<{ attempt: string; count: number }>;
+};
+
+function asRecordSafe(value: unknown): Record<string, unknown> | null {
+  return value && typeof value === "object" && !Array.isArray(value) ? (value as Record<string, unknown>) : null;
+}
+
+function num(value: unknown) {
+  const n = Number(value);
+  return Number.isFinite(n) ? n : 0;
+}
+
+/** Same KPIs as business.bosta.co analytics for a Cairo date range (picked-up window). */
+export async function fetchBostaDashboardAnalytics(range: {
+  from: string;
+  to: string;
+}): Promise<{ ok: true; data: BostaDashboardAnalytics } | { ok: false; message: string }> {
+  const from = String(range.from || "").trim();
+  const to = String(range.to || "").trim();
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(from) || !/^\d{4}-\d{2}-\d{2}$/.test(to)) {
+    return { ok: false, message: "فترة التاريخ غير صحيحة." };
+  }
+
+  const qs = `pickedUpAtStart=${encodeURIComponent(from)}&pickedUpAtEnd=${encodeURIComponent(to)}`;
+  const [successRes, reasonsRes, citiesRes, attemptsRes, cashRes] = await Promise.all([
+    bostaFetch<unknown>(`/analytics/delivery-success-rate?${qs}`),
+    bostaFetch<unknown>(`/analytics/unsuccessful-delivery-reasons?${qs}`),
+    bostaFetch<unknown>(`/analytics/geographical-analysis?filterBy=cities&${qs}`),
+    bostaFetch<unknown>(`/analytics/delivery-attempt-analysis?${qs}`),
+    bostaFetch<unknown>(
+      `/analytics/cash-cycles?start_date=${encodeURIComponent(from)}&end_date=${encodeURIComponent(to)}`,
+    ),
+  ]);
+
+  if (!successRes.ok) return { ok: false, message: successRes.message };
+
+  const successRoot = asRecordSafe(successRes.data);
+  const successData = asRecordSafe(successRoot?.data) || successRoot;
+  const report = asRecordSafe(successData?.deliveriesTotalReport) || {};
+  const successfulOrders = num(report.totalSuccessfulOrders);
+  const unsuccessfulOrders = num(report.unsuccessfulOrders);
+  const closed = successfulOrders + unsuccessfulOrders;
+  const inProgress =
+    num(report.pickupRequested) +
+    num(report.inTransit) +
+    num(report.outForDelivery) +
+    num(report.receivedAtWarehouse) +
+    num(report.outForReturn) +
+    num(report.returningToOrigin) +
+    num(report.awaitingYourAction) +
+    num(report.onHold);
+
+  const reasonsRoot = reasonsRes.ok ? asRecordSafe(reasonsRes.data) : null;
+  const reasonsData = asRecordSafe(reasonsRoot?.data) || reasonsRoot;
+  const reasonMap = asRecordSafe(reasonsData?.deliveriesCountPerExceptionCode) || {};
+  const reasonRows = Object.entries(reasonMap)
+    .map(([code, count]) => ({
+      code,
+      label: BOSTA_UNSUCCESS_REASON_AR[code] || `سبب ${code}`,
+      count: num(count),
+    }))
+    .filter((row) => row.count > 0)
+    .sort((a, b) => b.count - a.count || a.code.localeCompare(b.code));
+  const reasonTotal = reasonRows.reduce((sum, row) => sum + row.count, 0);
+
+  const citiesRoot = citiesRes.ok ? asRecordSafe(citiesRes.data) : null;
+  const citiesData = asRecordSafe(citiesRoot?.data) || citiesRoot;
+  const cityList = Array.isArray(citiesData?.cities) ? citiesData!.cities : [];
+  const cities = cityList
+    .map((raw) => {
+      const row = asRecordSafe(raw) || {};
+      const totalOrders = num(row.totalOrders);
+      const okCount = num(row.successfulOrders);
+      const failCount = num(row.unsuccessfulOrders);
+      return {
+        name: String(row.nameAr || row.name || "—").trim() || "—",
+        totalOrders,
+        successfulOrders: okCount,
+        unsuccessfulOrders: failCount,
+        successRate: totalOrders ? Math.round((okCount / totalOrders) * 1000) / 10 : 0,
+      };
+    })
+    .sort((a, b) => b.totalOrders - a.totalOrders || b.successfulOrders - a.successfulOrders);
+
+  const attemptsRoot = attemptsRes.ok ? asRecordSafe(attemptsRes.data) : null;
+  const attemptsData = asRecordSafe(attemptsRoot?.data) || attemptsRoot;
+  const attemptMap = asRecordSafe(attemptsData?.deliveriesCountPerAttempt) || {};
+  const attempts = Object.entries(attemptMap)
+    .map(([attempt, count]) => ({ attempt, count: num(count) }))
+    .filter((row) => row.count > 0)
+    .sort((a, b) => Number(a.attempt) - Number(b.attempt));
+
+  const cashRoot = cashRes.ok ? asRecordSafe(cashRes.data) : null;
+  const cashData = asRecordSafe(cashRoot?.data) || cashRoot;
+  const cycles = Array.isArray(cashData?.cashCycles) ? cashData!.cashCycles : [];
+  let cashCollected = 0;
+  let bostaFees = 0;
+  for (const raw of cycles) {
+    const row = asRecordSafe(raw) || {};
+    cashCollected += num(row.cashCollected);
+    bostaFees += num(row.bostaFees);
+  }
+
+  return {
+    ok: true,
+    data: {
+      dateFrom: from,
+      dateTo: to,
+      totalOrders: closed,
+      successfulOrders,
+      unsuccessfulOrders,
+      successRate: closed ? Math.round((successfulOrders / closed) * 1000) / 10 : 0,
+      returns: num(report.returns),
+      lostAndDamaged: num(report.lostAndDamaged),
+      inProgress,
+      cashCollected: Math.round(cashCollected * 100) / 100,
+      bostaFees: Math.round(bostaFees * 100) / 100,
+      reasons: reasonRows.map((row) => ({
+        ...row,
+        pct: reasonTotal ? Math.round((row.count / reasonTotal) * 1000) / 10 : 0,
+      })),
+      cities: cities.slice(0, 20),
+      attempts,
+    },
+  };
+}

@@ -6,7 +6,7 @@ import { parseBostaCityId, parseBostaDistrictId } from "@/lib/cs/bosta-place-ids
 import { cairoTodayYmd, cairoYmdBounds } from "@/lib/cs/order-window";
 import { getPrismaClient } from "@/lib/db";
 import { getReorderProducts } from "@/lib/reorder-report";
-import { listBostaDeliveredDeliveries } from "@/lib/shipping/bosta-client";
+import { fetchBostaDashboardAnalytics, listBostaDeliveredDeliveries, type BostaDashboardAnalytics } from "@/lib/shipping/bosta-client";
 import { normalizeArabicCityKey } from "@/lib/shipping/bosta-zones";
 
 export type SalesOutcomeFilter = "all" | "delivered" | "cancelled" | "refused" | "return" | "exchange";
@@ -49,6 +49,8 @@ export type CustomerSalesAnalyticsResult = {
   warning: string;
   bostaNote: string;
   bostaDeliveredMatched: number;
+  bostaPlatform: BostaDashboardAnalytics | null;
+  bostaPlatformError: string;
   kpis: {
     orderCount: number;
     totalValue: number;
@@ -564,7 +566,12 @@ export async function getCustomerSalesAnalytics(
         ? "مدى طويل: التجميع بالشهر عشان الأداء."
         : "";
 
-  const bostaListed = await listBostaDeliveredDeliveries({ from: dateFrom, to: dateTo });
+  const [bostaListed, bostaPlatformResult] = await Promise.all([
+    listBostaDeliveredDeliveries({ from: dateFrom, to: dateTo }),
+    fetchBostaDashboardAnalytics({ from: dateFrom, to: dateTo }),
+  ]);
+  const bostaPlatform = bostaPlatformResult.ok ? bostaPlatformResult.data : null;
+  const bostaPlatformError = bostaPlatformResult.ok ? "" : bostaPlatformResult.message;
   let bostaNote = "";
   const bostaTrackingSet = new Set<string>();
   const bostaOrderRefSet = new Set<string>();
@@ -775,6 +782,8 @@ export async function getCustomerSalesAnalytics(
     warning,
     bostaNote,
     bostaDeliveredMatched,
+    bostaPlatform,
+    bostaPlatformError,
     kpis: {
       orderCount,
       totalValue: Math.round(totalValue * 100) / 100,

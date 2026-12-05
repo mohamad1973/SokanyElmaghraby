@@ -29,6 +29,29 @@ type MotionRow = {
   isStagnant: boolean;
 };
 
+type BostaPlatform = {
+  dateFrom: string;
+  dateTo: string;
+  totalOrders: number;
+  successfulOrders: number;
+  unsuccessfulOrders: number;
+  successRate: number;
+  returns: number;
+  lostAndDamaged: number;
+  inProgress: number;
+  cashCollected: number;
+  bostaFees: number;
+  reasons: Array<{ code: string; label: string; count: number; pct: number }>;
+  cities: Array<{
+    name: string;
+    totalOrders: number;
+    successfulOrders: number;
+    unsuccessfulOrders: number;
+    successRate: number;
+  }>;
+  attempts: Array<{ attempt: string; count: number }>;
+};
+
 type AnalyticsPayload = {
   message?: string;
   dateFrom?: string;
@@ -37,6 +60,8 @@ type AnalyticsPayload = {
   warning?: string;
   bostaNote?: string;
   bostaDeliveredMatched?: number;
+  bostaPlatform?: BostaPlatform | null;
+  bostaPlatformError?: string;
   kpis?: { orderCount: number; totalValue: number; averageValue: number };
   adSpend?: {
     total: number;
@@ -421,6 +446,112 @@ export function CustomerSalesAnalyticsClient() {
           <p className="mt-1 text-2xl font-extrabold text-[#14213D]">{egp(data?.kpis?.averageValue || 0)}</p>
         </div>
       </div>
+
+      <section className="space-y-3 rounded-2xl bg-white p-3 shadow ring-1 ring-[#14213D]/10">
+        <div>
+          <h2 className="text-sm font-extrabold text-[#14213D]">إحصائيات بوسطة — نفس لوحة المنصة</h2>
+          <p className="text-[11px] font-bold text-[#14213D]/60">
+            شحن محلي حسب تاريخ استلام بوسطة للشحنة. الأرقام دي منفصلة عن أوردرات CS/تميمة/المندوب فوق.
+          </p>
+        </div>
+        {data?.bostaPlatformError ? (
+          <p className="rounded-xl bg-amber-50 px-3 py-2 text-xs font-bold text-amber-900">{data.bostaPlatformError}</p>
+        ) : null}
+        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
+          <div className="rounded-xl bg-[#F5F5F0] p-3">
+            <p className="text-[11px] font-bold text-[#14213D]/60">إجمالي الأوردرات</p>
+            <p className="mt-1 text-xl font-extrabold text-[#14213D]">{data?.bostaPlatform?.totalOrders ?? "—"}</p>
+          </div>
+          <div className="rounded-xl bg-[#F5F5F0] p-3">
+            <p className="text-[11px] font-bold text-[#14213D]/60">الأوردرات الناجحة</p>
+            <p className="mt-1 text-xl font-extrabold text-[#14213D]">{data?.bostaPlatform?.successfulOrders ?? "—"}</p>
+          </div>
+          <div className="rounded-xl bg-[#F5F5F0] p-3">
+            <p className="text-[11px] font-bold text-[#14213D]/60">الأوردرات غير الناجحة</p>
+            <p className="mt-1 text-xl font-extrabold text-[#14213D]">{data?.bostaPlatform?.unsuccessfulOrders ?? "—"}</p>
+          </div>
+          <div className="rounded-xl bg-[#F5F5F0] p-3">
+            <p className="text-[11px] font-bold text-[#14213D]/60">نسبة نجاح التوصيل</p>
+            <p className="mt-1 text-xl font-extrabold text-[#14213D]">
+              {data?.bostaPlatform ? `${data.bostaPlatform.successRate}%` : "—"}
+            </p>
+          </div>
+          <div className="rounded-xl bg-[#F5F5F0] p-3">
+            <p className="text-[11px] font-bold text-[#14213D]/60">التحصيل النقدي (دورات الكاش)</p>
+            <p className="mt-1 text-xl font-extrabold text-[#14213D]">
+              {data?.bostaPlatform ? egp(data.bostaPlatform.cashCollected) : "—"}
+            </p>
+          </div>
+        </div>
+        {data?.bostaPlatform ? (
+          <p className="text-[11px] font-bold text-[#14213D]/55">
+            مرتجع {data.bostaPlatform.returns} · مفقود/تالف {data.bostaPlatform.lostAndDamaged} · قيد التنفيذ{" "}
+            {data.bostaPlatform.inProgress} · رسوم بوسطة {egp(data.bostaPlatform.bostaFees)}
+          </p>
+        ) : null}
+        <div className="grid gap-3 lg:grid-cols-2">
+          <div className="overflow-x-auto">
+            <div className="mb-1 text-xs font-extrabold text-[#14213D]">أسباب عدم نجاح التوصيل</div>
+            <table className="w-full border-collapse text-right text-sm">
+              <thead className="bg-[#F5F5F0] text-xs font-extrabold">
+                <tr>
+                  <th className="border border-black/10 px-2 py-2">السبب</th>
+                  <th className="border border-black/10 px-2 py-2">العدد</th>
+                  <th className="border border-black/10 px-2 py-2">النسبة</th>
+                </tr>
+              </thead>
+              <tbody>
+                {(data?.bostaPlatform?.reasons || []).length ? (
+                  data!.bostaPlatform!.reasons.map((row) => (
+                    <tr key={row.code}>
+                      <td className="border border-black/10 px-2 py-2 font-bold">{row.label}</td>
+                      <td className="border border-black/10 px-2 py-2 font-bold">{row.count}</td>
+                      <td className="border border-black/10 px-2 py-2 font-bold">{row.pct}%</td>
+                    </tr>
+                  ))
+                ) : (
+                  <tr>
+                    <td colSpan={3} className="px-3 py-4 text-center text-xs font-bold text-[#14213D]/50">
+                      {loading ? "…" : "مفيش أسباب."}
+                    </td>
+                  </tr>
+                )}
+              </tbody>
+            </table>
+          </div>
+          <div className="overflow-x-auto">
+            <div className="mb-1 text-xs font-extrabold text-[#14213D]">أعلى المحافظات على بوسطة</div>
+            <table className="w-full border-collapse text-right text-sm">
+              <thead className="bg-[#F5F5F0] text-xs font-extrabold">
+                <tr>
+                  <th className="border border-black/10 px-2 py-2">المحافظة</th>
+                  <th className="border border-black/10 px-2 py-2">إجمالي</th>
+                  <th className="border border-black/10 px-2 py-2">ناجح</th>
+                  <th className="border border-black/10 px-2 py-2">نسبة</th>
+                </tr>
+              </thead>
+              <tbody>
+                {(data?.bostaPlatform?.cities || []).length ? (
+                  data!.bostaPlatform!.cities.map((row) => (
+                    <tr key={row.name}>
+                      <td className="border border-black/10 px-2 py-2 font-bold">{row.name}</td>
+                      <td className="border border-black/10 px-2 py-2 font-bold">{row.totalOrders}</td>
+                      <td className="border border-black/10 px-2 py-2 font-bold">{row.successfulOrders}</td>
+                      <td className="border border-black/10 px-2 py-2 font-bold">{row.successRate}%</td>
+                    </tr>
+                  ))
+                ) : (
+                  <tr>
+                    <td colSpan={4} className="px-3 py-4 text-center text-xs font-bold text-[#14213D]/50">
+                      {loading ? "…" : "مفيش محافظات."}
+                    </td>
+                  </tr>
+                )}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </section>
 
       <div className="grid gap-3 sm:grid-cols-3">
         <div className="rounded-2xl bg-white p-4 shadow ring-1 ring-[#14213D]/10">
