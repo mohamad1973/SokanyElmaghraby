@@ -33,6 +33,8 @@ export async function GET(request: Request) {
       area: url.searchParams.get("area") || undefined,
       cityId: url.searchParams.get("cityId") || undefined,
       districtId: url.searchParams.get("districtId") || undefined,
+      carrier: url.searchParams.get("carrier") || undefined,
+      payment: url.searchParams.get("payment") || undefined,
     });
     if (!report.ok) return NextResponse.json({ message: report.message }, { status: 503 });
     return NextResponse.json(report);

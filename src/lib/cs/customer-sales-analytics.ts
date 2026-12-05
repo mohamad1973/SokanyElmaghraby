@@ -3,7 +3,13 @@ import "server-only";
 import { sumAdSpendOverlapping, type AdSpendEntry } from "@/lib/cs/ad-spend";
 import { ensureCsTables } from "@/lib/cs/agents";
 import { parseBostaCityId, parseBostaDistrictId } from "@/lib/cs/bosta-place-ids";
-import { cairoTodayYmd, cairoYmdBounds } from "@/lib/cs/order-window";
+import {
+  cairoTodayYmd,
+  cairoYmdBounds,
+  isFawryMethod,
+  isPaidOnlineHighlight,
+  resolvePaymentState,
+} from "@/lib/cs/order-window";
 import { getPrismaClient } from "@/lib/db";
 import { getReorderProducts } from "@/lib/reorder-report";
 import { fetchBostaDashboardAnalytics, listBostaDeliveredDeliveries, type BostaDashboardAnalytics } from "@/lib/shipping/bosta-client";
@@ -11,6 +17,8 @@ import { normalizeArabicCityKey } from "@/lib/shipping/bosta-zones";
 
 export type SalesOutcomeFilter = "all" | "delivered" | "cancelled" | "refused" | "return" | "exchange";
 export type SalesValueBucket = "all" | "lt5000" | "5to10" | "gt10000";
+export type SalesCarrierFilter = "all" | "bosta" | "temima" | "couriers" | "eid" | "momen";
+export type SalesPaymentFilter = "all" | "cod" | "fawry" | "card" | "prepaid" | "deposit";
 
 export type CustomerSalesAnalyticsInput = {
   dateFrom?: string;
@@ -21,6 +29,8 @@ export type CustomerSalesAnalyticsInput = {
   area?: string;
   cityId?: string;
   districtId?: string;
+  carrier?: string;
+  payment?: string;
 };
 
 export type SalesOutcome = "delivered" | "cancelled" | "refused" | "return" | "exchange" | "other";
@@ -45,6 +55,8 @@ export type CustomerSalesAnalyticsResult = {
   area: string;
   cityId: string;
   districtId: string;
+  carrier: SalesCarrierFilter;
+  payment: SalesPaymentFilter;
   truncated: boolean;
   warning: string;
   bostaNote: string;
@@ -91,6 +103,105 @@ export type CustomerSalesAnalyticsResult = {
     amount: number;
     createdAt: string | null;
   }>;
+  returns: {
+    deliveredCount: number;
+    deliveredRate: number;
+    refusedCount: number;
+    refusedValue: number;
+    refusedCountRate: number;
+    refusedValueRate: number;
+    cancelledCount: number;
+    cancelledValue: number;
+    cancelledCountRate: number;
+    returnCount: number;
+    returnValue: number;
+    returnCountRate: number;
+    exchangeCount: number;
+    exchangeValue: number;
+    exchangeCountRate: number;
+    temimaUnmarkedCount: number;
+    byCarrier: Array<{
+      key: string;
+      label: string;
+      shipped: number;
+      delivered: number;
+      refused: number;
+      cancelled: number;
+      returned: number;
+      exchanged: number;
+      refuseRate: number;
+      value: number;
+    }>;
+    byArea: Array<{
+      governorate: string;
+      area: string;
+      count: number;
+      refused: number;
+      returned: number;
+      refuseRate: number;
+      returnRate: number;
+    }>;
+    byReason: Array<{
+      carrier: string;
+      reason: string;
+      count: number;
+      pct: number;
+    }>;
+    byProduct: Array<{
+      name: string;
+      sku: string;
+      refused: number;
+      returned: number;
+      sold: number;
+      refuseRate: number;
+    }>;
+    depositCompare: {
+      withDeposit: { count: number; refused: number; refuseRate: number };
+      withoutDeposit: { count: number; refused: number; refuseRate: number };
+    };
+    paymentCompare: {
+      cod: { count: number; refused: number; refuseRate: number };
+      prepaid: { count: number; refused: number; refuseRate: number };
+    };
+  };
+  payments: {
+    prepaidFullCount: number;
+    prepaidFullValue: number;
+    fawryPaidCount: number;
+    fawryAttemptedCount: number;
+    fawryFailedCount: number;
+    cardCount: number;
+    cardValue: number;
+    cardNote: string;
+    depositOrderCount: number;
+    depositApprovedCount: number;
+    depositRejectedCount: number;
+    depositPendingCount: number;
+    depositTotal: number;
+    depositRemaining: number;
+    byMethod: Array<{
+      key: string;
+      label: string;
+      count: number;
+      value: number;
+      average: number;
+      countRate: number;
+      valueRate: number;
+      refused: number;
+      cancelled: number;
+      refuseRate: number;
+    }>;
+    byGovernorate: Array<{
+      governorate: string;
+      count: number;
+      cod: number;
+      fawry: number;
+      prepaid: number;
+      deposit: number;
+      card: number;
+    }>;
+  };
+  recommendations: string[];
 };
 
 const OUTCOME_LABEL: Record<SalesOutcome, string> = {
@@ -131,6 +242,42 @@ function parseValueBucket(value?: string): SalesValueBucket {
   const raw = String(value || "").trim().toLowerCase();
   if (raw === "lt5000" || raw === "5to10" || raw === "gt10000") return raw;
   return "all";
+}
+
+function parseCarrier(value?: string): SalesCarrierFilter {
+  const raw = String(value || "").trim().toLowerCase();
+  if (raw === "bosta" || raw === "temima" || raw === "couriers" || raw === "eid" || raw === "momen") return raw;
+  return "all";
+}
+
+function parsePayment(value?: string): SalesPaymentFilter {
+  const raw = String(value || "").trim().toLowerCase();
+  if (raw === "cod" || raw === "fawry" || raw === "card" || raw === "prepaid" || raw === "deposit") return raw;
+  return "all";
+}
+
+function pct(part: number, whole: number) {
+  return whole ? Math.round((part / whole) * 1000) / 10 : 0;
+}
+
+function moneyRound(value: number) {
+  return Math.round(value * 100) / 100;
+}
+
+function carrierOf(code: string | null | undefined) {
+  const value = String(code || "").trim();
+  if (value === "sayed_temima" || value === "temima") return { key: "temima", label: "سيد تميمة" };
+  if (value === "eid") return { key: "eid", label: "عيد" };
+  if (value === "momen") return { key: "momen", label: "مؤمن" };
+  if (value === "bosta") return { key: "bosta", label: "بوسطة" };
+  return { key: value || "other", label: value || "غير محدد" };
+}
+
+function matchesCarrier(code: string | null | undefined, filter: SalesCarrierFilter) {
+  if (filter === "all") return true;
+  const carrier = carrierOf(code);
+  if (filter === "couriers") return carrier.key === "eid" || carrier.key === "momen";
+  return carrier.key === filter;
 }
 
 function snapshotOf(snapshot: unknown): Record<string, unknown> | null {
@@ -286,7 +433,120 @@ type RawRow = {
   temimaSupervisorResult: string | null;
   customerSnapshot: unknown;
   createdAt: Date | string | null;
+  shippingCompany: string | null;
+  courierRefusalReason: string | null;
+  monaRefusalReason: string | null;
+  depositAmount: unknown;
+  depositPaid: boolean | number | null;
+  depositApprovalStatus: string | null;
 };
+
+const ANALYTICS_COLUMNS = `
+            c.id,
+            c.wooOrderNumber,
+            c.trackingNumber,
+            c.status,
+            c.fulfillmentKind,
+            c.deliveredToCustomer,
+            c.bostaStatus,
+            c.courierOutcome,
+            c.monaOutcome,
+            c.monaSupervisorResult,
+            c.temimaSupervisorResult,
+            c.customerSnapshot,
+            c.createdAt,
+            c.shippingCompany,
+            c.courierRefusalReason,
+            c.monaRefusalReason,
+            c.depositAmount,
+            c.depositPaid,
+            c.depositApprovalStatus`;
+
+function paymentInfo(snap: Record<string, unknown> | null) {
+  const method = String(snap?.paymentMethod || "");
+  const methodId = snap?.paymentMethodId == null ? null : String(snap.paymentMethodId);
+  const wooStatus = String(snap?.wooStatus || "");
+  const datePaid = snap?.datePaid == null ? null : String(snap.datePaid);
+  const state = resolvePaymentState({
+    paymentMethod: method,
+    paymentMethodId: methodId,
+    wooStatus,
+    datePaid,
+  });
+  const fawry = isFawryMethod(method, methodId);
+  const online = isPaidOnlineHighlight(method, methodId);
+  const hay = `${method} ${methodId || ""}`.toLowerCase();
+  const card = !fawry && /visa|mastercard|card|paymob|credit/.test(hay);
+  const completed = wooStatus.toLowerCase().trim() === "completed";
+  const prepaidFull = (fawry || online) && completed;
+  let key = "cod";
+  let label = "دفع عند الاستلام";
+  if (prepaidFull) {
+    key = "prepaid";
+    label = fawry ? "فوري مدفوع بالكامل" : "مدفوع بالكامل على الموقع";
+  } else if (fawry && /cancelled|failed|refunded/.test(wooStatus.toLowerCase())) {
+    key = "fawry_failed";
+    label = "فوري ملغي/فشل";
+  } else if (fawry) {
+    key = "fawry_attempted";
+    label = "فوري حاول الدفع";
+  } else if (card) {
+    key = "card";
+    label = "فيزا / بطاقة";
+  } else if (online) {
+    key = state === "paid" ? "online_paid" : "online_attempted";
+    label = state === "paid" ? "دفع إلكتروني" : "دفع إلكتروني غير مكتمل";
+  }
+  return { key, label, fawry, card, prepaidFull, state, online };
+}
+
+function depositInfo(row: RawRow) {
+  const amountRaw = Number(row.depositAmount);
+  const amount = Number.isFinite(amountRaw) && amountRaw > 0 ? Math.round(amountRaw * 100) / 100 : 0;
+  const approval = String(row.depositApprovalStatus || "none").trim().toLowerCase() || "none";
+  const paid = Boolean(row.depositPaid);
+  const has = amount > 0 || paid || (approval !== "none" && approval !== "");
+  return {
+    has,
+    amount,
+    approval,
+    paid,
+    approved: paid || approval === "approved",
+    rejected: approval === "rejected",
+    pending: approval === "pending" || approval === "requested",
+  };
+}
+
+function matchesPayment(
+  payment: ReturnType<typeof paymentInfo>,
+  deposit: ReturnType<typeof depositInfo>,
+  filter: SalesPaymentFilter,
+) {
+  if (filter === "all") return true;
+  if (filter === "deposit") return deposit.has;
+  if (filter === "prepaid") return payment.prepaidFull;
+  if (filter === "fawry") return payment.fawry;
+  if (filter === "card") return payment.card;
+  if (filter === "cod") return payment.key === "cod";
+  return true;
+}
+
+function refusalReasonOf(row: RawRow, carrierKey: string) {
+  if (carrierKey === "temima") return String(row.courierRefusalReason || "").trim() || "غير مسجّل";
+  if (carrierKey === "eid" || carrierKey === "momen") return String(row.monaRefusalReason || "").trim() || "غير مسجّل";
+  if (carrierKey === "bosta") return "مرتجع للمنشأة";
+  return "غير مسجّل";
+}
+
+function isTemimaUnmarked(row: RawRow, derived: SalesOutcome) {
+  if (derived !== "other") return false;
+  const company = String(row.shippingCompany || "").trim();
+  if (company !== "sayed_temima" && company !== "temima") return false;
+  if (String(row.status || "").trim() === "CANCELLED") return false;
+  const courier = String(row.courierOutcome || "").trim();
+  const temima = String(row.temimaSupervisorResult || "").trim();
+  return !courier && temima !== "collect" && temima !== "return";
+}
 
 type GeoMap = Map<number, { governorate: string; area: string; cityId: string; districtId: string }>;
 
@@ -371,19 +631,7 @@ async function loadRowsByKeys(
       const marks = slice.map(() => "?").join(",");
       const rows = await prisma.$queryRawUnsafe<RawRow[]>(
         `SELECT
-            c.id,
-            c.wooOrderNumber,
-            c.trackingNumber,
-            c.status,
-            c.fulfillmentKind,
-            c.deliveredToCustomer,
-            c.bostaStatus,
-            c.courierOutcome,
-            c.monaOutcome,
-            c.monaSupervisorResult,
-            c.temimaSupervisorResult,
-            c.customerSnapshot,
-            c.createdAt
+            ${ANALYTICS_COLUMNS}
           FROM CsOrderConfirmation c
           WHERE ${clause.replace("__IN__", marks)}
           LIMIT 2000`,
@@ -556,6 +804,8 @@ export async function getCustomerSalesAnalytics(
   const area = String(input.area || "").trim();
   const cityId = String(input.cityId || "").trim();
   const districtId = String(input.districtId || "").trim();
+  const carrier = parseCarrier(input.carrier);
+  const payment = parsePayment(input.payment);
 
   const daySpan =
     (Date.parse(`${dateTo}T12:00:00+02:00`) - Date.parse(`${dateFrom}T12:00:00+02:00`)) / (24 * 3600 * 1000) + 1;
@@ -608,6 +858,58 @@ export async function getCustomerSalesAnalytics(
   let deliveredPieces = 0;
   let deliveredRevenue = 0;
 
+  const carrierMap = new Map<
+    string,
+    {
+      key: string;
+      label: string;
+      shipped: number;
+      delivered: number;
+      refused: number;
+      cancelled: number;
+      returned: number;
+      exchanged: number;
+      value: number;
+    }
+  >();
+  const returnAreaMap = new Map<
+    string,
+    { governorate: string; area: string; count: number; refused: number; returned: number }
+  >();
+  const reasonMap = new Map<string, { carrier: string; reason: string; count: number }>();
+  const returnProductMap = new Map<string, { name: string; sku: string; refused: number; returned: number; sold: number }>();
+  const paymentMap = new Map<
+    string,
+    { key: string; label: string; count: number; value: number; refused: number; cancelled: number }
+  >();
+  const payGovMap = new Map<
+    string,
+    { governorate: string; count: number; cod: number; fawry: number; prepaid: number; deposit: number; card: number }
+  >();
+  const depositCompare = {
+    withDeposit: { count: 0, refused: 0 },
+    withoutDeposit: { count: 0, refused: 0 },
+  };
+  const paymentCompare = {
+    cod: { count: 0, refused: 0 },
+    prepaid: { count: 0, refused: 0 },
+  };
+  let temimaUnmarkedCount = 0;
+  let prepaidFullCount = 0;
+  let prepaidFullValue = 0;
+  let fawryPaidCount = 0;
+  let fawryAttemptedCount = 0;
+  let fawryFailedCount = 0;
+  let cardCount = 0;
+  let cardValue = 0;
+  let depositOrderCount = 0;
+  let depositApprovedCount = 0;
+  let depositRejectedCount = 0;
+  let depositPendingCount = 0;
+  let depositTotal = 0;
+  let depositRemaining = 0;
+  let fawryAttemptedBad = 0;
+
   const processRows = async (rows: RawRow[]) => {
     const geo = await loadGeoMap(
       prisma,
@@ -630,12 +932,162 @@ export async function getCustomerSalesAnalytics(
 
       const place = geo.get(id) || { governorate: "", area: "", cityId: "", districtId: "" };
       if (!matchesGeo(place, snap, { governorate, area, cityId, districtId })) continue;
+      if (!matchesCarrier(row.shippingCompany, carrier)) continue;
+      const pay = paymentInfo(snap);
+      const deposit = depositInfo(row);
+      if (!matchesPayment(pay, deposit, payment)) continue;
 
       const govLabel = place.governorate || String(snap?.governorate || "").trim() || "—";
       const areaLabel = place.area || String(snap?.area || "").trim() || "—";
+      const carrierInfo = carrierOf(row.shippingCompany);
 
       orderCount += 1;
       totalValue += amount;
+
+      const carrierAgg = carrierMap.get(carrierInfo.key) || {
+        key: carrierInfo.key,
+        label: carrierInfo.label,
+        shipped: 0,
+        delivered: 0,
+        refused: 0,
+        cancelled: 0,
+        returned: 0,
+        exchanged: 0,
+        value: 0,
+      };
+      carrierAgg.shipped += 1;
+      carrierAgg.value += amount;
+      if (derived === "delivered") carrierAgg.delivered += 1;
+      if (derived === "refused") carrierAgg.refused += 1;
+      if (derived === "cancelled") carrierAgg.cancelled += 1;
+      if (derived === "return") carrierAgg.returned += 1;
+      if (derived === "exchange") carrierAgg.exchanged += 1;
+      carrierMap.set(carrierInfo.key, carrierAgg);
+      if (carrierInfo.key === "eid" || carrierInfo.key === "momen") {
+        const couriers = carrierMap.get("couriers") || {
+          key: "couriers",
+          label: "المناديب",
+          shipped: 0,
+          delivered: 0,
+          refused: 0,
+          cancelled: 0,
+          returned: 0,
+          exchanged: 0,
+          value: 0,
+        };
+        couriers.shipped += 1;
+        couriers.value += amount;
+        if (derived === "delivered") couriers.delivered += 1;
+        if (derived === "refused") couriers.refused += 1;
+        if (derived === "cancelled") couriers.cancelled += 1;
+        if (derived === "return") couriers.returned += 1;
+        if (derived === "exchange") couriers.exchanged += 1;
+        carrierMap.set("couriers", couriers);
+      }
+
+      const returnAreaKey = `${placeKey(govLabel)}::${placeKey(areaLabel)}`;
+      const returnArea = returnAreaMap.get(returnAreaKey) || {
+        governorate: govLabel,
+        area: areaLabel,
+        count: 0,
+        refused: 0,
+        returned: 0,
+      };
+      returnArea.count += 1;
+      if (derived === "refused") returnArea.refused += 1;
+      if (derived === "return") returnArea.returned += 1;
+      returnAreaMap.set(returnAreaKey, returnArea);
+
+      if (derived === "refused") {
+        const reason = refusalReasonOf(row, carrierInfo.key);
+        const reasonKey = `${carrierInfo.key}::${reason}`;
+        const reasonAgg = reasonMap.get(reasonKey) || { carrier: carrierInfo.label, reason, count: 0 };
+        reasonAgg.count += 1;
+        reasonMap.set(reasonKey, reasonAgg);
+      }
+      if (isTemimaUnmarked(row, derived)) temimaUnmarkedCount += 1;
+
+      const items = Array.isArray(snap?.items) ? snap.items : [];
+      for (const raw of items) {
+        if (!raw || typeof raw !== "object") continue;
+        const item = raw as { name?: unknown; sku?: unknown; quantity?: unknown };
+        const name = String(item.name || "").trim() || "—";
+        const sku = String(item.sku || "").trim();
+        const qty = Math.max(1, Math.floor(Number(item.quantity) || 1));
+        const productKey = `${placeKey(name)}::${sku.toLowerCase()}`;
+        const productAgg = returnProductMap.get(productKey) || { name, sku, refused: 0, returned: 0, sold: 0 };
+        productAgg.sold += qty;
+        if (derived === "refused") productAgg.refused += qty;
+        if (derived === "return") productAgg.returned += qty;
+        returnProductMap.set(productKey, productAgg);
+      }
+
+      if (deposit.approved) {
+        depositCompare.withDeposit.count += 1;
+        if (derived === "refused") depositCompare.withDeposit.refused += 1;
+      } else {
+        depositCompare.withoutDeposit.count += 1;
+        if (derived === "refused") depositCompare.withoutDeposit.refused += 1;
+      }
+      if (pay.key === "cod") {
+        paymentCompare.cod.count += 1;
+        if (derived === "refused") paymentCompare.cod.refused += 1;
+      }
+      if (pay.prepaidFull) {
+        paymentCompare.prepaid.count += 1;
+        if (derived === "refused") paymentCompare.prepaid.refused += 1;
+        prepaidFullCount += 1;
+        prepaidFullValue += amount;
+      }
+      if (pay.fawry && pay.prepaidFull) fawryPaidCount += 1;
+      if (pay.key === "fawry_attempted") {
+        fawryAttemptedCount += 1;
+        if (derived === "cancelled" || derived === "refused") fawryAttemptedBad += 1;
+      }
+      if (pay.key === "fawry_failed") fawryFailedCount += 1;
+      if (pay.card) {
+        cardCount += 1;
+        cardValue += amount;
+      }
+      if (deposit.has) {
+        depositOrderCount += 1;
+        depositTotal += deposit.amount;
+        depositRemaining += Math.max(0, amount - deposit.amount);
+        if (deposit.approved) depositApprovedCount += 1;
+        else if (deposit.rejected) depositRejectedCount += 1;
+        else if (deposit.pending) depositPendingCount += 1;
+      }
+
+      const payAgg = paymentMap.get(pay.key) || {
+        key: pay.key,
+        label: pay.label,
+        count: 0,
+        value: 0,
+        refused: 0,
+        cancelled: 0,
+      };
+      payAgg.count += 1;
+      payAgg.value += amount;
+      if (derived === "refused") payAgg.refused += 1;
+      if (derived === "cancelled") payAgg.cancelled += 1;
+      paymentMap.set(pay.key, payAgg);
+
+      const govPay = payGovMap.get(placeKey(govLabel) || govLabel) || {
+        governorate: govLabel,
+        count: 0,
+        cod: 0,
+        fawry: 0,
+        prepaid: 0,
+        deposit: 0,
+        card: 0,
+      };
+      govPay.count += 1;
+      if (pay.key === "cod") govPay.cod += 1;
+      if (pay.fawry) govPay.fawry += 1;
+      if (pay.prepaidFull) govPay.prepaid += 1;
+      if (deposit.has) govPay.deposit += 1;
+      if (pay.card) govPay.card += 1;
+      payGovMap.set(placeKey(govLabel) || govLabel, govPay);
 
       const outcomeAgg = byOutcomeMap.get(derived) || { count: 0, value: 0 };
       outcomeAgg.count += 1;
@@ -690,19 +1142,7 @@ export async function getCustomerSalesAnalytics(
 
     const rows = await prisma.$queryRawUnsafe<RawRow[]>(
       `SELECT
-          c.id,
-          c.wooOrderNumber,
-          c.trackingNumber,
-          c.status,
-          c.fulfillmentKind,
-          c.deliveredToCustomer,
-          c.bostaStatus,
-          c.courierOutcome,
-          c.monaOutcome,
-          c.monaSupervisorResult,
-          c.temimaSupervisorResult,
-          c.customerSnapshot,
-          c.createdAt
+          ${ANALYTICS_COLUMNS}
         FROM CsOrderConfirmation c
         WHERE c.createdAt >= ?
           AND c.createdAt < ?
@@ -778,6 +1218,8 @@ export async function getCustomerSalesAnalytics(
     area,
     cityId,
     districtId,
+    carrier,
+    payment,
     truncated,
     warning,
     bostaNote,
@@ -804,5 +1246,256 @@ export async function getCustomerSalesAnalytics(
     stagnant: motionPanels.stagnant,
     motion: motionPanels.motion,
     sample,
+    returns: buildReturnsBlock({
+      orderCount,
+      totalValue,
+      byOutcomeMap,
+      carrierMap,
+      returnAreaMap,
+      reasonMap,
+      returnProductMap,
+      depositCompare,
+      paymentCompare,
+      temimaUnmarkedCount,
+      bostaPlatform,
+    }),
+    payments: {
+      prepaidFullCount,
+      prepaidFullValue: moneyRound(prepaidFullValue),
+      fawryPaidCount,
+      fawryAttemptedCount,
+      fawryFailedCount,
+      cardCount,
+      cardValue: moneyRound(cardValue),
+      cardNote:
+        cardCount > 0
+          ? ""
+          : "الموقع الحالي بينشئ دفع عند الاستلام أو فوري. مفيش أوردرات فيزا/بطاقة في الفترة دي.",
+      depositOrderCount,
+      depositApprovedCount,
+      depositRejectedCount,
+      depositPendingCount,
+      depositTotal: moneyRound(depositTotal),
+      depositRemaining: moneyRound(depositRemaining),
+      byMethod: [...paymentMap.values()]
+        .map((row) => ({
+          ...row,
+          value: moneyRound(row.value),
+          average: row.count ? moneyRound(row.value / row.count) : 0,
+          countRate: pct(row.count, orderCount),
+          valueRate: pct(row.value, totalValue),
+          refuseRate: pct(row.refused, row.count),
+        }))
+        .sort((a, b) => b.count - a.count),
+      byGovernorate: [...payGovMap.values()].sort((a, b) => b.count - a.count).slice(0, TOP_AREAS),
+    },
+    recommendations: buildRecommendations({
+      orderCount,
+      returnAreaMap,
+      reasonMap,
+      returnProductMap,
+      carrierMap,
+      depositCompare,
+      paymentCompare,
+      fawryAttemptedCount,
+      fawryAttemptedBad,
+      bostaPlatform,
+    }),
   };
+}
+
+function outcomeCount(map: Map<SalesOutcome, { count: number; value: number }>, key: SalesOutcome) {
+  return map.get(key) || { count: 0, value: 0 };
+}
+
+function buildReturnsBlock(input: {
+  orderCount: number;
+  totalValue: number;
+  byOutcomeMap: Map<SalesOutcome, { count: number; value: number }>;
+  carrierMap: Map<
+    string,
+    {
+      key: string;
+      label: string;
+      shipped: number;
+      delivered: number;
+      refused: number;
+      cancelled: number;
+      returned: number;
+      exchanged: number;
+      value: number;
+    }
+  >;
+  returnAreaMap: Map<string, { governorate: string; area: string; count: number; refused: number; returned: number }>;
+  reasonMap: Map<string, { carrier: string; reason: string; count: number }>;
+  returnProductMap: Map<string, { name: string; sku: string; refused: number; returned: number; sold: number }>;
+  depositCompare: { withDeposit: { count: number; refused: number }; withoutDeposit: { count: number; refused: number } };
+  paymentCompare: { cod: { count: number; refused: number }; prepaid: { count: number; refused: number } };
+  temimaUnmarkedCount: number;
+  bostaPlatform: BostaDashboardAnalytics | null;
+}): CustomerSalesAnalyticsResult["returns"] {
+  const delivered = outcomeCount(input.byOutcomeMap, "delivered");
+  const refused = outcomeCount(input.byOutcomeMap, "refused");
+  const cancelled = outcomeCount(input.byOutcomeMap, "cancelled");
+  const returned = outcomeCount(input.byOutcomeMap, "return");
+  const exchanged = outcomeCount(input.byOutcomeMap, "exchange");
+  const reasonTotalByCarrier = new Map<string, number>();
+  for (const row of input.reasonMap.values()) {
+    reasonTotalByCarrier.set(row.carrier, (reasonTotalByCarrier.get(row.carrier) || 0) + row.count);
+  }
+  const bostaReasons = (input.bostaPlatform?.reasons || []).map((row) => ({
+    carrier: "بوسطة",
+    reason: row.label,
+    count: row.count,
+    pct: row.pct,
+  }));
+  const localReasons = [...input.reasonMap.values()]
+    .filter((row) => row.carrier !== "بوسطة")
+    .map((row) => ({
+      ...row,
+      pct: pct(row.count, reasonTotalByCarrier.get(row.carrier) || 0),
+    }));
+  return {
+    deliveredCount: delivered.count,
+    deliveredRate: pct(delivered.count, input.orderCount),
+    refusedCount: refused.count,
+    refusedValue: moneyRound(refused.value),
+    refusedCountRate: pct(refused.count, input.orderCount),
+    refusedValueRate: pct(refused.value, input.totalValue),
+    cancelledCount: cancelled.count,
+    cancelledValue: moneyRound(cancelled.value),
+    cancelledCountRate: pct(cancelled.count, input.orderCount),
+    returnCount: returned.count,
+    returnValue: moneyRound(returned.value),
+    returnCountRate: pct(returned.count, input.orderCount),
+    exchangeCount: exchanged.count,
+    exchangeValue: moneyRound(exchanged.value),
+    exchangeCountRate: pct(exchanged.count, input.orderCount),
+    temimaUnmarkedCount: input.temimaUnmarkedCount,
+    byCarrier: [...input.carrierMap.values()]
+      .map((row) => ({
+        ...row,
+        value: moneyRound(row.value),
+        refuseRate: pct(row.refused, row.shipped),
+      }))
+      .sort((a, b) => b.shipped - a.shipped),
+    byArea: [...input.returnAreaMap.values()]
+      .map((row) => ({
+        ...row,
+        refuseRate: pct(row.refused, row.count),
+        returnRate: pct(row.returned, row.count),
+      }))
+      .sort((a, b) => b.refuseRate - a.refuseRate || b.refused - a.refused)
+      .slice(0, TOP_AREAS),
+    byReason: [...bostaReasons, ...localReasons].sort((a, b) => b.count - a.count),
+    byProduct: [...input.returnProductMap.values()]
+      .filter((row) => row.refused > 0 || row.returned > 0)
+      .map((row) => ({
+        ...row,
+        refuseRate: pct(row.refused, row.sold),
+      }))
+      .sort((a, b) => b.refused + b.returned - (a.refused + a.returned) || b.refuseRate - a.refuseRate)
+      .slice(0, TOP_PRODUCTS),
+    depositCompare: {
+      withDeposit: {
+        ...input.depositCompare.withDeposit,
+        refuseRate: pct(input.depositCompare.withDeposit.refused, input.depositCompare.withDeposit.count),
+      },
+      withoutDeposit: {
+        ...input.depositCompare.withoutDeposit,
+        refuseRate: pct(input.depositCompare.withoutDeposit.refused, input.depositCompare.withoutDeposit.count),
+      },
+    },
+    paymentCompare: {
+      cod: {
+        ...input.paymentCompare.cod,
+        refuseRate: pct(input.paymentCompare.cod.refused, input.paymentCompare.cod.count),
+      },
+      prepaid: {
+        ...input.paymentCompare.prepaid,
+        refuseRate: pct(input.paymentCompare.prepaid.refused, input.paymentCompare.prepaid.count),
+      },
+    },
+  };
+}
+
+function buildRecommendations(input: {
+  orderCount: number;
+  returnAreaMap: Map<string, { governorate: string; area: string; count: number; refused: number; returned: number }>;
+  reasonMap: Map<string, { carrier: string; reason: string; count: number }>;
+  returnProductMap: Map<string, { name: string; sku: string; refused: number; returned: number; sold: number }>;
+  carrierMap: Map<string, { key: string; label: string; shipped: number; refused: number }>;
+  depositCompare: { withDeposit: { count: number; refused: number }; withoutDeposit: { count: number; refused: number } };
+  paymentCompare: { cod: { count: number; refused: number }; prepaid: { count: number; refused: number } };
+  fawryAttemptedCount: number;
+  fawryAttemptedBad: number;
+  bostaPlatform: BostaDashboardAnalytics | null;
+}) {
+  const notes: string[] = [];
+  const areas = [...input.returnAreaMap.values()]
+    .filter((row) => row.count >= 3 && row.refused > 0)
+    .sort((a, b) => pct(b.refused, b.count) - pct(a.refused, a.count) || b.refused - a.refused)
+    .slice(0, 5);
+  for (const row of areas) {
+    notes.push(
+      `منطقة ${row.governorate} / ${row.area}: رفض ${row.refused} من ${row.count} أوردر (${pct(row.refused, row.count)}%). راجعي التأكيد والعنوان قبل الشحن.`,
+    );
+  }
+  const reasons = [
+    ...(input.bostaPlatform?.reasons || []).map((row) => ({ label: `بوسطة · ${row.label}`, count: row.count })),
+    ...[...input.reasonMap.values()]
+      .filter((row) => row.carrier !== "بوسطة")
+      .map((row) => ({ label: `${row.carrier} · ${row.reason}`, count: row.count })),
+  ]
+    .sort((a, b) => b.count - a.count)
+    .slice(0, 2);
+  for (const row of reasons) {
+    notes.push(`سبب الارتجاع «${row.label}» اتسجل ${row.count} مرة. عالجي السبب ده أولًا.`);
+  }
+  const refusedTotal = [...input.returnProductMap.values()].reduce((sum, row) => sum + row.refused, 0);
+  const soldTotal = [...input.returnProductMap.values()].reduce((sum, row) => sum + row.sold, 0);
+  const avgRefuse = pct(refusedTotal, soldTotal);
+  const hotProducts = [...input.returnProductMap.values()]
+    .filter((row) => row.sold >= 3 && pct(row.refused, row.sold) > avgRefuse && row.refused > 0)
+    .sort((a, b) => pct(b.refused, b.sold) - pct(a.refused, a.sold))
+    .slice(0, 3);
+  for (const row of hotProducts) {
+    notes.push(
+      `منتج ${row.name}: رفض ${row.refused} من ${row.sold} قطعة (${pct(row.refused, row.sold)}%) أعلى من متوسط الفترة ${avgRefuse}%.`,
+    );
+  }
+  const depositRate = pct(input.depositCompare.withDeposit.refused, input.depositCompare.withDeposit.count);
+  const noDepositRate = pct(input.depositCompare.withoutDeposit.refused, input.depositCompare.withoutDeposit.count);
+  if (input.depositCompare.withDeposit.count && input.depositCompare.withoutDeposit.count) {
+    notes.push(
+      `رفض أوردرات الديبوزت المعتمد ${depositRate}% مقابل ${noDepositRate}% من غير ديبوزت. ${
+        depositRate < noDepositRate ? "الديبوزت بيقلل الرفض في الفترة دي." : "الديبوزت لوحده مش كفاية لتقليل الرفض."
+      }`,
+    );
+  }
+  const codRate = pct(input.paymentCompare.cod.refused, input.paymentCompare.cod.count);
+  const prepaidRate = pct(input.paymentCompare.prepaid.refused, input.paymentCompare.prepaid.count);
+  if (input.paymentCompare.cod.count || input.paymentCompare.prepaid.count) {
+    notes.push(
+      `رفض الدفع عند الاستلام ${codRate}% والمدفوع بالكامل على الموقع ${prepaidRate}%. ${
+        prepaidRate < codRate ? "الدفع المسبق أقل رفضًا من التحصيل عند الباب." : "الدفع المسبق مش أقل رفضًا في الفترة دي."
+      }`,
+    );
+  }
+  const carriers = [...input.carrierMap.values()].filter((row) => row.key !== "couriers" && row.shipped > 0);
+  const avgCarrier = pct(
+    carriers.reduce((sum, row) => sum + row.refused, 0),
+    carriers.reduce((sum, row) => sum + row.shipped, 0),
+  );
+  for (const row of carriers.filter((item) => pct(item.refused, item.shipped) > avgCarrier && item.refused > 0)) {
+    notes.push(
+      `شركة ${row.label}: نسبة الرفض ${pct(row.refused, row.shipped)}% أعلى من متوسط الشركات ${avgCarrier}%.`,
+    );
+  }
+  if (input.fawryAttemptedCount) {
+    notes.push(
+      `فوري حاول الدفع: ${input.fawryAttemptedCount} أوردر، منهم ${input.fawryAttemptedBad} اتحولوا لإلغاء أو رفض. تابعي الدفع قبل الشحن.`,
+    );
+  }
+  return notes;
 }

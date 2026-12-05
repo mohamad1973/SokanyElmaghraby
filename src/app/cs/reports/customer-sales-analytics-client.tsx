@@ -8,6 +8,8 @@ import { cairoTodayYmd, formatCairoOrderDateTime } from "@/lib/cs/order-window";
 
 type OutcomeFilter = "all" | "delivered" | "cancelled" | "refused" | "return" | "exchange";
 type ValueBucket = "all" | "lt5000" | "5to10" | "gt10000";
+type CarrierFilter = "all" | "bosta" | "temima" | "couriers" | "eid" | "momen";
+type PaymentFilter = "all" | "cod" | "fawry" | "card" | "prepaid" | "deposit";
 type ProductPanel = "top" | "least" | "stagnant" | "motion";
 
 type AdSpendEntry = {
@@ -97,6 +99,100 @@ type AnalyticsPayload = {
     amount: number;
     createdAt: string | null;
   }>;
+  returns?: {
+    deliveredCount: number;
+    deliveredRate: number;
+    refusedCount: number;
+    refusedValue: number;
+    refusedCountRate: number;
+    refusedValueRate: number;
+    cancelledCount: number;
+    cancelledValue: number;
+    cancelledCountRate: number;
+    returnCount: number;
+    returnValue: number;
+    returnCountRate: number;
+    exchangeCount: number;
+    exchangeValue: number;
+    exchangeCountRate: number;
+    temimaUnmarkedCount: number;
+    byCarrier: Array<{
+      key: string;
+      label: string;
+      shipped: number;
+      delivered: number;
+      refused: number;
+      cancelled: number;
+      returned: number;
+      exchanged: number;
+      refuseRate: number;
+      value: number;
+    }>;
+    byArea: Array<{
+      governorate: string;
+      area: string;
+      count: number;
+      refused: number;
+      returned: number;
+      refuseRate: number;
+      returnRate: number;
+    }>;
+    byReason: Array<{ carrier: string; reason: string; count: number; pct: number }>;
+    byProduct: Array<{
+      name: string;
+      sku: string;
+      refused: number;
+      returned: number;
+      sold: number;
+      refuseRate: number;
+    }>;
+    depositCompare: {
+      withDeposit: { count: number; refused: number; refuseRate: number };
+      withoutDeposit: { count: number; refused: number; refuseRate: number };
+    };
+    paymentCompare: {
+      cod: { count: number; refused: number; refuseRate: number };
+      prepaid: { count: number; refused: number; refuseRate: number };
+    };
+  };
+  payments?: {
+    prepaidFullCount: number;
+    prepaidFullValue: number;
+    fawryPaidCount: number;
+    fawryAttemptedCount: number;
+    fawryFailedCount: number;
+    cardCount: number;
+    cardValue: number;
+    cardNote: string;
+    depositOrderCount: number;
+    depositApprovedCount: number;
+    depositRejectedCount: number;
+    depositPendingCount: number;
+    depositTotal: number;
+    depositRemaining: number;
+    byMethod: Array<{
+      key: string;
+      label: string;
+      count: number;
+      value: number;
+      average: number;
+      countRate: number;
+      valueRate: number;
+      refused: number;
+      cancelled: number;
+      refuseRate: number;
+    }>;
+    byGovernorate: Array<{
+      governorate: string;
+      count: number;
+      cod: number;
+      fawry: number;
+      prepaid: number;
+      deposit: number;
+      card: number;
+    }>;
+  };
+  recommendations?: string[];
 };
 
 const DATE_CONTROL =
@@ -130,6 +226,8 @@ export function CustomerSalesAnalyticsClient() {
   const [area, setArea] = useState("");
   const [cityId, setCityId] = useState("");
   const [districtId, setDistrictId] = useState("");
+  const [carrier, setCarrier] = useState<CarrierFilter>("all");
+  const [payment, setPayment] = useState<PaymentFilter>("all");
   const [loading, setLoading] = useState(true);
   const [message, setMessage] = useState("");
   const [data, setData] = useState<AnalyticsPayload | null>(null);
@@ -153,6 +251,8 @@ export function CustomerSalesAnalyticsClient() {
       area: string;
       cityId: string;
       districtId: string;
+      carrier: CarrierFilter;
+      payment: PaymentFilter;
     }) => {
       setLoading(true);
       setMessage("");
@@ -166,6 +266,8 @@ export function CustomerSalesAnalyticsClient() {
       if (params.area) qs.set("area", params.area);
       if (params.cityId) qs.set("cityId", params.cityId);
       if (params.districtId) qs.set("districtId", params.districtId);
+      if (params.carrier !== "all") qs.set("carrier", params.carrier);
+      if (params.payment !== "all") qs.set("payment", params.payment);
       try {
         const res = await fetch(`/api/cs/customer-sales-analytics?${qs}`);
         const body = (await res.json()) as AnalyticsPayload;
@@ -197,8 +299,10 @@ export function CustomerSalesAnalyticsClient() {
       area,
       cityId,
       districtId,
+      carrier,
+      payment,
     });
-  }, [load, dateFrom, dateTo, outcome, valueBucket, governorate, area, cityId, districtId]);
+  }, [load, dateFrom, dateTo, outcome, valueBucket, governorate, area, cityId, districtId, carrier, payment]);
 
   useEffect(() => {
     void load({
@@ -210,6 +314,8 @@ export function CustomerSalesAnalyticsClient() {
       area: "",
       cityId: "",
       districtId: "",
+      carrier: "all",
+      payment: "all",
     });
   }, [load]);
 
@@ -316,7 +422,7 @@ export function CustomerSalesAnalyticsClient() {
       <div>
         <h1 className="text-2xl font-extrabold text-[#14213D]">تحليلات العملاء والمبيعات</h1>
         <p className="text-sm font-bold text-[#14213D]/70">
-          عدد الأوردرات والإيراد حسب الحالة والقيمة والمكان، مع تسليم بوسطة خلال الفترة وتكلفة الدعاية وحركة المخزون.
+          عدد الأوردرات والإيراد حسب الحالة والقيمة والمكان، مع نسب المرتجع لكل شركة ومنطقة وسبب، وتحليلات الدفع والديبوزت، وتسليم بوسطة وتكلفة الدعاية وحركة المخزون.
         </p>
       </div>
 
@@ -364,6 +470,32 @@ export function CustomerSalesAnalyticsClient() {
             <option value="5to10">5000 إلى 10000</option>
             <option value="gt10000">أكثر من 10000</option>
           </select>
+          <select
+            value={carrier}
+            onChange={(e) => setCarrier(e.target.value as CarrierFilter)}
+            className={SELECT_CONTROL}
+            aria-label="شركة الشحن"
+          >
+            <option value="all">كل شركات الشحن</option>
+            <option value="bosta">بوسطة</option>
+            <option value="temima">سيد تميمة</option>
+            <option value="couriers">المناديب</option>
+            <option value="eid">عيد</option>
+            <option value="momen">مؤمن</option>
+          </select>
+          <select
+            value={payment}
+            onChange={(e) => setPayment(e.target.value as PaymentFilter)}
+            className={SELECT_CONTROL}
+            aria-label="طريقة الدفع"
+          >
+            <option value="all">كل طرق الدفع</option>
+            <option value="cod">دفع عند الاستلام</option>
+            <option value="fawry">فوري</option>
+            <option value="prepaid">مدفوع بالكامل</option>
+            <option value="deposit">عليه ديبوزت</option>
+            <option value="card">فيزا / بطاقة</option>
+          </select>
           <button
             type="button"
             disabled={loading}
@@ -377,6 +509,8 @@ export function CustomerSalesAnalyticsClient() {
                 area,
                 cityId,
                 districtId,
+                carrier,
+                payment,
               })
             }
             className="h-9 rounded-lg bg-[#14213D] px-3 text-xs font-extrabold text-white disabled:opacity-60"
@@ -446,6 +580,351 @@ export function CustomerSalesAnalyticsClient() {
           <p className="mt-1 text-2xl font-extrabold text-[#14213D]">{egp(data?.kpis?.averageValue || 0)}</p>
         </div>
       </div>
+
+      <section className="space-y-3 rounded-2xl bg-white p-3 shadow ring-1 ring-[#14213D]/10">
+        <div>
+          <h2 className="text-sm font-extrabold text-[#14213D]">تحليلات المرتجعات</h2>
+          <p className="text-[11px] font-bold text-[#14213D]/60">
+            النسب على أوردرات الفترة نفسها. رفض الاستلام منفصل عن الإلغاء والاسترجاع والاستبدال. لم يُسجَّل تميمة بند تشغيلي ومش داخل نسبة مرتجع الشحن.
+          </p>
+        </div>
+        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+          <div className="rounded-xl bg-[#F5F5F0] p-3">
+            <p className="text-[11px] font-bold text-[#14213D]/60">تم بنجاح</p>
+            <p className="mt-1 text-xl font-extrabold text-[#14213D]">
+              {data?.returns?.deliveredCount ?? 0} · {data?.returns?.deliveredRate ?? 0}%
+            </p>
+          </div>
+          <div className="rounded-xl bg-[#F5F5F0] p-3">
+            <p className="text-[11px] font-bold text-[#14213D]/60">رفض استلام / مرتجع شحن</p>
+            <p className="mt-1 text-xl font-extrabold text-[#14213D]">
+              {data?.returns?.refusedCount ?? 0} · {data?.returns?.refusedCountRate ?? 0}%
+            </p>
+            <p className="text-[11px] font-bold text-[#14213D]/55">
+              {egp(data?.returns?.refusedValue || 0)} · {data?.returns?.refusedValueRate ?? 0}% من القيمة
+            </p>
+          </div>
+          <div className="rounded-xl bg-[#F5F5F0] p-3">
+            <p className="text-[11px] font-bold text-[#14213D]/60">إلغاء</p>
+            <p className="mt-1 text-xl font-extrabold text-[#14213D]">
+              {data?.returns?.cancelledCount ?? 0} · {data?.returns?.cancelledCountRate ?? 0}%
+            </p>
+          </div>
+          <div className="rounded-xl bg-[#F5F5F0] p-3">
+            <p className="text-[11px] font-bold text-[#14213D]/60">استرجاع / استبدال</p>
+            <p className="mt-1 text-xl font-extrabold text-[#14213D]">
+              {data?.returns?.returnCount ?? 0} / {data?.returns?.exchangeCount ?? 0}
+            </p>
+            <p className="text-[11px] font-bold text-[#14213D]/55">
+              استرجاع {data?.returns?.returnCountRate ?? 0}% · استبدال {data?.returns?.exchangeCountRate ?? 0}%
+            </p>
+          </div>
+        </div>
+        <p className="text-[11px] font-bold text-[#14213D]/60">
+          لم يُسجَّل على شيت تميمة: {data?.returns?.temimaUnmarkedCount ?? 0}
+        </p>
+        <div className="grid gap-3 lg:grid-cols-2">
+          <div className="overflow-x-auto">
+            <div className="mb-1 text-xs font-extrabold text-[#14213D]">شركات الشحن</div>
+            <table className="min-w-[720px] w-full border-collapse text-right text-sm">
+              <thead className="bg-[#F5F5F0] text-xs font-extrabold">
+                <tr>
+                  <th className="border border-black/10 px-2 py-2">الشركة</th>
+                  <th className="border border-black/10 px-2 py-2">صادر</th>
+                  <th className="border border-black/10 px-2 py-2">تم</th>
+                  <th className="border border-black/10 px-2 py-2">مرتجع شحن</th>
+                  <th className="border border-black/10 px-2 py-2">إلغاء</th>
+                  <th className="border border-black/10 px-2 py-2">استرجاع</th>
+                  <th className="border border-black/10 px-2 py-2">استبدال</th>
+                  <th className="border border-black/10 px-2 py-2">نسبة المرتجع</th>
+                </tr>
+              </thead>
+              <tbody>
+                {(data?.returns?.byCarrier || []).length ? (
+                  data!.returns!.byCarrier.map((row) => (
+                    <tr key={row.key}>
+                      <td className="border border-black/10 px-2 py-2 font-bold">{row.label}</td>
+                      <td className="border border-black/10 px-2 py-2 font-bold">{row.shipped}</td>
+                      <td className="border border-black/10 px-2 py-2 font-bold">{row.delivered}</td>
+                      <td className="border border-black/10 px-2 py-2 font-bold">{row.refused}</td>
+                      <td className="border border-black/10 px-2 py-2 font-bold">{row.cancelled}</td>
+                      <td className="border border-black/10 px-2 py-2 font-bold">{row.returned}</td>
+                      <td className="border border-black/10 px-2 py-2 font-bold">{row.exchanged}</td>
+                      <td className="border border-black/10 px-2 py-2 font-bold">{row.refuseRate}%</td>
+                    </tr>
+                  ))
+                ) : (
+                  <tr>
+                    <td colSpan={8} className="px-3 py-4 text-center text-xs font-bold text-[#14213D]/50">
+                      {loading ? "…" : "مفيش شركات."}
+                    </td>
+                  </tr>
+                )}
+              </tbody>
+            </table>
+          </div>
+          <div className="overflow-x-auto">
+            <div className="mb-1 text-xs font-extrabold text-[#14213D]">أسباب الارتجاع</div>
+            <table className="w-full border-collapse text-right text-sm">
+              <thead className="bg-[#F5F5F0] text-xs font-extrabold">
+                <tr>
+                  <th className="border border-black/10 px-2 py-2">الشركة</th>
+                  <th className="border border-black/10 px-2 py-2">السبب</th>
+                  <th className="border border-black/10 px-2 py-2">العدد</th>
+                  <th className="border border-black/10 px-2 py-2">النسبة</th>
+                </tr>
+              </thead>
+              <tbody>
+                {(data?.returns?.byReason || []).length ? (
+                  data!.returns!.byReason.map((row) => (
+                    <tr key={`${row.carrier}:${row.reason}`}>
+                      <td className="border border-black/10 px-2 py-2 font-bold">{row.carrier}</td>
+                      <td className="border border-black/10 px-2 py-2 font-bold">{row.reason}</td>
+                      <td className="border border-black/10 px-2 py-2 font-bold">{row.count}</td>
+                      <td className="border border-black/10 px-2 py-2 font-bold">{row.pct}%</td>
+                    </tr>
+                  ))
+                ) : (
+                  <tr>
+                    <td colSpan={4} className="px-3 py-4 text-center text-xs font-bold text-[#14213D]/50">
+                      {loading ? "…" : "مفيش أسباب."}
+                    </td>
+                  </tr>
+                )}
+              </tbody>
+            </table>
+          </div>
+        </div>
+        <div className="overflow-x-auto">
+          <div className="mb-1 text-xs font-extrabold text-[#14213D]">المناطق الأعلى مرتجعًا</div>
+          <table className="min-w-[720px] w-full border-collapse text-right text-sm">
+            <thead className="bg-[#F5F5F0] text-xs font-extrabold">
+              <tr>
+                <th className="border border-black/10 px-2 py-2">المحافظة</th>
+                <th className="border border-black/10 px-2 py-2">المنطقة</th>
+                <th className="border border-black/10 px-2 py-2">أوردرات</th>
+                <th className="border border-black/10 px-2 py-2">رفض شحن</th>
+                <th className="border border-black/10 px-2 py-2">استرجاع</th>
+              </tr>
+            </thead>
+            <tbody>
+              {(data?.returns?.byArea || []).length ? (
+                data!.returns!.byArea.map((row) => (
+                  <tr key={`${row.governorate}:${row.area}`}>
+                    <td className="border border-black/10 px-2 py-2 font-bold">{row.governorate}</td>
+                    <td className="border border-black/10 px-2 py-2 font-bold">{row.area}</td>
+                    <td className="border border-black/10 px-2 py-2 font-bold">{row.count}</td>
+                    <td className="border border-black/10 px-2 py-2 font-bold">
+                      {row.refuseRate}% ({row.refused})
+                    </td>
+                    <td className="border border-black/10 px-2 py-2 font-bold">
+                      {row.returnRate}% ({row.returned})
+                    </td>
+                  </tr>
+                ))
+              ) : (
+                <tr>
+                  <td colSpan={5} className="px-3 py-4 text-center text-xs font-bold text-[#14213D]/50">
+                    {loading ? "…" : "مفيش مناطق."}
+                  </td>
+                </tr>
+              )}
+            </tbody>
+          </table>
+        </div>
+        <div className="overflow-x-auto">
+          <div className="mb-1 text-xs font-extrabold text-[#14213D]">منتجات عليها رفض أو استرجاع</div>
+          <table className="w-full border-collapse text-right text-sm">
+            <thead className="bg-[#F5F5F0] text-xs font-extrabold">
+              <tr>
+                <th className="border border-black/10 px-2 py-2">المنتج</th>
+                <th className="border border-black/10 px-2 py-2">مباع</th>
+                <th className="border border-black/10 px-2 py-2">رفض</th>
+                <th className="border border-black/10 px-2 py-2">استرجاع</th>
+                <th className="border border-black/10 px-2 py-2">نسبة الرفض</th>
+              </tr>
+            </thead>
+            <tbody>
+              {(data?.returns?.byProduct || []).length ? (
+                data!.returns!.byProduct.map((row) => (
+                  <tr key={`${row.name}:${row.sku}`}>
+                    <td className="border border-black/10 px-2 py-2 font-bold">{row.name}</td>
+                    <td className="border border-black/10 px-2 py-2 font-bold">{row.sold}</td>
+                    <td className="border border-black/10 px-2 py-2 font-bold">{row.refused}</td>
+                    <td className="border border-black/10 px-2 py-2 font-bold">{row.returned}</td>
+                    <td className="border border-black/10 px-2 py-2 font-bold">{row.refuseRate}%</td>
+                  </tr>
+                ))
+              ) : (
+                <tr>
+                  <td colSpan={5} className="px-3 py-4 text-center text-xs font-bold text-[#14213D]/50">
+                    {loading ? "…" : "مفيش منتجات مرتجعة."}
+                  </td>
+                </tr>
+              )}
+            </tbody>
+          </table>
+        </div>
+        <div className="grid gap-3 sm:grid-cols-2">
+          <div className="rounded-xl bg-[#F5F5F0] p-3">
+            <p className="text-xs font-extrabold text-[#14213D]">رفض الديبوزت مقابل من غير ديبوزت</p>
+            <p className="mt-1 text-sm font-bold text-[#14213D]">
+              ديبوزت معتمد {data?.returns?.depositCompare.withDeposit.refuseRate ?? 0}% (
+              {data?.returns?.depositCompare.withDeposit.refused ?? 0}/
+              {data?.returns?.depositCompare.withDeposit.count ?? 0})
+            </p>
+            <p className="text-sm font-bold text-[#14213D]">
+              من غير ديبوزت {data?.returns?.depositCompare.withoutDeposit.refuseRate ?? 0}% (
+              {data?.returns?.depositCompare.withoutDeposit.refused ?? 0}/
+              {data?.returns?.depositCompare.withoutDeposit.count ?? 0})
+            </p>
+          </div>
+          <div className="rounded-xl bg-[#F5F5F0] p-3">
+            <p className="text-xs font-extrabold text-[#14213D]">رفض الدفع عند الاستلام مقابل المدفوع بالكامل</p>
+            <p className="mt-1 text-sm font-bold text-[#14213D]">
+              عند الاستلام {data?.returns?.paymentCompare.cod.refuseRate ?? 0}% (
+              {data?.returns?.paymentCompare.cod.refused ?? 0}/{data?.returns?.paymentCompare.cod.count ?? 0})
+            </p>
+            <p className="text-sm font-bold text-[#14213D]">
+              مدفوع بالكامل {data?.returns?.paymentCompare.prepaid.refuseRate ?? 0}% (
+              {data?.returns?.paymentCompare.prepaid.refused ?? 0}/
+              {data?.returns?.paymentCompare.prepaid.count ?? 0})
+            </p>
+          </div>
+        </div>
+      </section>
+
+      <section className="space-y-3 rounded-2xl bg-white p-3 shadow ring-1 ring-[#14213D]/10">
+        <div>
+          <h2 className="text-sm font-extrabold text-[#14213D]">تحليلات الدفع</h2>
+          <p className="text-[11px] font-bold text-[#14213D]/60">
+            المدفوع بالكامل = فوري أو دفع إلكتروني وحالة ووكومرس completed.
+          </p>
+        </div>
+        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+          <div className="rounded-xl bg-[#F5F5F0] p-3">
+            <p className="text-[11px] font-bold text-[#14213D]/60">مدفوع بالكامل على الموقع</p>
+            <p className="mt-1 text-xl font-extrabold text-[#14213D]">{data?.payments?.prepaidFullCount ?? 0}</p>
+            <p className="text-[11px] font-bold text-[#14213D]/55">{egp(data?.payments?.prepaidFullValue || 0)}</p>
+          </div>
+          <div className="rounded-xl bg-[#F5F5F0] p-3">
+            <p className="text-[11px] font-bold text-[#14213D]/60">فوري مدفوع / حاول / فشل</p>
+            <p className="mt-1 text-xl font-extrabold text-[#14213D]">
+              {data?.payments?.fawryPaidCount ?? 0} / {data?.payments?.fawryAttemptedCount ?? 0} /{" "}
+              {data?.payments?.fawryFailedCount ?? 0}
+            </p>
+          </div>
+          <div className="rounded-xl bg-[#F5F5F0] p-3">
+            <p className="text-[11px] font-bold text-[#14213D]/60">فيزا / بطاقة</p>
+            <p className="mt-1 text-xl font-extrabold text-[#14213D]">{data?.payments?.cardCount ?? 0}</p>
+            <p className="text-[11px] font-bold text-[#14213D]/55">{egp(data?.payments?.cardValue || 0)}</p>
+          </div>
+          <div className="rounded-xl bg-[#F5F5F0] p-3">
+            <p className="text-[11px] font-bold text-[#14213D]/60">أوردرات عليها ديبوزت</p>
+            <p className="mt-1 text-xl font-extrabold text-[#14213D]">{data?.payments?.depositOrderCount ?? 0}</p>
+            <p className="text-[11px] font-bold text-[#14213D]/55">
+              معتمد {data?.payments?.depositApprovedCount ?? 0} · مرفوض {data?.payments?.depositRejectedCount ?? 0} ·
+              انتظار {data?.payments?.depositPendingCount ?? 0}
+            </p>
+          </div>
+        </div>
+        {data?.payments?.cardNote ? (
+          <p className="text-[11px] font-bold text-[#14213D]/60">{data.payments.cardNote}</p>
+        ) : null}
+        <p className="text-[11px] font-bold text-[#14213D]/60">
+          مجموع الديبوزت {egp(data?.payments?.depositTotal || 0)} · المتبقي للتحصيل {egp(data?.payments?.depositRemaining || 0)}
+        </p>
+        <div className="overflow-x-auto">
+          <table className="min-w-[820px] w-full border-collapse text-right text-sm">
+            <thead className="bg-[#F5F5F0] text-xs font-extrabold">
+              <tr>
+                <th className="border border-black/10 px-2 py-2">طريقة الدفع</th>
+                <th className="border border-black/10 px-2 py-2">العدد</th>
+                <th className="border border-black/10 px-2 py-2">القيمة</th>
+                <th className="border border-black/10 px-2 py-2">المتوسط</th>
+                <th className="border border-black/10 px-2 py-2">من الأوردرات</th>
+                <th className="border border-black/10 px-2 py-2">من المبيعات</th>
+                <th className="border border-black/10 px-2 py-2">رفض</th>
+                <th className="border border-black/10 px-2 py-2">إلغاء</th>
+              </tr>
+            </thead>
+            <tbody>
+              {(data?.payments?.byMethod || []).length ? (
+                data!.payments!.byMethod.map((row) => (
+                  <tr key={row.key}>
+                    <td className="border border-black/10 px-2 py-2 font-bold">{row.label}</td>
+                    <td className="border border-black/10 px-2 py-2 font-bold">{row.count}</td>
+                    <td className="border border-black/10 px-2 py-2 font-bold">{egp(row.value)}</td>
+                    <td className="border border-black/10 px-2 py-2 font-bold">{egp(row.average)}</td>
+                    <td className="border border-black/10 px-2 py-2 font-bold">{row.countRate}%</td>
+                    <td className="border border-black/10 px-2 py-2 font-bold">{row.valueRate}%</td>
+                    <td className="border border-black/10 px-2 py-2 font-bold">
+                      {row.refuseRate}% ({row.refused})
+                    </td>
+                    <td className="border border-black/10 px-2 py-2 font-bold">{row.cancelled}</td>
+                  </tr>
+                ))
+              ) : (
+                <tr>
+                  <td colSpan={8} className="px-3 py-4 text-center text-xs font-bold text-[#14213D]/50">
+                    {loading ? "…" : "مفيش دفع."}
+                  </td>
+                </tr>
+              )}
+            </tbody>
+          </table>
+        </div>
+        <div className="overflow-x-auto">
+          <div className="mb-1 text-xs font-extrabold text-[#14213D]">الدفع حسب المحافظة</div>
+          <table className="min-w-[720px] w-full border-collapse text-right text-sm">
+            <thead className="bg-[#F5F5F0] text-xs font-extrabold">
+              <tr>
+                <th className="border border-black/10 px-2 py-2">المحافظة</th>
+                <th className="border border-black/10 px-2 py-2">أوردرات</th>
+                <th className="border border-black/10 px-2 py-2">استلام</th>
+                <th className="border border-black/10 px-2 py-2">فوري</th>
+                <th className="border border-black/10 px-2 py-2">مدفوع بالكامل</th>
+                <th className="border border-black/10 px-2 py-2">ديبوزت</th>
+                <th className="border border-black/10 px-2 py-2">بطاقة</th>
+              </tr>
+            </thead>
+            <tbody>
+              {(data?.payments?.byGovernorate || []).length ? (
+                data!.payments!.byGovernorate.map((row) => (
+                  <tr key={row.governorate}>
+                    <td className="border border-black/10 px-2 py-2 font-bold">{row.governorate}</td>
+                    <td className="border border-black/10 px-2 py-2 font-bold">{row.count}</td>
+                    <td className="border border-black/10 px-2 py-2 font-bold">{row.cod}</td>
+                    <td className="border border-black/10 px-2 py-2 font-bold">{row.fawry}</td>
+                    <td className="border border-black/10 px-2 py-2 font-bold">{row.prepaid}</td>
+                    <td className="border border-black/10 px-2 py-2 font-bold">{row.deposit}</td>
+                    <td className="border border-black/10 px-2 py-2 font-bold">{row.card}</td>
+                  </tr>
+                ))
+              ) : (
+                <tr>
+                  <td colSpan={7} className="px-3 py-4 text-center text-xs font-bold text-[#14213D]/50">
+                    {loading ? "…" : "مفيش محافظات."}
+                  </td>
+                </tr>
+              )}
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <section className="space-y-2 rounded-2xl bg-white p-3 shadow ring-1 ring-[#14213D]/10">
+        <h2 className="text-sm font-extrabold text-[#14213D]">اقتراحات تقليل المرتجعات</h2>
+        {(data?.recommendations || []).length ? (
+          <ul className="list-disc space-y-1 pr-5 text-sm font-bold text-[#14213D]">
+            {data!.recommendations!.map((note) => (
+              <li key={note}>{note}</li>
+            ))}
+          </ul>
+        ) : (
+          <p className="text-xs font-bold text-[#14213D]/50">{loading ? "…" : "مفيش توصيات للفترة دي."}</p>
+        )}
+      </section>
 
       <section className="space-y-3 rounded-2xl bg-white p-3 shadow ring-1 ring-[#14213D]/10">
         <div>
