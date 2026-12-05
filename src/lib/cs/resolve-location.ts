@@ -1,4 +1,4 @@
-import { BOSTA_CITY_MAP, findBostaCity } from "@/lib/shipping/bosta-zones";
+import { BOSTA_CITY_MAP, BOSTA_LIVE_CITY_CODES, findBostaCity } from "@/lib/shipping/bosta-zones";
 
 function metaValue(meta: Array<{ key: string; value?: unknown }> | undefined, keys: string[]) {
   if (!meta?.length) return "";
@@ -59,6 +59,9 @@ export function resolveArabicGovernorate(raw: string | null | undefined) {
 
   const eg = normalizeEgCode(value);
   if (eg) {
+    const liveCode = `EG-${eg.slice(2)}`;
+    const live = BOSTA_LIVE_CITY_CODES[liveCode];
+    if (live?.nameAr) return live.nameAr;
     for (const entry of Object.values(BOSTA_CITY_MAP)) {
       const codeNorm = entry.code.toUpperCase().replace(/-/g, "");
       if (codeNorm === eg) return entry.nameAr;

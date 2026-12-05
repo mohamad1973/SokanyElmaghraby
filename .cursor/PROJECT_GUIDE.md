@@ -516,6 +516,7 @@
 
 | الموضوع | ماذا فُعل | Commit / ملفات |
 |---------|-----------|----------------|
+| محافظة بوليصة بوسطة | تعارض العنوان مع المحافظة يظهر على الكارت؛ الطباعة تزامن المدينة والمنطقة وتتوقف لو بوسطة لسه على مدينة مختلفة أو من غير district؛ أكواد المحافظات تتبع كتالوج بوسطة الحي | `place-conflict.ts`, `bosta-client.ts`, `bosta-waybill.ts`, `bosta-awb`, `call-sheet.tsx` |
 | خصم بوسطة بعد الموافقة | خصم معتمد و`waybillTotal=0` ما يرجعش إجمالي ووكومرس لو الأوردر cancelled؛ الطباعة توقف لو COD بوسطة مش مطابق بعد التحديث | `order-window.ts`, `bosta-waybill.ts`, `bosta-awb`, `bulk-bosta-awb` |
 | طباعة البوالص المقسومة | إنشاء الجزء مرة واحدة بالمرجع `Woocommerce_{order}-P{n}`؛ الطباعة على التتبع الموجود؛ طباعة الكل تطبع الجزئين مع COD لكل جزء | `waybill-packages.ts`, `bosta-awb`, `fulfillment-panel.tsx`, `bulk-waybill-print.ts` |
 | إحصائيات بوسطة في تقرير المبيعات | بلوك منفصل بنفس أرقام لوحة بوسطة: ناجح/غير ناجح/نسبة/أسباب/محافظات/تحصيل دورات الكاش حسب تاريخ الاستلام | `fetchBostaDashboardAnalytics`, `customer-sales-analytics*` |

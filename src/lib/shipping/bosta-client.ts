@@ -5,6 +5,7 @@ import { PDFDocument } from "pdf-lib";
 import type { AdminOrder } from "@/lib/orders";
 
 import { deskFulfillmentDeliveryFields, orderItemsDescription } from "@/lib/cs/fulfillment-waybill";
+import { addressDistrictQueries, areaIsGovernorateName } from "@/lib/cs/place-conflict";
 import {
   findBostaCity,
   getBostaStatusLabelAr,
@@ -580,52 +581,20 @@ export async function createBostaDelivery(
   codAmount?: number,
   options?: { notes?: string },
 ): Promise<BostaDeliveryResult> {
-  const city = findBostaCity(order.governorate);
-  if (!city) {
-    return { ok: false, message: `المحافظة «${order.governorate || "—"}» غير معروفة عند بوسطة.` };
-  }
-  const { firstName, lastName } = splitCustomerName(order.customerName);
-  const cod = codAmount ?? (Number.parseFloat(order.total) || 0);
-  const orderNumber = String(order.number || "").replace(/^#/, "").trim();
-
-  const items = orderItemsDescription({ items: order.items });
-  const payload = {
-    type: 10,
-    cod,
-    specs: parcelSpecs(items.text, items.count),
-    dropOffAddress: {
-      city: city.code,
-      zone: order.area || city.nameAr,
-      firstLine: order.address,
-      secondLine: order.area || "",
-    },
-    receiver: {
-      firstName,
-      lastName,
-      phone: normalizePhone(order.phone),
-    },
-    businessReference: orderNumber ? `Woocommerce_${orderNumber}` : `Woocommerce_${order.id}`,
+  return createCsBostaDelivery({
+    name: order.customerName,
+    phone: order.phone,
+    governorate: order.governorate,
+    area: order.area,
+    address: order.address,
+    cod: codAmount ?? (Number.parseFloat(order.total) || 0),
+    reference: String(order.number || "").replace(/^#/, "").trim()
+      ? `Woocommerce_${String(order.number || "").replace(/^#/, "").trim()}`
+      : `Woocommerce_${order.id}`,
     notes: String(options?.notes || "").trim() || `WooCommerce order #${order.number}`,
-    webhookUrl: buildBostaWebhookUrl(),
-  };
-
-  const result = await bostaFetch<{ _id?: string; trackingNumber?: string; message?: string }>("/deliveries", {
-    method: "POST",
-    body: JSON.stringify(payload),
+    description: orderItemsDescription({ items: order.items }).text,
+    itemsCount: orderItemsDescription({ items: order.items }).count,
   });
-
-  if (!result.ok) {
-    return { ok: false, message: result.message };
-  }
-
-  const details = readBostaLiveDetails(result.data);
-  return {
-    ok: true,
-    message: "تم إنشاء شحنة Bosta بنجاح.",
-    deliveryId: details.deliveryId || undefined,
-    trackingNumber: details.trackingNumber || undefined,
-    raw: bostaPayload(result.data) || result.data,
-  };
 }
 
 export async function trackBostaDelivery(trackingNumber: string): Promise<BostaTrackResult> {
@@ -1187,6 +1156,24 @@ function exactPlaceMatch(left: string, right: string) {
 }
 
 /** Match card area to a live Bosta district (exact name, zone name, then fuzzy). */
+function districtQueriesForParty(party: CsBostaParty) {
+  const area = party.area.trim();
+  const queries: string[] = [];
+  if (area && !areaIsGovernorateName(area, party.governorate)) queries.push(area);
+  for (const hint of addressDistrictQueries(party.address)) {
+    if (!queries.includes(hint)) queries.push(hint);
+  }
+  return queries;
+}
+
+function matchDistrictQueries(districts: BostaDistrictOption[], queries: string[]) {
+  for (const query of queries) {
+    const hit = matchBostaDistrictOption(districts, query);
+    if (hit) return hit;
+  }
+  return null;
+}
+
 function matchBostaDistrictOption(
   districts: BostaDistrictOption[],
   area: string,
@@ -1337,7 +1324,8 @@ async function resolveDistrictForCreate(
   cities: BostaCityOption[],
   preferredCity: BostaCityOption | null,
 ): Promise<{ ok: true } & ResolvedDistrictHit | { ok: false; message: string }> {
-  const area = party.area.trim();
+  const area = areaIsGovernorateName(party.area, party.governorate) ? "" : party.area.trim();
+  const districtQueries = districtQueriesForParty(area ? { ...party, area } : { ...party, area: "" });
   const explicitCityId = String(party.cityId || "").trim();
   let explicitDistrictId = String(party.districtId || "").trim();
 
@@ -1372,16 +1360,17 @@ async function resolveDistrictForCreate(
     }
   }
 
-  if (!area) {
+  if (!area && !districtQueries.length) {
     if (!preferredCity?.id && !explicitCityId) {
       return {
         ok: false,
         message: `المحافظة على الكارت: ${party.governorate || "—"} — مش متطابقة عند بوسطة.`,
       };
     }
-    const city =
-      (explicitCityId ? cities.find((row) => row.id === explicitCityId) : null) || preferredCity!;
-    return { ok: true, city, districtId: "", districtName: "" };
+    return {
+      ok: false,
+      message: "اختاري المنطقة من قائمة بوسطة قبل إنشاء أو طباعة البوليصة.",
+    };
   }
 
   if (startCity?.id) {
@@ -1389,7 +1378,7 @@ async function resolveDistrictForCreate(
     if (!districtsResult.ok) {
       return { ok: false, message: districtsResult.message };
     }
-    const hit = matchBostaDistrictOption(districtsResult.districts, area);
+    const hit = matchDistrictQueries(districtsResult.districts, districtQueries);
     if (hit) {
       return { ok: true, ...hitFromDistrict(startCity, hit) };
     }
@@ -1408,7 +1397,7 @@ async function resolveDistrictForCreate(
     for (const city of pool) {
       const districtsResult = await getBostaDistrictOptions(city.id);
       if (!districtsResult.ok) continue;
-      const hit = matchBostaDistrictOption(districtsResult.districts, area);
+      const hit = matchDistrictQueries(districtsResult.districts, districtQueries);
       if (hit) hits.push({ city, district: hit });
     }
     return hits;
@@ -1434,7 +1423,7 @@ async function resolveDistrictForCreate(
 
   return {
     ok: false,
-    message: unmatchedDistrictMessage(area, startCity?.nameAr || party.governorate),
+    message: unmatchedDistrictMessage(area || districtQueries[0] || party.area, startCity?.nameAr || party.governorate),
   };
 }
 
@@ -1532,7 +1521,7 @@ export async function createCsBostaDelivery(partyInput: CsBostaParty): Promise<B
   if (!resolved.ok) {
     return { ok: false, message: resolved.message };
   }
-  if (party.area.trim() && !resolved.districtId) {
+  if (!resolved.districtId) {
     return {
       ok: false,
       message: unmatchedDistrictMessage(party.area, resolved.city.nameAr || party.governorate),
@@ -1565,17 +1554,68 @@ export async function createCsBostaDelivery(partyInput: CsBostaParty): Promise<B
     return { ok: false, message: result.message };
   }
   const details = readBostaLiveDetails(result.data);
+  const trackingNumber = details.trackingNumber || "";
+  const live = trackingNumber ? await fetchCsBostaDelivery(trackingNumber) : null;
+  const liveRaw = live?.ok ? live.data : result.data;
+  const place = readWaybillEditFields(liveRaw);
+  const verifiedCity = citiesResult.cities.find((row) => row.id === place.cityId) || null;
+  const cityOk =
+    (verifiedCity && cityMatchesGovernorateText(verifiedCity, party.governorate)) ||
+    placesMatch(place.cityName, party.governorate) ||
+    Boolean(
+      findBostaCity(place.cityName) &&
+        findBostaCity(party.governorate) &&
+        findBostaCity(place.cityName)?.code === findBostaCity(party.governorate)?.code,
+    );
+  if (place.cityId || place.cityName) {
+    if (!cityOk) {
+      return {
+        ok: false,
+        message: `مدينة بوسطة «${place.cityName || place.cityId}» مش مطابقة لمحافظة الكارت «${party.governorate}».`,
+        trackingNumber: trackingNumber || undefined,
+        deliveryId: details.deliveryId || undefined,
+        raw: liveRaw,
+      };
+    }
+    if (!place.districtId) {
+      return {
+        ok: false,
+        message: "بوسطة أنشأت البوليصة من غير منطقة حقيقية. اختاري المنطقة من قائمة بوسطة.",
+        trackingNumber: trackingNumber || undefined,
+        deliveryId: details.deliveryId || undefined,
+        raw: liveRaw,
+      };
+    }
+  }
   return {
     ok: true,
     message: "تم إنشاء بوليصة بوسطة.",
     deliveryId: details.deliveryId || undefined,
-    trackingNumber: details.trackingNumber || undefined,
-    raw: bostaPayload(result.data) || result.data,
+    trackingNumber: trackingNumber || undefined,
+    raw: liveRaw,
     resolvedCityId: city.id,
     resolvedDistrictId: resolved.districtId || undefined,
     resolvedCityName: cityNameAr,
     resolvedDistrictName: resolved.districtName || undefined,
   };
+}
+
+export function readBostaDropOffPlace(raw: unknown) {
+  const fields = readWaybillEditFields(raw);
+  return {
+    cityId: fields.cityId,
+    cityName: fields.cityName,
+    districtId: fields.districtId,
+    districtName: fields.districtName,
+    zoneName: fields.zoneName,
+  };
+}
+
+export function bostaPlaceMatchesGovernorate(cityName: string, governorate: string) {
+  if (placesMatch(cityName, governorate)) return true;
+  const live = findBostaCity(cityName);
+  const wanted = findBostaCity(governorate);
+  return Boolean(live && wanted && live.code === wanted.code);
 }
 
 function bostaDialPhone(phone: string) {
@@ -1614,6 +1654,9 @@ function readWaybillEditFields(raw: unknown) {
       : "",
     zoneId: String(drop.zoneId || zoneRecord?._id || zoneRecord?.id || "").trim(),
     districtId: String(drop.districtId || districtRecord?._id || districtRecord?.id || "").trim(),
+    districtName: districtRecord
+      ? String(districtRecord.nameAr || districtRecord.name || districtRecord.nameEn || "").trim()
+      : "",
     zoneName:
       typeof zoneValue === "string"
         ? zoneValue.trim()
@@ -1965,30 +2008,27 @@ export async function updateCsBostaDelivery(trackingNumber: string, partyInput: 
     cityLabel =
       cities.find((city) => city.id === explicitCityId)?.nameAr || cityLabel;
   } else {
-    const shouldRematchArea =
-      Boolean(party.area.trim()) && (areaChanged || cityChanged || !districtId);
+    const shouldRematchArea = areaChanged || cityChanged || !districtId || Boolean(addressDistrictQueries(party.address).length);
     if (shouldRematchArea) {
       const preferred =
         cities.find((city) => city.id === cityToSend) || nameCity || requestedCity || null;
       const resolved = await resolveDistrictForCreate(party, cities, preferred);
       if (!resolved.ok) {
-        if (cityChanged || areaChanged) {
-          return { ok: false as const, locked: false, message: resolved.message };
-        }
-      } else if (resolved.districtId) {
-        cityToSend = resolved.city.id;
-        districtId = resolved.districtId;
-        matchedArea = true;
-        zoneName = "";
-        zoneId = "";
-        cityLabel = resolved.city.nameAr || cityLabel;
-      } else if (cityChanged || areaChanged) {
+        return { ok: false as const, locked: false, message: resolved.message };
+      }
+      if (!resolved.districtId) {
         return {
           ok: false as const,
           locked: false,
           message: unmatchedDistrictMessage(party.area, cityLabel),
         };
       }
+      cityToSend = resolved.city.id;
+      districtId = resolved.districtId;
+      matchedArea = true;
+      zoneName = "";
+      zoneId = "";
+      cityLabel = resolved.city.nameAr || cityLabel;
     }
   }
 
@@ -2078,6 +2118,27 @@ export async function updateCsBostaDelivery(trackingNumber: string, partyInput: 
       ok: false as const,
       locked: false,
       message: "بوسطة قبلت الطلب لكن العنوان أو التليفون ما تغيّروش على البوليصة.",
+    };
+  }
+  const liveCity = cities.find((city) => city.id === after.cityId) || null;
+  const cityOk =
+    (liveCity && cityMatchesGovernorateText(liveCity, party.governorate)) ||
+    placesMatch(after.cityName, party.governorate) ||
+    Boolean(findBostaCity(after.cityName) && findBostaCity(party.governorate) && findBostaCity(after.cityName)?.code === findBostaCity(party.governorate)?.code);
+  if (!cityOk) {
+    return {
+      ok: false as const,
+      locked: false,
+      message: `مدينة بوسطة «${after.cityName || after.cityId || "—"}» مش مطابقة لمحافظة الكارت «${party.governorate || "—"}». الطباعة اتوقفت.`,
+      raw: live.ok ? live.data : result.data,
+    };
+  }
+  if (!after.districtId) {
+    return {
+      ok: false as const,
+      locked: false,
+      message: "بوسطة لسه من غير منطقة حقيقية. اختاري المنطقة من قائمة بوسطة ثم أعيدي المحاولة.",
+      raw: live.ok ? live.data : result.data,
     };
   }
 

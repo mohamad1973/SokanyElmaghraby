@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 
-import { ensureBostaCodAligned } from "@/lib/cs/bosta-waybill";
+import { alignCsBostaWaybillBeforePrint, ensureBostaCodAligned, ensureBostaPlaceAligned } from "@/lib/cs/bosta-waybill";
 import { markWaybillsPrinted } from "@/lib/cs/bulk-waybill-print";
 import { ensureSplitBostaCodAligned, listWaybillPackages } from "@/lib/cs/waybill-packages";
 import { isHomeConfirmOnlyAgent } from "@/lib/cs/home-confirm";
@@ -76,6 +76,27 @@ export async function POST(request: Request) {
         message:
           align.message ||
           `قيمة التحصيل على بوسطة (${align.liveCod}) مش مطابقة للمطلوب (${align.expectedCod}).`,
+      });
+      if (tracking) {
+        const idx = printTrackings.indexOf(tracking);
+        if (idx >= 0) printTrackings.splice(idx, 1);
+      }
+      continue;
+    }
+    await alignCsBostaWaybillBeforePrint(confirmationId);
+    const place = await ensureBostaPlaceAligned(confirmationId);
+    if (!place.ok) {
+      const row = prisma
+        ? await prisma.csOrderConfirmation.findUnique({
+            where: { id: confirmationId },
+            select: { trackingNumber: true },
+          })
+        : null;
+      const tracking = String(row?.trackingNumber || "").trim();
+      skipped.push({
+        confirmationId,
+        tracking,
+        message: place.message || "محافظة بوسطة مش مطابقة للكارت.",
       });
       if (tracking) {
         const idx = printTrackings.indexOf(tracking);

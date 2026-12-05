@@ -1233,7 +1233,6 @@ export function CsFulfillmentPanel({
       await openSokanyAwb();
       return;
     }
-    // Print must not wait on Bosta party sync — that was the main delay before the PDF.
     await printWaybillPdf(trackingNumber);
   }
 

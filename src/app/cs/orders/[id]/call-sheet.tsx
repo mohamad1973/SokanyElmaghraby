@@ -19,6 +19,7 @@ import {
   parseBostaCityId,
   parseBostaDistrictId,
 } from "@/lib/cs/bosta-place-ids";
+import { governorateAddressConflict } from "@/lib/cs/place-conflict";
 import { OrderSalahiaChip } from "@/components/cs/order-salahia";
 import {
   NumberedNotesField,
@@ -1150,7 +1151,22 @@ export function CsCallSheet({
                       });
                     }}
                   />
-                ) : item.key === "address_complete" ? (
+                ) : null}
+                {isPlacePair &&
+                governorateAddressConflict({
+                  governorate: answers.governorate_confirm?.value || snapshot?.governorate,
+                  address: answers.address_complete?.value || snapshot?.address,
+                }).conflict ? (
+                  <p className="text-[10px] font-bold text-red-700">
+                    {
+                      governorateAddressConflict({
+                        governorate: answers.governorate_confirm?.value || snapshot?.governorate,
+                        address: answers.address_complete?.value || snapshot?.address,
+                      }).message
+                    }
+                  </p>
+                ) : null}
+                {isPlacePair ? null : item.key === "address_complete" ? (
                   <textarea
                     disabled={locked}
                     rows={Math.min(4, Math.max(1, Math.ceil(state.value.trim().length / 36) || 1))}
@@ -2519,7 +2535,22 @@ export function HomeConfirmCallSheet({
                     });
                   }}
                 />
-              ) : item.type === "choice" ? (
+              ) : null}
+              {isPlacePair &&
+              governorateAddressConflict({
+                governorate: answers.governorate_confirm?.value || snapshot?.governorate,
+                address: answers.address_complete?.value || snapshot?.address,
+              }).conflict ? (
+                <p className="text-[10px] font-bold text-red-700">
+                  {
+                    governorateAddressConflict({
+                      governorate: answers.governorate_confirm?.value || snapshot?.governorate,
+                      address: answers.address_complete?.value || snapshot?.address,
+                    }).message
+                  }
+                </p>
+              ) : null}
+              {isPlacePair ? null : item.type === "choice" ? (
                 <select
                   value={state.value}
                   onChange={(event) => updateHomeField(item.key, { value: event.target.value })}

@@ -9,10 +9,13 @@ import {
 } from "@/lib/cs/bosta-place-ids";
 import { getPrismaClient } from "@/lib/db";
 import { isDisplayablePlaceName, resolveSnapshotLocation } from "@/lib/cs/resolve-location";
+import { addressDistrictQueries, areaIsGovernorateName, governorateAddressConflict } from "@/lib/cs/place-conflict";
 import {
+  bostaPlaceMatchesGovernorate,
   createCsBostaDelivery,
   fetchCsBostaDelivery,
   findBostaDeliveryByOrderReference,
+  readBostaDropOffPlace,
   readBostaLiveDetails,
   readBostaShippingFee,
   readBostaStatus,
@@ -324,6 +327,20 @@ function partyFromAnswers(input: {
   const reference = csBostaBusinessReference(input.wooOrderNumber, input.wooOrderId);
   if (!name || !phone || !address || !governorate) {
     return { ok: false, message: "بيانات البوليصة ناقصة: الاسم أو التليفون أو العنوان أو المحافظة." };
+  }
+  const placeConflict = governorateAddressConflict({ governorate, address });
+  if (placeConflict.conflict) {
+    return { ok: false, message: placeConflict.message };
+  }
+  if (
+    !districtId &&
+    (!area || areaIsGovernorateName(area, governorate)) &&
+    !addressDistrictQueries(address).length
+  ) {
+    return {
+      ok: false,
+      message: "اختاري المنطقة من قائمة بوسطة. اسم المحافظة لوحده مش منطقة.",
+    };
   }
   const fulfillment = fulfillmentWaybillDraft(snap);
   const items = orderItemsDescription(snap);
@@ -871,6 +888,17 @@ export async function syncCsBostaWaybill(input: {
       bostaSyncError: updated.ok ? null : message,
     });
     if (updated.ok) {
+      const livePlace = readBostaDropOffPlace(updated.raw);
+      if (livePlace.cityName || livePlace.districtName) {
+        await persistResolvedBostaPlace({
+          confirmationId: input.confirmationId,
+          snapshot,
+          governorate: livePlace.cityName || party.governorate,
+          area: livePlace.districtName || party.area,
+          cityId: livePlace.cityId || party.cityId,
+          districtId: livePlace.districtId || party.districtId,
+        });
+      }
       await rememberShipment({
         wooOrderId: input.wooOrderId,
         wooOrderNumber: input.wooOrderNumber,
@@ -1484,6 +1512,81 @@ export async function alignCsBostaWaybillBeforePrint(confirmationId: number) {
     preserveShippingCompany: typed.shippingCompany !== "bosta",
   });
   await ensureBostaCodAligned(confirmationId);
+}
+
+export async function ensureBostaPlaceAligned(confirmationId: number): Promise<{
+  ok: boolean;
+  message: string | null;
+  liveCity: string | null;
+  expectedCity: string | null;
+}> {
+  const prisma = getPrismaClient();
+  if (!prisma || !Number.isInteger(confirmationId) || confirmationId <= 0) {
+    return { ok: false, message: "الطلب غير موجود.", liveCity: null, expectedCity: null };
+  }
+  const row = await prisma.csOrderConfirmation.findUnique({
+    where: { id: confirmationId },
+    include: { answers: true },
+  });
+  if (!row) return { ok: false, message: "الطلب غير موجود.", liveCity: null, expectedCity: null };
+  const typed = row as {
+    trackingNumber?: string | null;
+    shippingCompany?: string | null;
+    customerSnapshot?: unknown;
+  };
+  if (String(typed.shippingCompany || "").trim() !== "bosta") {
+    return { ok: true, message: null, liveCity: null, expectedCity: null };
+  }
+
+  const answers = row.answers.map((answer) => ({
+    itemKey: answer.itemKey,
+    confirmed: Boolean(answer.confirmed),
+    value: answer.value,
+    note: answer.note,
+  }));
+  const snap = (typed.customerSnapshot as Snapshot) || {};
+  const governorate = preferSiteLocation(snap.governorate, textOf(answers, "governorate_confirm"));
+  const address = textOf(answers, "address_complete") || String(snap.address || "");
+  const conflict = governorateAddressConflict({ governorate, address });
+  if (conflict.conflict) {
+    return { ok: false, message: conflict.message, liveCity: null, expectedCity: governorate || null };
+  }
+
+  const packages = await import("@/lib/cs/waybill-packages").then((mod) => mod.listWaybillPackages(confirmationId));
+  const trackings = [
+    String(typed.trackingNumber || "").trim(),
+    ...packages.filter((pkg) => pkg.provider === "bosta").map((pkg) => String(pkg.tracking || "").trim()),
+  ].filter((tracking, index, all) => tracking && !tracking.startsWith("WB-") && !/^SK-/i.test(tracking) && all.indexOf(tracking) === index);
+
+  if (!trackings.length) {
+    return { ok: false, message: "مفيش بوليصة بوسطة للتحقق من المحافظة.", liveCity: null, expectedCity: governorate || null };
+  }
+
+  for (const tracking of trackings) {
+    const live = await fetchCsBostaDelivery(tracking);
+    if (!live.ok) {
+      return { ok: false, message: live.message, liveCity: null, expectedCity: governorate || null };
+    }
+    const place = readBostaDropOffPlace(live.data);
+    if (!bostaPlaceMatchesGovernorate(place.cityName, governorate)) {
+      return {
+        ok: false,
+        message: `مدينة بوسطة «${place.cityName || "—"}» مش مطابقة لمحافظة الكارت «${governorate || "—"}». الطباعة اتوقفت.`,
+        liveCity: place.cityName || null,
+        expectedCity: governorate || null,
+      };
+    }
+    if (!place.districtId) {
+      return {
+        ok: false,
+        message: "بوسطة لسه من غير منطقة حقيقية. اختاري المنطقة من قائمة بوسطة ثم اطبعي.",
+        liveCity: place.cityName || null,
+        expectedCity: governorate || null,
+      };
+    }
+  }
+
+  return { ok: true, message: null, liveCity: governorate || null, expectedCity: governorate || null };
 }
 
 export async function refreshCsBostaWaybill(confirmationId: number): Promise<BostaWaybillState | null> {

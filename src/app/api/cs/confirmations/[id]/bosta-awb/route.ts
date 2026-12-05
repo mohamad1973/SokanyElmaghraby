@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 
-import { alignCsBostaWaybillBeforePrint, ensureBostaCodAligned } from "@/lib/cs/bosta-waybill";
+import { alignCsBostaWaybillBeforePrint, ensureBostaCodAligned, ensureBostaPlaceAligned } from "@/lib/cs/bosta-waybill";
 import { isHomeConfirmOnlyAgent } from "@/lib/cs/home-confirm";
 import { recordOrderActivity } from "@/lib/cs/order-activity";
 import { ensureSplitBostaCodAligned, listWaybillPackages } from "@/lib/cs/waybill-packages";
@@ -142,19 +142,23 @@ export async function GET(request: Request, context: Context) {
         { status: 400 },
       );
     }
-    if (forceAlign) {
-      await alignCsBostaWaybillBeforePrint(numericId);
-    }
+    await alignCsBostaWaybillBeforePrint(numericId);
   }
 
-  const printOne = async (tracking: string) => {
-    let printed = await fetchBostaAwbPdf(tracking);
-    if (!printed.ok && !forceAlign && tracking === resolved.trackings[0] && !trackingParam && !all && !packageIndex) {
-      await alignCsBostaWaybillBeforePrint(numericId);
-      printed = await fetchBostaAwbPdf(tracking);
-    }
-    return printed;
-  };
+  const placeAlign = await ensureBostaPlaceAligned(numericId);
+  if (!placeAlign.ok) {
+    return NextResponse.json(
+      {
+        message: placeAlign.message || "محافظة بوسطة مش مطابقة للكارت. الطباعة اتوقفت.",
+        code: "place_mismatch",
+        liveCity: placeAlign.liveCity,
+        expectedCity: placeAlign.expectedCity,
+      },
+      { status: 400 },
+    );
+  }
+
+  const printOne = async (tracking: string) => fetchBostaAwbPdf(tracking);
 
   let bytes: Uint8Array | null = null;
   if (resolved.trackings.length === 1) {
