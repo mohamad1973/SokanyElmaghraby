@@ -3,6 +3,7 @@ import { NextResponse } from "next/server";
 import { alignCsBostaWaybillBeforePrint, ensureBostaCodAligned, ensureBostaPlaceAligned } from "@/lib/cs/bosta-waybill";
 import { isHomeConfirmOnlyAgent } from "@/lib/cs/home-confirm";
 import { recordOrderActivity } from "@/lib/cs/order-activity";
+import { usesSokanyWaybillPrint } from "@/lib/cs/sokany-waybill-types";
 import { ensureSplitBostaCodAligned, listWaybillPackages } from "@/lib/cs/waybill-packages";
 import { getPrismaClient } from "@/lib/db";
 import { fetchBostaAwbPdf, fetchBostaAwbPdfMany } from "@/lib/shipping/bosta-client";
@@ -16,9 +17,17 @@ async function resolveOwnedTrackings(confirmationId: number, opts: { tracking?: 
 
   const row = await prisma.csOrderConfirmation.findUnique({
     where: { id: confirmationId },
-    select: { trackingNumber: true },
+    select: { trackingNumber: true, shippingCompany: true },
   });
   if (!row) return { ok: false as const, message: "الطلب غير موجود.", status: 404 };
+  if (usesSokanyWaybillPrint(row.shippingCompany)) {
+    return {
+      ok: false as const,
+      message: "الأوردر على شركة شحن سوكاني. اطبعي بوالص الأجزاء من بوليصة سوكاني.",
+      status: 400,
+      code: "sokany_carrier",
+    };
+  }
 
   const mainTracking = String(row.trackingNumber || "").trim();
   const packages = await listWaybillPackages(confirmationId);

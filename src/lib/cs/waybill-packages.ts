@@ -267,7 +267,7 @@ function mapRow(row: {
   };
 }
 
-export async function listWaybillPackages(confirmationId: number) {
+async function queryWaybillPackages(confirmationId: number) {
   const prisma = getPrismaClient();
   if (!prisma) return [] as WaybillPackageRow[];
   await ensureWaybillPackageTable();
@@ -293,6 +293,169 @@ export async function listWaybillPackages(confirmationId: number) {
   );
   const count = rows.length;
   return rows.map((row) => mapRow({ ...row, packageCount: count }));
+}
+
+async function upsertSokanyPackageWaybill(input: {
+  confirmationId: number;
+  pkg: WaybillPackageRow;
+  snap: Record<string, unknown>;
+  invoiceNumber: string | null;
+  packageCount: number;
+}) {
+  const prisma = getPrismaClient();
+  if (!prisma) return;
+  await ensureSokanyAwbTables();
+  const carrier = await getCsCarrierByCode(input.pkg.carrierCode);
+  const returnFee = carrier?.defaultReturnFee ?? 75;
+  const printSnap = {
+    ...input.snap,
+    items: input.pkg.lines.map((line) => ({
+      name: line.name,
+      quantity: line.quantity,
+      total: String(line.lineTotal),
+      sku: line.sku,
+    })),
+    waybillPackageIndex: input.pkg.packageIndex,
+    waybillPackageCount: input.packageCount,
+    waybillPackageLabel: `مقسّم · جزء ${input.pkg.packageIndex} من ${input.packageCount}`,
+  };
+  const existing = await prisma.$queryRawUnsafe<Array<{ id: number }>>(
+    `SELECT id FROM CsSokanyWaybill WHERE tracking = ? LIMIT 1`,
+    input.pkg.tracking,
+  );
+  if (existing[0]) {
+    await prisma.$executeRawUnsafe(
+      `UPDATE CsSokanyWaybill
+       SET description = ?, itemsCount = ?, cod = ?, snapshot = ?, invoiceNumber = COALESCE(?, invoiceNumber),
+           confirmationId = ?, carrierCode = ?, updatedAt = NOW(3)
+       WHERE tracking = ?`,
+      input.pkg.description,
+      input.pkg.itemsCount,
+      input.pkg.cod,
+      JSON.stringify(printSnap),
+      input.invoiceNumber,
+      input.confirmationId,
+      input.pkg.carrierCode,
+      input.pkg.tracking,
+    );
+    return;
+  }
+  await prisma.$executeRawUnsafe(
+    `INSERT INTO CsSokanyWaybill
+      (tracking, confirmationId, carrierCode, kind, cod, returnFee, description, itemsCount, snapshot, invoiceNumber, barcodePayload, status, createdAt, updatedAt)
+     VALUES (?, ?, ?, 'delivery', ?, ?, ?, ?, ?, ?, ?, 'created', NOW(3), NOW(3))`,
+    input.pkg.tracking,
+    input.confirmationId,
+    input.pkg.carrierCode,
+    input.pkg.cod,
+    returnFee,
+    input.pkg.description,
+    input.pkg.itemsCount,
+    JSON.stringify(printSnap),
+    input.invoiceNumber,
+    input.pkg.tracking,
+  );
+}
+
+/** Keep split packages on the confirmation's current shipping company. */
+export async function alignWaybillPackagesToShippingCompany(confirmationId: number) {
+  const prisma = getPrismaClient();
+  if (!prisma) return;
+  await ensureWaybillPackageTable();
+  const packages = await queryWaybillPackages(confirmationId);
+  if (packages.length < 2) return;
+
+  const confirmation = await prisma.csOrderConfirmation.findUnique({
+    where: { id: confirmationId },
+    select: {
+      shippingCompany: true,
+      wooOrderNumber: true,
+      customerSnapshot: true,
+      invoiceNumber: true,
+    } as never,
+  });
+  if (!confirmation) return;
+  const typed = confirmation as {
+    shippingCompany: string | null;
+    wooOrderNumber: string;
+    customerSnapshot: unknown;
+    invoiceNumber?: string | null;
+  };
+  const carrierCode = String(typed.shippingCompany || "").trim();
+  if (!carrierCode) return;
+
+  const provider: "bosta" | "sokany" = usesSokanyWaybillPrint(carrierCode) ? "sokany" : "bosta";
+  const snap = (typed.customerSnapshot || {}) as Record<string, unknown>;
+  const invoiceNumber = String(typed.invoiceNumber || "").trim() || null;
+
+  for (const pkg of packages) {
+    if (provider === "sokany") {
+      const tracking = buildPackageTracking({
+        provider,
+        carrierCode,
+        wooOrderNumber: typed.wooOrderNumber,
+        packageIndex: pkg.packageIndex,
+      });
+      const needsRewrite =
+        pkg.provider !== "sokany" ||
+        pkg.carrierCode !== carrierCode ||
+        pkg.tracking !== tracking ||
+        Boolean(pkg.bostaDeliveryId);
+      if (needsRewrite) {
+        await prisma.$executeRawUnsafe(
+          `UPDATE \`CsWaybillPackage\`
+           SET \`tracking\` = ?, \`carrierCode\` = ?, \`provider\` = 'sokany', \`bostaDeliveryId\` = NULL,
+               \`status\` = IF(\`status\` = 'draft', 'created', \`status\`), \`updatedAt\` = NOW(3)
+           WHERE \`id\` = ?`,
+          tracking,
+          carrierCode,
+          pkg.id,
+        );
+      }
+      const aligned = {
+        ...pkg,
+        tracking,
+        carrierCode,
+        provider: "sokany" as const,
+        bostaDeliveryId: null,
+        status: pkg.status === "draft" ? "created" : pkg.status,
+      };
+      await upsertSokanyPackageWaybill({
+        confirmationId,
+        pkg: aligned,
+        snap,
+        invoiceNumber,
+        packageCount: packages.length,
+      });
+      continue;
+    }
+
+    const alreadyBosta =
+      pkg.provider === "bosta" &&
+      pkg.carrierCode === "bosta" &&
+      !String(pkg.tracking || "").startsWith("SK-");
+    if (alreadyBosta) continue;
+
+    const tracking = buildPackageTracking({
+      provider: "bosta",
+      carrierCode: "bosta",
+      wooOrderNumber: typed.wooOrderNumber,
+      packageIndex: pkg.packageIndex,
+    });
+    await prisma.$executeRawUnsafe(
+      `UPDATE \`CsWaybillPackage\`
+       SET \`tracking\` = ?, \`carrierCode\` = 'bosta', \`provider\` = 'bosta', \`bostaDeliveryId\` = NULL,
+           \`status\` = 'draft', \`printedAt\` = NULL, \`updatedAt\` = NOW(3)
+       WHERE \`id\` = ?`,
+      tracking,
+      pkg.id,
+    );
+  }
+}
+
+export async function listWaybillPackages(confirmationId: number) {
+  await alignWaybillPackagesToShippingCompany(confirmationId);
+  return queryWaybillPackages(confirmationId);
 }
 
 function normalizePackageInput(
@@ -480,6 +643,7 @@ export async function saveWaybillPackages(input: {
     );
   }
 
+  await alignWaybillPackagesToShippingCompany(confirmationId);
   const packages = await listWaybillPackages(confirmationId);
   return {
     ok: true as const,
@@ -616,6 +780,7 @@ export async function createWaybillPackageDelivery(input: {
   if (!prisma) return { ok: false as const, message: "قاعدة البيانات غير متصلة." };
   await ensureWaybillPackageTable();
 
+  await alignWaybillPackagesToShippingCompany(input.confirmationId);
   const packages = await listWaybillPackages(input.confirmationId);
   const pkg = packages.find((row) => row.packageIndex === input.packageIndex);
   if (!pkg) return { ok: false as const, message: "الحزمة غير موجودة." };
@@ -641,13 +806,26 @@ export async function createWaybillPackageDelivery(input: {
   };
   const snap = (typed.customerSnapshot || {}) as Record<string, unknown>;
   const packageCount = packages.length;
+  const shippingCompany = String(typed.shippingCompany || "").trim();
+  const sokanyDesk = usesSokanyWaybillPrint(shippingCompany);
 
-  if (pkg.provider === "sokany") {
-    await ensureSokanyAwbTables();
-    const carrier = await getCsCarrierByCode(pkg.carrierCode);
-    if (!carrier || carrier.waybillProvider !== "sokany") {
-      return { ok: false as const, message: "شركة الشحن مش بوليصة سوكاني." };
+  if (sokanyDesk || pkg.provider === "sokany") {
+    if (!sokanyDesk) {
+      return { ok: false as const, message: "شركة الشحن الحالية بوسطة. التقسيم يتطبع على بوسطة." };
     }
+    await ensureSokanyAwbTables();
+    const carrier = (await getCsCarrierByCode(pkg.carrierCode || shippingCompany)) || {
+      id: 0,
+      code: pkg.carrierCode || shippingCompany,
+      nameAr: pkg.carrierCode || shippingCompany,
+      waybillProvider: "sokany" as const,
+      printHubLabel: `مندوب ${pkg.carrierCode || shippingCompany}`,
+      returnAddress: "",
+      senderName: "Sokany Elmaghraby",
+      allowOpenPackage: true,
+      defaultReturnFee: 75,
+      isActive: true,
+    };
     // Keep CsSokanyWaybill in sync for this package tracking (upsert by tracking).
     const existing = await prisma.$queryRawUnsafe<Array<{ id: number }>>(
       `SELECT id FROM CsSokanyWaybill WHERE tracking = ? LIMIT 1`,
@@ -704,6 +882,10 @@ export async function createWaybillPackageDelivery(input: {
       printUrl: `/cs/print/sokany-awb/${input.confirmationId}?package=${pkg.packageIndex}`,
       tracking: pkg.tracking,
     };
+  }
+
+  if (shippingCompany !== "bosta") {
+    return { ok: false as const, message: "شركة الشحن مش بوسطة. التقسيم يتطبع على نفس شركة الشحن." };
   }
 
   const wooClean = String(typed.wooOrderNumber).replace(/^#/, "");
@@ -834,6 +1016,7 @@ export async function createWaybillPackageDelivery(input: {
 export async function loadSokanyPackagePrint(confirmationId: number, packageIndex: number) {
   const prisma = getPrismaClient();
   if (!prisma) return { ok: false as const, message: "قاعدة البيانات غير متصلة." };
+  await alignWaybillPackagesToShippingCompany(confirmationId);
   const created = await createWaybillPackageDelivery({ confirmationId, packageIndex });
   if (!created.ok) return created;
 

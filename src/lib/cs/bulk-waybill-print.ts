@@ -68,8 +68,9 @@ export async function resolveBulkWaybillPrint(confirmationIds: number[]) {
     const packages = await listWaybillPackages(id);
     if (packages.length >= 2) {
       let any = false;
+      const sokanyDesk = usesSokanyWaybillPrint(shipping);
       for (const pkg of packages) {
-        if (pkg.provider === "sokany") {
+        if (sokanyDesk || pkg.provider === "sokany") {
           sokany.push({ confirmationId: id, packageIndex: pkg.packageIndex, wooOrderNumber: woo });
           any = true;
           continue;

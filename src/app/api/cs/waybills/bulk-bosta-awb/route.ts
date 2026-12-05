@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 
 import { alignCsBostaWaybillBeforePrint, ensureBostaCodAligned, ensureBostaPlaceAligned } from "@/lib/cs/bosta-waybill";
 import { markWaybillsPrinted } from "@/lib/cs/bulk-waybill-print";
+import { usesSokanyWaybillPrint } from "@/lib/cs/sokany-waybill-types";
 import { ensureSplitBostaCodAligned, listWaybillPackages } from "@/lib/cs/waybill-packages";
 import { isHomeConfirmOnlyAgent } from "@/lib/cs/home-confirm";
 import { recordOrderActivityMany } from "@/lib/cs/order-activity";
@@ -49,6 +50,30 @@ export async function POST(request: Request) {
   const printTrackings = [...trackings];
   const skipped: Array<{ confirmationId: number; tracking: string; message: string }> = [];
   for (const confirmationId of [...new Set(idsToAlign)]) {
+    const companyRow = prisma
+      ? await prisma.csOrderConfirmation.findUnique({
+          where: { id: confirmationId },
+          select: { shippingCompany: true, trackingNumber: true },
+        })
+      : null;
+    if (usesSokanyWaybillPrint(companyRow?.shippingCompany)) {
+      const tracking = String(companyRow?.trackingNumber || "").trim();
+      skipped.push({
+        confirmationId,
+        tracking,
+        message: "الأوردر على شركة شحن سوكاني. اطبعي بوالص الأجزاء من بوليصة سوكاني.",
+      });
+      const packages = await listWaybillPackages(confirmationId);
+      const remove = new Set(
+        [tracking, ...packages.map((pkg) => String(pkg.tracking || "").trim())].filter(Boolean),
+      );
+      for (let i = printTrackings.length - 1; i >= 0; i -= 1) {
+        if (remove.has(printTrackings[i]) || printTrackings[i].startsWith("SK-")) {
+          printTrackings.splice(i, 1);
+        }
+      }
+      continue;
+    }
     const packages = await listWaybillPackages(confirmationId);
     if (packages.length >= 2) {
       const split = await ensureSplitBostaCodAligned(confirmationId);

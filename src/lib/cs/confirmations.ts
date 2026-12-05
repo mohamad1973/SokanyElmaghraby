@@ -1468,6 +1468,15 @@ async function attachSokanyWaybillIfDesk(shippingCompany: string | null, confirm
   }
 }
 
+async function alignSplitPackagesToShippingCompany(confirmationId: number) {
+  try {
+    const { alignWaybillPackagesToShippingCompany } = await import("@/lib/cs/waybill-packages");
+    await alignWaybillPackagesToShippingCompany(confirmationId);
+  } catch (error) {
+    console.error("[confirmations] split carrier align failed", error);
+  }
+}
+
 async function pushBostaIfNeeded(input: {
   row: {
     id: number;
@@ -2153,6 +2162,7 @@ export async function saveCsConfirmation(input: {
     const sokany = post?.refundPaid
       ? {}
       : await attachSokanyWaybillIfDesk(row.shippingCompany, input.id);
+    if (!post?.refundPaid) await alignSplitPackagesToShippingCompany(input.id);
     return {
       ok: true as const,
       status: post?.refundPaid ? CS_CONFIRMATION_STATUS.CANCELLED : CS_CONFIRMATION_STATUS.CONFIRMED,
@@ -2487,6 +2497,7 @@ export async function saveCsConfirmation(input: {
     status: CS_CONFIRMATION_STATUS.CONFIRMED,
   });
   const sokany = await attachSokanyWaybillIfDesk(shippingCompany, input.id);
+  await alignSplitPackagesToShippingCompany(input.id);
   return {
     ok: true as const,
     status: CS_CONFIRMATION_STATUS.CONFIRMED,
@@ -2674,6 +2685,7 @@ export async function setCsShippingCompany(input: {
   if (row.status === CS_CONFIRMATION_STATUS.CONFIRMED) {
     await attachSokanyWaybillIfDesk(company, input.id);
   }
+  await alignSplitPackagesToShippingCompany(input.id);
 
   if (company) {
     await prisma.csChecklistAnswer.upsert({
