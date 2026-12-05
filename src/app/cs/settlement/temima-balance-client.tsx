@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 
 import { cairoTodayYmd } from "@/lib/cs/order-window";
+import { temimaBalancePeriodStart } from "@/lib/cs/temima-balance-period";
 
 type Week = {
   id: number;
@@ -52,18 +53,6 @@ function egp(n: number) {
   return Number(n || 0).toLocaleString("ar-EG", { maximumFractionDigits: 2 });
 }
 
-function sundayOnOrBefore(ymd: string) {
-  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(ymd);
-  if (!m) return ymd;
-  const dt = new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3])));
-  const day = dt.getUTCDay();
-  dt.setUTCDate(dt.getUTCDate() - day);
-  const y = dt.getUTCFullYear();
-  const mo = String(dt.getUTCMonth() + 1).padStart(2, "0");
-  const d = String(dt.getUTCDate()).padStart(2, "0");
-  return `${y}-${mo}-${d}`;
-}
-
 function methodLabel(method: string) {
   if (method === "wallet") return "محفظة";
   if (method === "instapay") return "انستا";
@@ -72,7 +61,7 @@ function methodLabel(method: string) {
 }
 
 export function TemimaBalanceClient() {
-  const [weekStart, setWeekStart] = useState(() => sundayOnOrBefore(cairoTodayYmd()));
+  const [weekStart, setWeekStart] = useState(() => temimaBalancePeriodStart(cairoTodayYmd()));
   const [week, setWeek] = useState<Week | null>(null);
   const [issues, setIssues] = useState<Issue[]>([]);
   const [cashMoves, setCashMoves] = useState<CashMove[]>([]);
@@ -187,11 +176,11 @@ export function TemimaBalanceClient() {
         }}
       >
         <label className="text-xs font-extrabold text-[#14213D]">
-          أحد بداية الأسبوع
+          بداية الفترة
           <input
             type="date"
             value={weekStart}
-            onChange={(e) => setWeekStart(sundayOnOrBefore(e.target.value || cairoTodayYmd()))}
+            onChange={(e) => setWeekStart(temimaBalancePeriodStart(e.target.value || cairoTodayYmd()))}
             className="mt-1 block h-10 rounded-xl border border-[#E5E5E5] bg-[#F5F5F0] px-3 text-sm font-bold"
           />
         </label>
@@ -260,7 +249,7 @@ export function TemimaBalanceClient() {
 
       {week ? (
         <p className="text-sm font-extrabold text-[#14213D]">
-          الأسبوع {week.sundayYmd} → {week.saturdayYmd}
+          الفترة {week.sundayYmd} → {week.saturdayYmd}
           {" · "}
           {week.status === "closed" ? "مقفل" : "مفتوح"}
           {week.closedAt ? ` · أُقفل ${week.closedAt.slice(0, 10)}` : ""}

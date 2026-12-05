@@ -5,8 +5,13 @@ import {
   cairoTodayYmd,
   waybillOrSettlementCollectSplit,
 } from "@/lib/cs/order-window";
+import {
+  addTemimaBalanceDays,
+  isTemimaBalanceYmd,
+  nextTemimaBalancePeriodBounds,
+  resolveTemimaBalancePeriodBounds,
+} from "@/lib/cs/temima-balance-period";
 import { sayedSheetDayMap } from "@/lib/cs/temima-sheet-edits";
-import { sundayOnOrBefore } from "@/lib/cs/temima-settlement";
 import { getPrismaClient } from "@/lib/db";
 
 export type TemimaBalanceWeekStatus = "open" | "closed";
@@ -14,13 +19,7 @@ export type TemimaBalanceMoveKind = "issue" | "cash" | "return" | "adjust";
 export type TemimaCashMethod = "cash" | "wallet" | "instapay";
 
 function addDaysYmd(ymd: string, days: number) {
-  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(ymd);
-  if (!m) return ymd;
-  const dt = new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]) + days));
-  const y = dt.getUTCFullYear();
-  const mo = String(dt.getUTCMonth() + 1).padStart(2, "0");
-  const d = String(dt.getUTCDate()).padStart(2, "0");
-  return `${y}-${mo}-${d}`;
+  return addTemimaBalanceDays(ymd, days);
 }
 
 function money(value: unknown) {
@@ -30,66 +29,81 @@ function money(value: unknown) {
 }
 
 function isYmd(value?: string): value is string {
-  return Boolean(value && /^\d{4}-\d{2}-\d{2}$/.test(value));
+  return isTemimaBalanceYmd(value);
+}
+
+function ymdText(value: unknown) {
+  if (value instanceof Date && !Number.isNaN(value.getTime())) {
+    return `${value.getUTCFullYear()}-${String(value.getUTCMonth() + 1).padStart(2, "0")}-${String(value.getUTCDate()).padStart(2, "0")}`;
+  }
+  const text = String(value || "");
+  const match = /^(\d{4}-\d{2}-\d{2})/.exec(text);
+  return match ? match[1] : text.slice(0, 10);
 }
 
 let ensured = false;
+let repaired = false;
 
 export async function ensureTemimaBalanceTables() {
   const prisma = getPrismaClient();
   if (!prisma) return;
-  if (ensured) return;
-  await ensureCsTables();
-  await prisma.$executeRawUnsafe(`
-    CREATE TABLE IF NOT EXISTS \`CsTemimaBalanceWeek\` (
-      \`id\` INT NOT NULL AUTO_INCREMENT,
-      \`sundayYmd\` CHAR(10) NOT NULL,
-      \`saturdayYmd\` CHAR(10) NOT NULL,
-      \`openingBalance\` DECIMAL(14,2) NOT NULL DEFAULT 0,
-      \`issuedTotal\` DECIMAL(14,2) NOT NULL DEFAULT 0,
-      \`cashSettledTotal\` DECIMAL(14,2) NOT NULL DEFAULT 0,
-      \`returnedTotal\` DECIMAL(14,2) NOT NULL DEFAULT 0,
-      \`closingBalance\` DECIMAL(14,2) NOT NULL DEFAULT 0,
-      \`status\` VARCHAR(16) NOT NULL DEFAULT 'open',
-      \`note\` TEXT NULL,
-      \`closedAt\` DATETIME(3) NULL,
-      \`closedByAgentId\` INT NULL,
-      \`createdAt\` DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
-      \`updatedAt\` DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3) ON UPDATE CURRENT_TIMESTAMP(3),
-      PRIMARY KEY (\`id\`),
-      UNIQUE KEY \`CsTemimaBalanceWeek_sunday_uid\` (\`sundayYmd\`)
-    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
-  `);
-  await prisma.$executeRawUnsafe(`
-    CREATE TABLE IF NOT EXISTS \`CsTemimaBalanceMovement\` (
-      \`id\` INT NOT NULL AUTO_INCREMENT,
-      \`weekId\` INT NOT NULL,
-      \`kind\` VARCHAR(16) NOT NULL,
-      \`amount\` DECIMAL(14,2) NOT NULL DEFAULT 0,
-      \`confirmationId\` INT NULL,
-      \`wooOrderNumber\` VARCHAR(64) NULL,
-      \`sheetDay\` CHAR(10) NULL,
-      \`method\` VARCHAR(16) NULL,
-      \`paidAt\` DATETIME(3) NULL,
-      \`refText\` VARCHAR(191) NULL,
-      \`note\` TEXT NULL,
-      \`agentId\` INT NULL,
-      \`createdAt\` DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
-      PRIMARY KEY (\`id\`),
-      KEY \`CsTemimaBalanceMovement_week_idx\` (\`weekId\`),
-      KEY \`CsTemimaBalanceMovement_kind_idx\` (\`kind\`),
-      UNIQUE KEY \`CsTemimaBalanceMovement_issue_uid\` (\`weekId\`, \`confirmationId\`, \`kind\`)
-    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
-  `);
-  ensured = true;
+  if (ensured && repaired) return;
+  if (!ensured) {
+    await ensureCsTables();
+    await prisma.$executeRawUnsafe(`
+      CREATE TABLE IF NOT EXISTS \`CsTemimaBalanceWeek\` (
+        \`id\` INT NOT NULL AUTO_INCREMENT,
+        \`sundayYmd\` CHAR(10) NOT NULL,
+        \`saturdayYmd\` CHAR(10) NOT NULL,
+        \`openingBalance\` DECIMAL(14,2) NOT NULL DEFAULT 0,
+        \`issuedTotal\` DECIMAL(14,2) NOT NULL DEFAULT 0,
+        \`cashSettledTotal\` DECIMAL(14,2) NOT NULL DEFAULT 0,
+        \`returnedTotal\` DECIMAL(14,2) NOT NULL DEFAULT 0,
+        \`closingBalance\` DECIMAL(14,2) NOT NULL DEFAULT 0,
+        \`status\` VARCHAR(16) NOT NULL DEFAULT 'open',
+        \`note\` TEXT NULL,
+        \`closedAt\` DATETIME(3) NULL,
+        \`closedByAgentId\` INT NULL,
+        \`createdAt\` DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+        \`updatedAt\` DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3) ON UPDATE CURRENT_TIMESTAMP(3),
+        PRIMARY KEY (\`id\`),
+        UNIQUE KEY \`CsTemimaBalanceWeek_sunday_uid\` (\`sundayYmd\`)
+      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
+    `);
+    await prisma.$executeRawUnsafe(`
+      CREATE TABLE IF NOT EXISTS \`CsTemimaBalanceMovement\` (
+        \`id\` INT NOT NULL AUTO_INCREMENT,
+        \`weekId\` INT NOT NULL,
+        \`kind\` VARCHAR(16) NOT NULL,
+        \`amount\` DECIMAL(14,2) NOT NULL DEFAULT 0,
+        \`confirmationId\` INT NULL,
+        \`wooOrderNumber\` VARCHAR(64) NULL,
+        \`sheetDay\` CHAR(10) NULL,
+        \`method\` VARCHAR(16) NULL,
+        \`paidAt\` DATETIME(3) NULL,
+        \`refText\` VARCHAR(191) NULL,
+        \`note\` TEXT NULL,
+        \`agentId\` INT NULL,
+        \`createdAt\` DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+        PRIMARY KEY (\`id\`),
+        KEY \`CsTemimaBalanceMovement_week_idx\` (\`weekId\`),
+        KEY \`CsTemimaBalanceMovement_kind_idx\` (\`kind\`),
+        UNIQUE KEY \`CsTemimaBalanceMovement_issue_uid\` (\`weekId\`, \`confirmationId\`, \`kind\`)
+      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
+    `);
+    ensured = true;
+  }
+  if (!repaired) {
+    await repairTemimaBalancePeriods();
+    await rebuildTemimaBalanceCarry();
+    repaired = true;
+  }
 }
 
 export function resolveTemimaBalanceWeekBounds(weekStartInput?: string) {
   const today = cairoTodayYmd();
   const seed = isYmd(weekStartInput) ? weekStartInput : today;
-  const sunday = sundayOnOrBefore(seed);
-  const saturday = addDaysYmd(sunday, 6);
-  return { sunday, saturday };
+  return resolveTemimaBalancePeriodBounds(seed);
 }
 
 function goodsValueOf(row: {
@@ -118,17 +132,160 @@ function goodsValueOf(row: {
   return money(split.deposit + split.net);
 }
 
-async function previousClosing(sundayYmd: string) {
+async function findWeekByStart(sundayYmd: string) {
   const prisma = getPrismaClient();
-  if (!prisma) return 0;
-  const prevSunday = addDaysYmd(sundayYmd, -7);
-  const rows = await prisma.$queryRawUnsafe<Array<{ closingBalance: unknown; status: string }>>(
-    `SELECT closingBalance, status FROM CsTemimaBalanceWeek WHERE sundayYmd = ? LIMIT 1`,
-    prevSunday,
+  if (!prisma) return null;
+  const rows = await prisma.$queryRawUnsafe<
+    Array<{ id: number; sundayYmd: string; saturdayYmd: string; status: string; openingBalance: unknown }>
+  >(
+    `SELECT id, sundayYmd, saturdayYmd, status, openingBalance FROM CsTemimaBalanceWeek WHERE sundayYmd = ? LIMIT 1`,
+    sundayYmd,
   );
-  if (!rows[0]) return 0;
-  // Carry whatever was computed; if previous still open, use live formula later via refreshTotals.
-  return money(rows[0].closingBalance);
+  return rows[0] || null;
+}
+
+async function ensureOpenPeriodRow(sundayYmd: string, saturdayYmd: string) {
+  const prisma = getPrismaClient();
+  if (!prisma) return null;
+  const existing = await findWeekByStart(sundayYmd);
+  if (existing?.id) {
+    if (existing.status !== "closed" && ymdText(existing.saturdayYmd) !== saturdayYmd) {
+      await prisma.$executeRawUnsafe(
+        `UPDATE CsTemimaBalanceWeek SET saturdayYmd = ?, updatedAt = CURRENT_TIMESTAMP(3) WHERE id = ? AND status <> 'closed'`,
+        saturdayYmd,
+        existing.id,
+      );
+    }
+    return existing.id;
+  }
+  await prisma.$executeRawUnsafe(
+    `INSERT INTO CsTemimaBalanceWeek
+      (sundayYmd, saturdayYmd, openingBalance, issuedTotal, cashSettledTotal, returnedTotal, closingBalance, status)
+     VALUES (?, ?, 0, 0, 0, 0, 0, 'open')`,
+    sundayYmd,
+    saturdayYmd,
+  );
+  const created = await findWeekByStart(sundayYmd);
+  return created?.id || null;
+}
+
+async function moveIssueMovements(fromWeekId: number, toWeekId: number, fromDay: string, toDay: string) {
+  const prisma = getPrismaClient();
+  if (!prisma || fromWeekId === toWeekId) return;
+  const rows = await prisma.$queryRawUnsafe<Array<{ id: number; confirmationId: number | null }>>(
+    `SELECT id, confirmationId FROM CsTemimaBalanceMovement
+     WHERE weekId = ? AND kind = 'issue' AND sheetDay >= ? AND sheetDay <= ?`,
+    fromWeekId,
+    fromDay,
+    toDay,
+  );
+  for (const row of rows) {
+    if (row.confirmationId) {
+      const clash = await prisma.$queryRawUnsafe<Array<{ id: number }>>(
+        `SELECT id FROM CsTemimaBalanceMovement
+         WHERE weekId = ? AND confirmationId = ? AND kind = 'issue' LIMIT 1`,
+        toWeekId,
+        row.confirmationId,
+      );
+      if (clash[0]?.id) {
+        await prisma.$executeRawUnsafe(`DELETE FROM CsTemimaBalanceMovement WHERE id = ?`, row.id);
+        continue;
+      }
+    }
+    await prisma.$executeRawUnsafe(
+      `UPDATE CsTemimaBalanceMovement SET weekId = ? WHERE id = ?`,
+      toWeekId,
+      row.id,
+    );
+  }
+}
+
+/** Clip open periods that still cross a month boundary, and move later-month issues forward. */
+async function repairTemimaBalancePeriods() {
+  const prisma = getPrismaClient();
+  if (!prisma) return;
+  const rows = await prisma.$queryRawUnsafe<
+    Array<{ id: number; sundayYmd: string; saturdayYmd: string; status: string }>
+  >(`SELECT id, sundayYmd, saturdayYmd, status FROM CsTemimaBalanceWeek ORDER BY sundayYmd ASC`);
+
+  for (const row of rows) {
+    if (row.status === "closed") continue;
+    const start = ymdText(row.sundayYmd);
+    const end = ymdText(row.saturdayYmd);
+    if (!isYmd(start) || !isYmd(end)) continue;
+    const bounds = resolveTemimaBalancePeriodBounds(start);
+    if (start !== bounds.sunday) continue;
+    if (end <= bounds.saturday) {
+      if (end !== bounds.saturday) {
+        await prisma.$executeRawUnsafe(
+          `UPDATE CsTemimaBalanceWeek SET saturdayYmd = ?, updatedAt = CURRENT_TIMESTAMP(3) WHERE id = ? AND status <> 'closed'`,
+          bounds.saturday,
+          row.id,
+        );
+      }
+      continue;
+    }
+
+    await prisma.$executeRawUnsafe(
+      `UPDATE CsTemimaBalanceWeek SET saturdayYmd = ?, updatedAt = CURRENT_TIMESTAMP(3) WHERE id = ? AND status <> 'closed'`,
+      bounds.saturday,
+      row.id,
+    );
+
+    let cursor = addDaysYmd(bounds.saturday, 1);
+    while (cursor <= end) {
+      const piece = resolveTemimaBalancePeriodBounds(cursor);
+      const pieceEnd = piece.saturday < end ? piece.saturday : end;
+      const targetId = await ensureOpenPeriodRow(piece.sunday, piece.saturday);
+      if (targetId) {
+        await moveIssueMovements(row.id, targetId, piece.sunday, pieceEnd);
+      }
+      cursor = addDaysYmd(pieceEnd, 1);
+    }
+  }
+}
+
+/** Open periods take the previous period closing; closed openings stay frozen. */
+async function rebuildTemimaBalanceCarry() {
+  const prisma = getPrismaClient();
+  if (!prisma) return;
+  const rows = await prisma.$queryRawUnsafe<
+    Array<{
+      id: number;
+      sundayYmd: string;
+      saturdayYmd: string;
+      openingBalance: unknown;
+      status: string;
+    }>
+  >(
+    `SELECT id, sundayYmd, saturdayYmd, openingBalance, status
+     FROM CsTemimaBalanceWeek ORDER BY sundayYmd ASC`,
+  );
+  const byEnd = new Map(rows.map((row) => [ymdText(row.saturdayYmd), row]));
+
+  for (const row of rows) {
+    const start = ymdText(row.sundayYmd);
+    if (row.status !== "closed") {
+      const prev = byEnd.get(addDaysYmd(start, -1));
+      if (prev) {
+        const prevClosingRows = await prisma.$queryRawUnsafe<Array<{ closingBalance: unknown }>>(
+          `SELECT closingBalance FROM CsTemimaBalanceWeek WHERE id = ? LIMIT 1`,
+          prev.id,
+        );
+        const opening = money(prevClosingRows[0]?.closingBalance);
+        if (money(row.openingBalance) !== opening) {
+          await prisma.$executeRawUnsafe(
+            `UPDATE CsTemimaBalanceWeek SET openingBalance = ?, updatedAt = CURRENT_TIMESTAMP(3)
+             WHERE id = ? AND status <> 'closed'`,
+            opening,
+            row.id,
+          );
+          row.openingBalance = opening;
+        }
+      }
+    }
+    await refreshWeekTotals(row.id);
+  }
 }
 
 async function refreshWeekTotals(weekId: number) {
@@ -187,43 +344,30 @@ export async function getOrCreateTemimaBalanceWeek(weekStartInput?: string) {
   await ensureTemimaBalanceTables();
   const { sunday, saturday } = resolveTemimaBalanceWeekBounds(weekStartInput);
 
-  const existing = await prisma.$queryRawUnsafe<Array<{ id: number }>>(
-    `SELECT id FROM CsTemimaBalanceWeek WHERE sundayYmd = ? LIMIT 1`,
-    sunday,
-  );
-  if (existing[0]?.id) {
-    await refreshWeekTotals(existing[0].id);
-    return { ok: true as const, weekId: existing[0].id, sunday, saturday };
-  }
-
-  const opening = await previousClosing(sunday);
-  // If previous week exists but is still open, recompute its live closing for opening carry.
-  const prevSunday = addDaysYmd(sunday, -7);
-  const prev = await prisma.$queryRawUnsafe<Array<{ id: number; status: string }>>(
-    `SELECT id, status FROM CsTemimaBalanceWeek WHERE sundayYmd = ? LIMIT 1`,
-    prevSunday,
-  );
-  let openBal = opening;
-  if (prev[0]?.id) {
-    const live = await refreshWeekTotals(prev[0].id);
-    if (live) openBal = live.closing;
+  const existing = await findWeekByStart(sunday);
+  if (existing?.id) {
+    if (existing.status !== "closed" && ymdText(existing.saturdayYmd) !== saturday) {
+      await prisma.$executeRawUnsafe(
+        `UPDATE CsTemimaBalanceWeek SET saturdayYmd = ?, updatedAt = CURRENT_TIMESTAMP(3) WHERE id = ? AND status <> 'closed'`,
+        saturday,
+        existing.id,
+      );
+    }
+    await rebuildTemimaBalanceCarry();
+    return { ok: true as const, weekId: existing.id, sunday, saturday };
   }
 
   await prisma.$executeRawUnsafe(
     `INSERT INTO CsTemimaBalanceWeek
       (sundayYmd, saturdayYmd, openingBalance, issuedTotal, cashSettledTotal, returnedTotal, closingBalance, status)
-     VALUES (?, ?, ?, 0, 0, 0, ?, 'open')`,
+     VALUES (?, ?, 0, 0, 0, 0, 0, 'open')`,
     sunday,
     saturday,
-    openBal,
-    openBal,
   );
-  const created = await prisma.$queryRawUnsafe<Array<{ id: number }>>(
-    `SELECT id FROM CsTemimaBalanceWeek WHERE sundayYmd = ? LIMIT 1`,
-    sunday,
-  );
-  if (!created[0]?.id) return { ok: false as const, message: "تعذر فتح أسبوع الرصيد." };
-  return { ok: true as const, weekId: created[0].id, sunday, saturday };
+  const created = await findWeekByStart(sunday);
+  if (!created?.id) return { ok: false as const, message: "تعذر فتح أسبوع الرصيد." };
+  await rebuildTemimaBalanceCarry();
+  return { ok: true as const, weekId: created.id, sunday, saturday };
 }
 
 /** Sync issue movements from Sayed Temima sheet for the week (idempotent per confirmation). */
@@ -244,7 +388,7 @@ export async function syncTemimaBalanceIssues(weekStartInput?: string) {
   const dayMap = await sayedSheetDayMap(week.sunday, week.saturday);
   const ids = [...dayMap.keys()];
   if (!ids.length) {
-    await refreshWeekTotals(week.weekId);
+    await rebuildTemimaBalanceCarry();
     return { ok: true as const, weekId: week.weekId, sunday: week.sunday, saturday: week.saturday, created: 0, updated: 0 };
   }
 
@@ -307,7 +451,7 @@ export async function syncTemimaBalanceIssues(weekStartInput?: string) {
     }
   }
 
-  await refreshWeekTotals(week.weekId);
+  await rebuildTemimaBalanceCarry();
   return {
     ok: true as const,
     weekId: week.weekId,
@@ -364,7 +508,7 @@ export async function postTemimaBalanceCash(input: {
     String(input.note || "").trim().slice(0, 2000) || null,
     input.agentId,
   );
-  await refreshWeekTotals(week.weekId);
+  await rebuildTemimaBalanceCarry();
   return { ok: true as const, weekId: week.weekId };
 }
 
@@ -412,7 +556,7 @@ export async function postTemimaBalanceReturn(input: {
     String(input.note || "").trim().slice(0, 2000) || null,
     input.agentId,
   );
-  await refreshWeekTotals(week.weekId);
+  await rebuildTemimaBalanceCarry();
   return { ok: true as const, weekId: week.weekId };
 }
 
@@ -431,6 +575,7 @@ export async function closeTemimaBalanceWeek(input: { weekStart?: string; agentI
   if (!row) return { ok: false as const, message: "الأسبوع غير موجود." };
   if (row.status === "closed") return { ok: false as const, message: "الأسبوع مقفل بالفعل." };
 
+  await rebuildTemimaBalanceCarry();
   const totals = await refreshWeekTotals(week.weekId);
   const closing = totals?.closing ?? money(row.closingBalance);
 
@@ -449,31 +594,29 @@ export async function closeTemimaBalanceWeek(input: { weekStart?: string; agentI
     week.weekId,
   );
 
-  // Ensure next week exists with this closing as opening.
-  const nextSunday = addDaysYmd(week.sunday, 7);
-  const next = await prisma.$queryRawUnsafe<Array<{ id: number; status: string }>>(
-    `SELECT id, status FROM CsTemimaBalanceWeek WHERE sundayYmd = ? LIMIT 1`,
-    nextSunday,
-  );
-  if (!next[0]) {
-    const nextSat = addDaysYmd(nextSunday, 6);
+  // Ensure next period exists with this closing as opening.
+  const nextBounds = nextTemimaBalancePeriodBounds(week.saturday);
+  const nextSunday = nextBounds.sunday;
+  const next = await findWeekByStart(nextSunday);
+  if (!next) {
     await prisma.$executeRawUnsafe(
       `INSERT INTO CsTemimaBalanceWeek
         (sundayYmd, saturdayYmd, openingBalance, issuedTotal, cashSettledTotal, returnedTotal, closingBalance, status)
        VALUES (?, ?, ?, 0, 0, 0, ?, 'open')`,
       nextSunday,
-      nextSat,
+      nextBounds.saturday,
       closing,
       closing,
     );
-  } else if (next[0].status === "open") {
+  } else if (next.status === "open") {
     await prisma.$executeRawUnsafe(
-      `UPDATE CsTemimaBalanceWeek SET openingBalance = ?, updatedAt = CURRENT_TIMESTAMP(3) WHERE id = ?`,
+      `UPDATE CsTemimaBalanceWeek SET openingBalance = ?, saturdayYmd = ?, updatedAt = CURRENT_TIMESTAMP(3) WHERE id = ? AND status <> 'closed'`,
       closing,
-      next[0].id,
+      nextBounds.saturday,
+      next.id,
     );
-    await refreshWeekTotals(next[0].id);
   }
+  await rebuildTemimaBalanceCarry();
 
   return { ok: true as const, weekId: week.weekId, closingBalance: closing, nextSunday };
 }
@@ -514,7 +657,7 @@ export async function loadTemimaBalanceWeek(weekStartInput?: string) {
     }
   }
 
-  await refreshWeekTotals(week.weekId);
+  await rebuildTemimaBalanceCarry();
 
   const header = await prisma.$queryRawUnsafe<
     Array<{
@@ -595,8 +738,8 @@ export async function loadTemimaBalanceWeek(weekStartInput?: string) {
     ok: true as const,
     week: {
       id: h.id,
-      sundayYmd: h.sundayYmd,
-      saturdayYmd: h.saturdayYmd,
+      sundayYmd: ymdText(h.sundayYmd),
+      saturdayYmd: ymdText(h.saturdayYmd),
       openingBalance: money(h.openingBalance),
       issuedTotal: money(h.issuedTotal),
       cashSettledTotal: money(h.cashSettledTotal),
