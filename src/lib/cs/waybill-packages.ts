@@ -16,6 +16,7 @@ import {
   fetchCsBostaDelivery,
   findBostaDeliveryByBusinessReference,
   readBostaLiveDetails,
+  readBostaPackageDescription,
   updateBostaDeliveryCod,
 } from "@/lib/shipping/bosta-client";
 import { getAdminOrder } from "@/lib/orders";
@@ -754,13 +755,25 @@ export async function ensureSplitBostaCodAligned(confirmationId: number): Promis
       continue;
     }
     const liveCod = readBostaLiveDetails(live.data).cod;
-    if (liveCod != null && Math.abs(liveCod - pkg.cod) < 1) {
+    const liveDescription = readBostaPackageDescription(live.data);
+    const wantedDescription = String(pkg.description || liveDescription || "").trim();
+    if (liveCod != null && Math.abs(liveCod - pkg.cod) < 1 && liveDescription) {
       printableTrackings.push(tracking);
       continue;
     }
-    const pushed = await updateBostaDeliveryCod(tracking, pkg.cod, pkg.itemsCount);
+    const pushed = await updateBostaDeliveryCod(
+      tracking,
+      liveCod != null && Math.abs(liveCod - pkg.cod) < 1 ? liveCod : pkg.cod,
+      pkg.itemsCount,
+      wantedDescription,
+    );
     if (!pushed.ok) {
       failed.push({ tracking, message: pushed.message || "تعذر تحديث تحصيل الجزء." });
+      continue;
+    }
+    const after = await fetchCsBostaDelivery(tracking);
+    if (!after.ok || !readBostaPackageDescription(after.data)) {
+      failed.push({ tracking, message: "وصف الشحنة لسه فاضي على بوسطة." });
       continue;
     }
     printableTrackings.push(tracking);

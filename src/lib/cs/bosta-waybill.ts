@@ -17,6 +17,7 @@ import {
   findBostaDeliveryByOrderReference,
   readBostaDropOffPlace,
   readBostaLiveDetails,
+  readBostaPackageDescription,
   readBostaShippingFee,
   readBostaStatus,
   updateBostaDeliveryCod,
@@ -1094,6 +1095,16 @@ export async function ensureBostaCodAligned(confirmationId: number): Promise<{
     const packages = await listWaybillPackages(confirmationId);
     if (packages.length >= 2) {
       const split = await ensureSplitBostaCodAligned(confirmationId);
+      const described = await ensureBostaDescriptionAligned(confirmationId);
+      if (!described.ok) {
+        return {
+          ok: false,
+          aligned: false,
+          expectedCod: null,
+          liveCod: null,
+          message: described.message || "وصف الشحنة فاضي على بوسطة.",
+        };
+      }
       return {
         ok: true,
         aligned: split.ok,
@@ -1168,11 +1179,26 @@ export async function ensureBostaCodAligned(confirmationId: number): Promise<{
   }
 
   const liveCod = readBostaLiveDetails(live.data).cod;
+  const liveDescription = readBostaPackageDescription(live.data);
+  const wantedDescription = items.text || liveDescription;
   if (liveCod != null && Math.abs(liveCod - expectedCod) < 1) {
+    if (liveDescription) {
+      return { ok: true, aligned: true, expectedCod, liveCod, message: null };
+    }
+    const restored = await ensureBostaDescriptionAligned(confirmationId);
+    if (!restored.ok) {
+      return {
+        ok: false,
+        aligned: false,
+        expectedCod,
+        liveCod,
+        message: restored.message || "وصف الشحنة فاضي على بوسطة. الطباعة اتوقفت.",
+      };
+    }
     return { ok: true, aligned: true, expectedCod, liveCod, message: null };
   }
 
-  const pushed = await updateBostaDeliveryCod(tracking, expectedCod, items.count);
+  const pushed = await updateBostaDeliveryCod(tracking, expectedCod, items.count, wantedDescription);
   if (!pushed.ok) {
     const locked = /picked|not allowed|already|terminated|received|قفل/i.test(pushed.message);
     return {
@@ -1209,7 +1235,105 @@ export async function ensureBostaCodAligned(confirmationId: number): Promise<{
     } as never,
   });
 
+  const described = await ensureBostaDescriptionAligned(confirmationId);
+  if (!described.ok) {
+    return {
+      ok: false,
+      aligned: false,
+      expectedCod,
+      liveCod: afterCod,
+      message: described.message || "وصف الشحنة فاضي على بوسطة. الطباعة اتوقفت.",
+    };
+  }
+
   return { ok: true, aligned: true, expectedCod, liveCod: afterCod, message: null };
+}
+
+export async function ensureBostaDescriptionAligned(confirmationId: number): Promise<{
+  ok: boolean;
+  message: string | null;
+}> {
+  const prisma = getPrismaClient();
+  if (!prisma || !Number.isInteger(confirmationId) || confirmationId <= 0) {
+    return { ok: false, message: "الطلب غير موجود." };
+  }
+  const row = await prisma.csOrderConfirmation.findUnique({
+    where: { id: confirmationId },
+    select: {
+      shippingCompany: true,
+      trackingNumber: true,
+      customerSnapshot: true,
+    } as never,
+  });
+  if (!row) return { ok: false, message: "الطلب غير موجود." };
+  const typed = row as {
+    shippingCompany?: string | null;
+    trackingNumber?: string | null;
+    customerSnapshot?: unknown;
+  };
+  if (String(typed.shippingCompany || "").trim() !== "bosta") {
+    return { ok: true, message: null };
+  }
+
+  let rawSnap: unknown = typed.customerSnapshot;
+  if (typeof rawSnap === "string") {
+    try {
+      rawSnap = JSON.parse(rawSnap);
+    } catch {
+      rawSnap = {};
+    }
+  }
+  const snap = snapshotWithLiveMerchandiseTotal(
+    rawSnap && typeof rawSnap === "object" ? (rawSnap as Snapshot) : null,
+  ) || {};
+  const fallback = orderItemsDescription(snap).text;
+  const { listWaybillPackages } = await import("@/lib/cs/waybill-packages");
+  const packages = await listWaybillPackages(confirmationId);
+  const targets =
+    packages.length >= 2
+      ? packages
+          .filter((pkg) => pkg.provider === "bosta" && pkg.tracking && !pkg.tracking.startsWith("WB-"))
+          .map((pkg) => ({
+            tracking: pkg.tracking.trim(),
+            itemsCount: pkg.itemsCount,
+            description: pkg.description || fallback,
+            cod: pkg.cod,
+          }))
+      : [
+          {
+            tracking: String(typed.trackingNumber || "").trim(),
+            itemsCount: orderItemsDescription(snap).count,
+            description: fallback,
+            cod: null as number | null,
+          },
+        ];
+
+  for (const target of targets) {
+    if (!target.tracking || /^SK-/i.test(target.tracking)) continue;
+    const live = await fetchCsBostaDelivery(target.tracking);
+    if (!live.ok) {
+      return { ok: false, message: live.message || "تعذر قراءة بوليصة بوسطة." };
+    }
+    if (readBostaPackageDescription(live.data)) continue;
+    const wanted = String(target.description || fallback || "").replace(/\s+/g, " ").trim();
+    if (!wanted) {
+      return { ok: false, message: "وصف الشحنة فاضي ومفيش أصناف تتكتب على البوليصة." };
+    }
+    const liveCod = readBostaLiveDetails(live.data).cod;
+    const cod = target.cod != null ? target.cod : liveCod;
+    if (cod == null) {
+      return { ok: false, message: "تعذر قراءة تحصيل بوسطة قبل كتابة وصف الشحنة." };
+    }
+    const pushed = await updateBostaDeliveryCod(target.tracking, cod, target.itemsCount, wanted);
+    if (!pushed.ok) {
+      return { ok: false, message: pushed.message || "تعذر كتابة وصف الشحنة على بوسطة." };
+    }
+    const after = await fetchCsBostaDelivery(target.tracking);
+    if (!after.ok || !readBostaPackageDescription(after.data)) {
+      return { ok: false, message: "وصف الشحنة لسه فاضي على بوسطة. الطباعة اتوقفت." };
+    }
+  }
+  return { ok: true, message: null };
 }
 
 export async function syncConfirmationMoneyToBosta(confirmationId: number): Promise<{

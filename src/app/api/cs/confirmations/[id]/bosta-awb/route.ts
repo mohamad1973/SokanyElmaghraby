@@ -1,6 +1,11 @@
 import { NextResponse } from "next/server";
 
-import { alignCsBostaWaybillBeforePrint, ensureBostaCodAligned, ensureBostaPlaceAligned } from "@/lib/cs/bosta-waybill";
+import {
+  alignCsBostaWaybillBeforePrint,
+  ensureBostaCodAligned,
+  ensureBostaDescriptionAligned,
+  ensureBostaPlaceAligned,
+} from "@/lib/cs/bosta-waybill";
 import { isHomeConfirmOnlyAgent } from "@/lib/cs/home-confirm";
 import { recordOrderActivity } from "@/lib/cs/order-activity";
 import { usesSokanyWaybillPrint } from "@/lib/cs/sokany-waybill-types";
@@ -152,6 +157,17 @@ export async function GET(request: Request, context: Context) {
       );
     }
     await alignCsBostaWaybillBeforePrint(numericId);
+  }
+
+  const descriptionAlign = await ensureBostaDescriptionAligned(numericId);
+  if (!descriptionAlign.ok) {
+    return NextResponse.json(
+      {
+        message: descriptionAlign.message || "وصف الشحنة فاضي على بوسطة. الطباعة اتوقفت.",
+        code: "missing_description",
+      },
+      { status: 400 },
+    );
   }
 
   const placeAlign = await ensureBostaPlaceAligned(numericId);

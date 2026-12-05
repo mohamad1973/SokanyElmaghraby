@@ -1093,6 +1093,13 @@ export function readBostaPlaceLabel(raw: unknown): string | null {
   return city || area || null;
 }
 
+export function readBostaPackageDescription(raw: unknown) {
+  const root = bostaPayload(raw);
+  const specs = asRecord(root?.specs);
+  const details = asRecord(specs?.packageDetails) || asRecord(root?.packageDetails);
+  return String(details?.description || "").replace(/\s+/g, " ").trim();
+}
+
 export function readBostaLiveDetails(raw: unknown): BostaLiveDetails {
   const root = bostaPayload(raw);
   const events = root?.TransitEvents || root?.timeline || root?.history || root?.trackingEvents;
@@ -1721,15 +1728,27 @@ function editFieldStuck(before: string, wanted: string, after: string, phone = f
   return seen === previous && seen !== next;
 }
 
-export async function updateBostaDeliveryCod(trackingNumber: string, cod: number, itemsCount?: number) {
+export async function updateBostaDeliveryCod(
+  trackingNumber: string,
+  cod: number,
+  itemsCount?: number,
+  description?: string | null,
+) {
   const current = await fetchCsBostaDelivery(trackingNumber);
   if (!current.ok) return { ok: false as const, message: current.message };
   const deliveryId = readBostaLiveDetails(current.data).deliveryId;
   const count = Math.round(Number(itemsCount) || 0);
+  const text = String(description || readBostaPackageDescription(current.data) || "")
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, 500);
+  const packageDetails: { itemsCount?: number; description?: string } = {};
+  if (count > 0) packageDetails.itemsCount = count;
+  if (text) packageDetails.description = text;
   const body = JSON.stringify({
     cod,
-    ...(count > 0
-      ? { specs: { packageType: "Parcel", size: "SMALL", packageDetails: { itemsCount: count } } }
+    ...(Object.keys(packageDetails).length
+      ? { specs: { packageType: "Parcel", size: "SMALL", packageDetails } }
       : {}),
   });
   const put = (path: string) => bostaFetch(path, { method: "PUT", body });
@@ -2148,6 +2167,7 @@ export async function updateCsBostaDelivery(trackingNumber: string, partyInput: 
       trackingNumber,
       expectedCod,
       party.itemsCount,
+      party.description,
     );
     if (!codPush.ok) {
       const locked = /picked|not allowed|already|terminated|received|قفل/i.test(codPush.message);

@@ -1,6 +1,11 @@
 import { NextResponse } from "next/server";
 
-import { alignCsBostaWaybillBeforePrint, ensureBostaCodAligned, ensureBostaPlaceAligned } from "@/lib/cs/bosta-waybill";
+import {
+  alignCsBostaWaybillBeforePrint,
+  ensureBostaCodAligned,
+  ensureBostaDescriptionAligned,
+  ensureBostaPlaceAligned,
+} from "@/lib/cs/bosta-waybill";
 import { markWaybillsPrinted } from "@/lib/cs/bulk-waybill-print";
 import { usesSokanyWaybillPrint } from "@/lib/cs/sokany-waybill-types";
 import { ensureSplitBostaCodAligned, listWaybillPackages } from "@/lib/cs/waybill-packages";
@@ -80,6 +85,23 @@ export async function POST(request: Request) {
       for (const fail of split.failed) {
         skipped.push({ confirmationId, tracking: fail.tracking, message: fail.message });
       }
+      const describedSplit = await ensureBostaDescriptionAligned(confirmationId);
+      if (!describedSplit.ok) {
+        skipped.push({
+          confirmationId,
+          tracking: String(companyRow?.trackingNumber || "").trim(),
+          message: describedSplit.message || "وصف الشحنة فاضي على بوسطة.",
+        });
+        const remove = new Set(
+          [
+            String(companyRow?.trackingNumber || "").trim(),
+            ...packages.map((pkg) => String(pkg.tracking || "").trim()),
+          ].filter(Boolean),
+        );
+        for (let i = printTrackings.length - 1; i >= 0; i -= 1) {
+          if (remove.has(printTrackings[i])) printTrackings.splice(i, 1);
+        }
+      }
       continue;
     }
     const align = await ensureBostaCodAligned(confirmationId);
@@ -109,6 +131,26 @@ export async function POST(request: Request) {
       continue;
     }
     await alignCsBostaWaybillBeforePrint(confirmationId);
+    const described = await ensureBostaDescriptionAligned(confirmationId);
+    if (!described.ok) {
+      const row = prisma
+        ? await prisma.csOrderConfirmation.findUnique({
+            where: { id: confirmationId },
+            select: { trackingNumber: true },
+          })
+        : null;
+      const tracking = String(row?.trackingNumber || "").trim();
+      skipped.push({
+        confirmationId,
+        tracking,
+        message: described.message || "وصف الشحنة فاضي على بوسطة.",
+      });
+      if (tracking) {
+        const idx = printTrackings.indexOf(tracking);
+        if (idx >= 0) printTrackings.splice(idx, 1);
+      }
+      continue;
+    }
     const place = await ensureBostaPlaceAligned(confirmationId);
     if (!place.ok) {
       const row = prisma
