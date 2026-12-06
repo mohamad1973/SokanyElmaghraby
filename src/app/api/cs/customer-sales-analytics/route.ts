@@ -35,6 +35,7 @@ export async function GET(request: Request) {
       districtId: url.searchParams.get("districtId") || undefined,
       carrier: url.searchParams.get("carrier") || undefined,
       payment: url.searchParams.get("payment") || undefined,
+      part: url.searchParams.get("part") || undefined,
     });
     if (!report.ok) return NextResponse.json({ message: report.message }, { status: 503 });
     return NextResponse.json(report);

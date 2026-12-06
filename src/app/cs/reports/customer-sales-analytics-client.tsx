@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useCallback, useEffect, useState, type MouseEvent } from "react";
+import { useCallback, useEffect, useRef, useState, type MouseEvent } from "react";
 
 import { BostaPlaceSelect } from "@/components/cs/bosta-place-select";
 import { cairoTodayYmd, formatCairoOrderDateTime } from "@/lib/cs/order-window";
@@ -62,6 +62,7 @@ type AnalyticsPayload = {
   warning?: string;
   bostaNote?: string;
   bostaDeliveredMatched?: number;
+  bostaMatchStatus?: "pending" | "complete" | "failed";
   bostaPlatform?: BostaPlatform | null;
   bostaPlatformError?: string;
   kpis?: { orderCount: number; totalValue: number; averageValue: number };
@@ -231,6 +232,7 @@ export function CustomerSalesAnalyticsClient() {
   const [loading, setLoading] = useState(true);
   const [message, setMessage] = useState("");
   const [data, setData] = useState<AnalyticsPayload | null>(null);
+  const loadSeq = useRef(0);
   const [productPanel, setProductPanel] = useState<ProductPanel>("top");
 
   const [adFrom, setAdFrom] = useState(cairoTodayYmd());
@@ -254,6 +256,8 @@ export function CustomerSalesAnalyticsClient() {
       carrier: CarrierFilter;
       payment: PaymentFilter;
     }) => {
+      const seq = loadSeq.current + 1;
+      loadSeq.current = seq;
       setLoading(true);
       setMessage("");
       const qs = new URLSearchParams({
@@ -268,25 +272,43 @@ export function CustomerSalesAnalyticsClient() {
       if (params.districtId) qs.set("districtId", params.districtId);
       if (params.carrier !== "all") qs.set("carrier", params.carrier);
       if (params.payment !== "all") qs.set("payment", params.payment);
-      try {
-        const res = await fetch(`/api/cs/customer-sales-analytics?${qs}`);
+      const readReport = async (part: "local" | "full") => {
+        const next = new URLSearchParams(qs);
+        next.set("part", part);
+        const res = await fetch(`/api/cs/customer-sales-analytics?${next}`);
         const body = (await res.json()) as AnalyticsPayload;
-        if (!res.ok) {
-          setMessage(body.message || "تعذر التحميل.");
+        return { res, body };
+      };
+      try {
+        const local = await readReport("local");
+        if (loadSeq.current !== seq) return;
+        if (!local.res.ok) {
+          setMessage(local.body.message || "تعذر التحميل.");
           setData(null);
           setLoading(false);
           return;
         }
-        if (body.dateFrom) setDateFrom(body.dateFrom);
-        if (body.dateTo) setDateTo(body.dateTo);
-        setData(body);
+        if (local.body.dateFrom) setDateFrom(local.body.dateFrom);
+        if (local.body.dateTo) setDateTo(local.body.dateTo);
+        setData(local.body);
+
+        const full = await readReport("full");
+        if (loadSeq.current !== seq) return;
+        if (!full.res.ok) {
+          setMessage(full.body.message || "تعذر إكمال مطابقة بوسطة. الأرقام الظاهرة من إشارات CS المحلية فقط.");
+          setLoading(false);
+          return;
+        }
+        if (full.body.dateFrom) setDateFrom(full.body.dateFrom);
+        if (full.body.dateTo) setDateTo(full.body.dateTo);
+        setData(full.body);
       } catch {
-        setMessage("تعذر التحميل.");
-        setData(null);
+        if (loadSeq.current !== seq) return;
+        setMessage("تعذر إكمال التحميل. لو ظهرت أرقام، فهي من إشارات CS المحلية فقط.");
       }
-      setLoading(false);
+      if (loadSeq.current === seq) setLoading(false);
     },
-    [],
+    [loadSeq],
   );
 
   const reloadCurrent = useCallback(() => {
@@ -555,9 +577,19 @@ export function CustomerSalesAnalyticsClient() {
         <p className="rounded-xl bg-amber-50 px-3 py-2 text-sm font-bold text-amber-900">{data.warning}</p>
       ) : null}
       {data?.bostaNote ? (
-        <p className="rounded-xl bg-teal-50 px-3 py-2 text-sm font-bold text-teal-900">
+        <p
+          className={`rounded-xl px-3 py-2 text-sm font-bold ${
+            data.bostaMatchStatus === "failed"
+              ? "bg-amber-50 text-amber-900"
+              : data.bostaMatchStatus === "pending"
+                ? "bg-sky-50 text-sky-950"
+                : "bg-teal-50 text-teal-900"
+          }`}
+        >
           {data.bostaNote}
-          {typeof data.bostaDeliveredMatched === "number" ? ` · مطابقة CS: ${data.bostaDeliveredMatched}` : ""}
+          {data.bostaMatchStatus === "complete" && typeof data.bostaDeliveredMatched === "number"
+            ? ` · مطابقة CS: ${data.bostaDeliveredMatched}`
+            : ""}
         </p>
       ) : null}
       {data?.truncated ? (

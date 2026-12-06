@@ -2396,7 +2396,11 @@ export type BostaDeliveredDelivery = {
 function rowDeliveredAt(row: Record<string, unknown>) {
   const state = asRecord(row.state) || {};
   const delivered = asRecord(state.deliveredAt) || asRecord(row.deliveredAt) || {};
+  const delivering = asRecord(state.delivering) || {};
   for (const value of [
+    state.deliveryTime,
+    delivering.time,
+    row.confirmedDeliveryAt,
     state.deliveredAt,
     delivered.time,
     delivered.date,
@@ -2425,27 +2429,64 @@ function isDeliveredStateCode(status: string) {
   return key === "45" || key === "delivered" || key.includes("delivered");
 }
 
+const BOSTA_DELIVERED_PAGE_LIMIT = 50;
+const BOSTA_DELIVERED_MAX_PAGES = 100;
+const BOSTA_DELIVERED_OLDER_PAGE_STOP = 20;
+const BOSTA_DELIVERED_PAGE_CONCURRENCY = 3;
+const BOSTA_DELIVERED_LIST_BUDGET_MS = 100_000;
+const BOSTA_DELIVERED_CACHE_TTL_MS = 5 * 60 * 1000;
+
+type BostaDeliveredListResult =
+  | { ok: true; rows: BostaDeliveredDelivery[]; incomplete?: boolean; message?: string }
+  | { ok: false; message: string };
+
+const bostaDeliveredListCache = new Map<string, { at: number; value: BostaDeliveredListResult }>();
+
+function rowDeliveredDateOnly(row: Record<string, unknown>) {
+  const state = asRecord(row.state) || {};
+  const delivered = asRecord(state.deliveredAt) || asRecord(row.deliveredAt) || {};
+  const delivering = asRecord(state.delivering) || {};
+  for (const value of [
+    state.deliveryTime,
+    delivering.time,
+    row.confirmedDeliveryAt,
+    state.deliveredAt,
+    delivered.time,
+    delivered.date,
+    row.deliveredAt,
+    row.deliveryDate,
+    row.changedToDeliveredDate,
+  ]) {
+    if (value && typeof value === "object") {
+      const nested = asRecord(value);
+      const nestedTime = String(nested?.time || nested?.date || "").trim();
+      if (nestedTime) return nestedTime;
+      continue;
+    }
+    const text = String(value || "").trim();
+    if (text) return text;
+  }
+  return "";
+}
+
 /** Deliveries Bosta marks as delivered to customer (state 45) inside the Cairo YMD range. */
-export async function listBostaDeliveredDeliveries(range: { from: string; to: string }): Promise<
-  { ok: true; rows: BostaDeliveredDelivery[] } | { ok: false; message: string }
-> {
+export async function listBostaDeliveredDeliveries(range: { from: string; to: string }): Promise<BostaDeliveredListResult> {
   const from = String(range.from || "").trim();
   const to = String(range.to || "").trim();
   if (!/^\d{4}-\d{2}-\d{2}$/.test(from) || !/^\d{4}-\d{2}-\d{2}$/.test(to)) {
     return { ok: false, message: "فترة التاريخ غير صحيحة." };
   }
 
-  const { isWithinCairoDateRange } = await import("@/lib/cs/order-window");
-  const dateBody = {
-    dateFrom: from,
-    dateTo: to,
-    fromDate: from,
-    toDate: to,
-    startDate: from,
-    endDate: to,
-    updatedAtStart: from,
-    updatedAtEnd: to,
-  };
+  const cacheKey = `${from}|${to}`;
+  const cached = bostaDeliveredListCache.get(cacheKey);
+  if (cached && Date.now() - cached.at < BOSTA_DELIVERED_CACHE_TTL_MS && cached.value.ok && !cached.value.incomplete) {
+    return cached.value;
+  }
+
+  const { addCairoYmdDays, cairoTodayYmd, cairoYmdFromIso, isWithinCairoDateRange } = await import("@/lib/cs/order-window");
+  const updatedAtStart = addCairoYmdDays(from, -1) || from;
+  const today = cairoTodayYmd();
+  const updatedAtEnd = to > today ? to : today;
   const collected: Record<string, unknown>[] = [];
   const seenKeys = new Set<string>();
   const remember = (raw: unknown) => {
@@ -2459,41 +2500,84 @@ export async function listBostaDeliveredDeliveries(range: { from: string; to: st
     }
     return added;
   };
-  const errors: string[] = [];
 
-  for (let page = 0; page < 8; page += 1) {
-    const params = new URLSearchParams({ pageNumber: String(page), pageLimit: "200", state: "45" });
-    params.set("dateFrom", from);
-    params.set("dateTo", to);
-    const listed = await bostaFetch(`/deliveries?${params.toString()}`);
-    if (!listed.ok) {
-      if (page === 0) errors.push(listed.message);
+  const searchDeliveredPage = async (page: number) => {
+    let searched: { ok: true; data: unknown } | { ok: false; message: string } = {
+      ok: false,
+      message: "تعذر البحث في بوسطة.",
+    };
+    for (let attempt = 0; attempt < 5; attempt += 1) {
+      searched = await bostaFetch("/deliveries/search", {
+        method: "POST",
+        body: JSON.stringify({
+          stateCodes: ["45"],
+          page,
+          limit: BOSTA_DELIVERED_PAGE_LIMIT,
+          updatedAtStart,
+          updatedAtEnd,
+        }),
+        signal: AbortSignal.timeout(50000),
+      });
+      if (searched.ok) return searched;
+      const rateLimited = /429|too many requests/i.test(searched.message);
+      const timedOut = /تعذر الاتصال|timeout|aborted/i.test(searched.message);
+      if ((!rateLimited && !timedOut) || (timedOut && attempt >= 1) || attempt === 4) return searched;
+      await new Promise((resolve) => setTimeout(resolve, rateLimited ? 900 * (attempt + 1) : 400));
+    }
+    return searched;
+  };
+
+  const startedAt = Date.now();
+  let incomplete = false;
+  let incompleteMessage = "";
+  let olderStreak = 0;
+  let stopPaging = false;
+  for (let page = 1; page <= BOSTA_DELIVERED_MAX_PAGES && !stopPaging; page += BOSTA_DELIVERED_PAGE_CONCURRENCY) {
+    if (Date.now() - startedAt > BOSTA_DELIVERED_LIST_BUDGET_MS) {
+      incomplete = true;
+      incompleteMessage = "تصفح شحنات بوسطة المسلَّمة استغرق وقتاً أطول من المتاح.";
       break;
     }
-    const added = remember(listed.data);
-    if (added < 200) break;
-  }
-
-  for (let page = 0; page < 12; page += 1) {
-    const searched = await bostaFetch("/deliveries/search", {
-      method: "POST",
-      body: JSON.stringify({
-        state: 45,
-        stateCodes: ["45"],
-        states: [45, "45", "delivered"],
-        pageNumber: page,
-        page: page + 1,
-        pageLimit: 200,
-        limit: 200,
-        ...dateBody,
-      }),
-    });
-    if (!searched.ok) {
-      if (page === 0 && !collected.length) errors.push(searched.message);
-      break;
+    const wave = Array.from(
+      { length: Math.min(BOSTA_DELIVERED_PAGE_CONCURRENCY, BOSTA_DELIVERED_MAX_PAGES - page + 1) },
+      (_, index) => page + index,
+    );
+    const fetched = await Promise.all(wave.map((pageNumber) => searchDeliveredPage(pageNumber)));
+    for (let index = 0; index < wave.length; index += 1) {
+      const pageNumber = wave[index];
+      const searched = fetched[index];
+      if (!searched.ok) {
+        if (!collected.length) return { ok: false, message: searched.message };
+        incomplete = true;
+        incompleteMessage = searched.message;
+        stopPaging = true;
+        break;
+      }
+      const batch = deliveryRecords(searched.data);
+      const added = remember(searched.data);
+      let pageMaxYmd = "";
+      for (const row of batch) {
+        const ymd = cairoYmdFromIso(rowDeliveredDateOnly(row));
+        if (ymd && ymd > pageMaxYmd) pageMaxYmd = ymd;
+      }
+      olderStreak = pageMaxYmd && pageMaxYmd < from ? olderStreak + 1 : 0;
+      if (batch.length < BOSTA_DELIVERED_PAGE_LIMIT || added === 0) {
+        stopPaging = true;
+        break;
+      }
+      if (olderStreak >= BOSTA_DELIVERED_OLDER_PAGE_STOP) {
+        stopPaging = true;
+        break;
+      }
+      if (pageNumber === BOSTA_DELIVERED_MAX_PAGES) {
+        incomplete = olderStreak < BOSTA_DELIVERED_OLDER_PAGE_STOP;
+        if (incomplete) {
+          incompleteMessage = "بوسطة لا تسمح بأكثر من 100 صفحة، والقائمة لسه فيها تواريخ داخل الفترة.";
+        }
+        stopPaging = true;
+        break;
+      }
     }
-    const added = remember(searched.data);
-    if (added < 200) break;
   }
 
   const seen = new Set<string>();
@@ -2518,9 +2602,14 @@ export async function listBostaDeliveredDeliveries(range: { from: string; to: st
     });
   }
 
-  if (!rows.length && errors.length) return { ok: false, message: errors[0] };
   rows.sort((a, b) => Date.parse(b.deliveredAt || "0") - Date.parse(a.deliveredAt || "0"));
-  return { ok: true, rows };
+  const result: BostaDeliveredListResult = incomplete
+    ? { ok: true, rows, incomplete: true, message: incompleteMessage }
+    : { ok: true, rows };
+  if (result.ok && !result.incomplete) {
+    bostaDeliveredListCache.set(cacheKey, { at: Date.now(), value: result });
+  }
+  return result;
 }
 
 /** Shipments Bosta actually picked up (pickedUpTime) inside the given Cairo YMD range. */

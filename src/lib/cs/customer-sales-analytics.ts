@@ -31,7 +31,10 @@ export type CustomerSalesAnalyticsInput = {
   districtId?: string;
   carrier?: string;
   payment?: string;
+  part?: string;
 };
+
+export type BostaMatchStatus = "pending" | "complete" | "failed";
 
 export type SalesOutcome = "delivered" | "cancelled" | "refused" | "return" | "exchange" | "other";
 
@@ -61,6 +64,7 @@ export type CustomerSalesAnalyticsResult = {
   warning: string;
   bostaNote: string;
   bostaDeliveredMatched: number;
+  bostaMatchStatus: BostaMatchStatus;
   bostaPlatform: BostaDashboardAnalytics | null;
   bostaPlatformError: string;
   kpis: {
@@ -816,28 +820,65 @@ export async function getCustomerSalesAnalytics(
         ? "مدى طويل: التجميع بالشهر عشان الأداء."
         : "";
 
-  const [bostaListed, bostaPlatformResult] = await Promise.all([
-    listBostaDeliveredDeliveries({ from: dateFrom, to: dateTo }),
-    fetchBostaDashboardAnalytics({ from: dateFrom, to: dateTo }),
-  ]);
-  const bostaPlatform = bostaPlatformResult.ok ? bostaPlatformResult.data : null;
-  const bostaPlatformError = bostaPlatformResult.ok ? "" : bostaPlatformResult.message;
+  const localOnly = String(input.part || "").trim().toLowerCase() === "local";
+  const monthRowsPromise = (async () => {
+    const chunks: RawRow[][] = [];
+    for (const monthStart of listMonthStarts(dateFrom, dateTo)) {
+      const { start, end } = monthRangeClip(monthStart, dateFrom, dateTo);
+      const fromBounds = cairoYmdBounds(start);
+      const toBounds = cairoYmdBounds(end);
+      if (!fromBounds || !toBounds) continue;
+      const rows = await prisma.$queryRawUnsafe<RawRow[]>(
+        `SELECT
+            ${ANALYTICS_COLUMNS}
+          FROM CsOrderConfirmation c
+          WHERE c.createdAt >= ?
+            AND c.createdAt < ?
+          ORDER BY c.createdAt DESC, c.id DESC
+          LIMIT ${CHUNK_ROW_CAP}`,
+        fromBounds.start,
+        toBounds.endExclusive,
+      );
+      chunks.push(rows);
+    }
+    return chunks;
+  })();
+  void monthRowsPromise.catch(() => undefined);
+  let bostaPlatform: BostaDashboardAnalytics | null = null;
+  let bostaPlatformError = "";
   let bostaNote = "";
+  let bostaMatchStatus: BostaMatchStatus = "pending";
   const bostaTrackingSet = new Set<string>();
   const bostaOrderRefSet = new Set<string>();
-  if (!bostaListed.ok) {
-    bostaNote = `بوسطة: ${bostaListed.message} — التحليل كمّل بالإشارات المحلية فقط.`;
+  if (localOnly) {
+    bostaNote = "جاري مطابقة شحنات بوسطة. الأرقام الحالية من إشارات CS المحلية فقط، ولسه مش النتيجة النهائية.";
   } else {
-    for (const row of bostaListed.rows) {
-      const tracking = String(row.trackingNumber || "").trim().toUpperCase();
-      if (tracking) bostaTrackingSet.add(tracking);
-      const ref = normalizeOrderRef(row.businessReference);
-      if (ref) bostaOrderRefSet.add(ref);
-    }
-    if (bostaListed.rows.length) {
-      bostaNote = `تم بنجاح يشمل ${bostaListed.rows.length} شحنة بوسطة مُسلَّمة خلال الفترة (مطابقة على التتبع/رقم الأوردر).`;
+    const [bostaListed, bostaPlatformResult] = await Promise.all([
+      listBostaDeliveredDeliveries({ from: dateFrom, to: dateTo }),
+      fetchBostaDashboardAnalytics({ from: dateFrom, to: dateTo }),
+    ]);
+    bostaPlatform = bostaPlatformResult.ok ? bostaPlatformResult.data : null;
+    bostaPlatformError = bostaPlatformResult.ok ? "" : bostaPlatformResult.message;
+    if (!bostaListed.ok) {
+      bostaMatchStatus = "failed";
+      bostaNote = `بوسطة: ${bostaListed.message} — التحليل كمّل بالإشارات المحلية فقط.`;
     } else {
-      bostaNote = "مفيش شحنات بوسطة بحالة تسليم خلال الفترة من المنصة.";
+      for (const row of bostaListed.rows) {
+        const tracking = String(row.trackingNumber || "").trim().toUpperCase();
+        if (tracking) bostaTrackingSet.add(tracking);
+        const ref = normalizeOrderRef(row.businessReference);
+        if (ref) bostaOrderRefSet.add(ref);
+      }
+      if (bostaListed.incomplete) {
+        bostaMatchStatus = "failed";
+        bostaNote = `بوسطة: ${bostaListed.message || "تصفح الشحنات المسلَّمة لم يكتمل."} — المطابقة جزئية من ${bostaListed.rows.length} شحنة، ومش نتيجة نهائية.`;
+      } else if (bostaListed.rows.length) {
+        bostaMatchStatus = "complete";
+        bostaNote = `تم بنجاح يشمل ${bostaListed.rows.length} شحنة بوسطة مُسلَّمة خلال الفترة (مطابقة على التتبع/رقم الأوردر).`;
+      } else {
+        bostaMatchStatus = "complete";
+        bostaNote = "مفيش شحنات بوسطة بحالة تسليم خلال الفترة من المنصة.";
+      }
     }
   }
 
@@ -1133,24 +1174,8 @@ export async function getCustomerSalesAnalytics(
     }
   };
 
-  const months = listMonthStarts(dateFrom, dateTo);
-  for (const monthStart of months) {
-    const { start, end } = monthRangeClip(monthStart, dateFrom, dateTo);
-    const fromBounds = cairoYmdBounds(start);
-    const toBounds = cairoYmdBounds(end);
-    if (!fromBounds || !toBounds) continue;
-
-    const rows = await prisma.$queryRawUnsafe<RawRow[]>(
-      `SELECT
-          ${ANALYTICS_COLUMNS}
-        FROM CsOrderConfirmation c
-        WHERE c.createdAt >= ?
-          AND c.createdAt < ?
-        ORDER BY c.createdAt DESC, c.id DESC
-        LIMIT ${CHUNK_ROW_CAP}`,
-      fromBounds.start,
-      toBounds.endExclusive,
-    );
+  const monthChunks = await monthRowsPromise;
+  for (const rows of monthChunks) {
     if (rows.length >= CHUNK_ROW_CAP) truncated = true;
     await processRows(rows);
   }
@@ -1161,7 +1186,7 @@ export async function getCustomerSalesAnalytics(
       prisma,
       [...bostaTrackingSet],
       [...bostaOrderRefSet],
-      seenIds,
+      new Set(seenIds),
     );
     if (extra.length) await processRows(extra);
   }
@@ -1224,6 +1249,7 @@ export async function getCustomerSalesAnalytics(
     warning,
     bostaNote,
     bostaDeliveredMatched,
+    bostaMatchStatus,
     bostaPlatform,
     bostaPlatformError,
     kpis: {
