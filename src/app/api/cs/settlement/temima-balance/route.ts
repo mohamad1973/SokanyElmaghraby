@@ -4,6 +4,7 @@ import { isShippingRole } from "@/lib/cs/agents";
 import { resolveCsViewer } from "@/lib/cs/confirmations";
 import {
   closeTemimaBalanceWeek,
+  deleteTemimaBalanceMovement,
   loadTemimaBalanceWeek,
   postTemimaBalanceCash,
   postTemimaBalanceReturn,
@@ -53,6 +54,7 @@ export async function POST(request: Request) {
     note?: string;
     confirmationId?: number;
     wooOrderNumber?: string;
+    movementId?: number;
   } = {};
   try {
     body = (await request.json()) as typeof body;
@@ -90,6 +92,15 @@ export async function POST(request: Request) {
       wooOrderNumber: body.wooOrderNumber,
       note: body.note,
       agentId: access.agentId,
+    });
+    return NextResponse.json(saved.ok ? saved : { message: saved.message }, { status: saved.ok ? 200 : 400 });
+  }
+
+  if (body.action === "delete") {
+    if (!access.canEdit) return NextResponse.json({ message: "غير مصرح." }, { status: 403 });
+    const saved = await deleteTemimaBalanceMovement({
+      weekStart: body.week,
+      movementId: Number(body.movementId),
     });
     return NextResponse.json(saved.ok ? saved : { message: saved.message }, { status: saved.ok ? 200 : 400 });
   }

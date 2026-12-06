@@ -576,6 +576,47 @@ export async function postTemimaBalanceReturn(input: {
   return { ok: true as const, weekId: week.weekId };
 }
 
+export async function deleteTemimaBalanceMovement(input: {
+  weekStart?: string;
+  movementId: number;
+}) {
+  const prisma = getPrismaClient();
+  if (!prisma) return { ok: false as const, message: "قاعدة البيانات غير متصلة." };
+  const movementId = Number(input.movementId);
+  if (!Number.isInteger(movementId) || movementId <= 0) {
+    return { ok: false as const, message: "الحركة غير موجودة." };
+  }
+
+  const week = await getOrCreateTemimaBalanceWeek(input.weekStart);
+  if (!week.ok) return week;
+  const status = await prisma.$queryRawUnsafe<Array<{ status: string }>>(
+    `SELECT status FROM CsTemimaBalanceWeek WHERE id = ? LIMIT 1`,
+    week.weekId,
+  );
+  if (status[0]?.status === "closed") return { ok: false as const, message: "الأسبوع مقفل." };
+
+  const rows = await prisma.$queryRawUnsafe<Array<{ id: number; weekId: number; kind: string }>>(
+    `SELECT id, weekId, kind FROM CsTemimaBalanceMovement WHERE id = ? LIMIT 1`,
+    movementId,
+  );
+  const row = rows[0];
+  if (!row) return { ok: false as const, message: "الحركة غير موجودة." };
+  if (Number(row.weekId) !== week.weekId) {
+    return { ok: false as const, message: "الحركة ليست من هذه الفترة." };
+  }
+  if (row.kind !== "cash" && row.kind !== "return") {
+    return { ok: false as const, message: "يُحذف السداد والمرتجع فقط." };
+  }
+
+  await prisma.$executeRawUnsafe(
+    `DELETE FROM CsTemimaBalanceMovement WHERE id = ? AND weekId = ? AND kind IN ('cash', 'return')`,
+    movementId,
+    week.weekId,
+  );
+  await rebuildTemimaBalanceCarry();
+  return { ok: true as const, weekId: week.weekId, kind: row.kind };
+}
+
 export async function closeTemimaBalanceWeek(input: { weekStart?: string; agentId: number; note?: string }) {
   const prisma = getPrismaClient();
   if (!prisma) return { ok: false as const, message: "قاعدة البيانات غير متصلة." };

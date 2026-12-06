@@ -153,6 +153,13 @@ export function TemimaBalanceClient() {
   }
 
   const locked = week?.status === "closed";
+  const canDelete = canEdit && !locked;
+
+  async function removeMove(kind: "cash" | "return", id: number, amount: number) {
+    const label = kind === "cash" ? "السداد" : "المرتجع";
+    if (!window.confirm(`حذف ${label} بقيمة ${egp(amount)}؟`)) return;
+    await post({ action: "delete", movementId: id }, `اتحذف ${label}.`);
+  }
 
   return (
     <div className="space-y-4" dir="rtl">
@@ -323,10 +330,23 @@ export function TemimaBalanceClient() {
           </div>
           <ul className="mt-4 max-h-48 space-y-1 overflow-y-auto text-xs font-bold text-[#14213D]">
             {cashMoves.map((row) => (
-              <li key={row.id} className="rounded-lg bg-[#F5F5F0] px-2 py-1">
-                {egp(row.amount)} · {methodLabel(row.method)}
-                {row.refText ? ` · ${row.refText}` : ""}
-                {row.paidAt ? ` · ${row.paidAt.slice(0, 10)}` : ""}
+              <li key={row.id} className="flex items-center justify-between gap-2 rounded-lg bg-[#F5F5F0] px-2 py-1">
+                <span>
+                  {egp(row.amount)} · {methodLabel(row.method)}
+                  {row.refText ? ` · ${row.refText}` : ""}
+                  {row.paidAt ? ` · ${row.paidAt.slice(0, 10)}` : ""}
+                </span>
+                {canDelete ? (
+                  <button
+                    type="button"
+                    disabled={busy}
+                    aria-label="حذف السداد"
+                    onClick={() => void removeMove("cash", row.id, row.amount)}
+                    className="h-6 w-6 shrink-0 rounded-md bg-white text-sm font-extrabold leading-none text-red-700 ring-1 ring-red-200 disabled:opacity-60"
+                  >
+                    ×
+                  </button>
+                ) : null}
               </li>
             ))}
             {!cashMoves.length ? <li className="text-[#14213D]/50">مفيش سدادات.</li> : null}
@@ -391,10 +411,23 @@ export function TemimaBalanceClient() {
           </div>
           <ul className="mt-4 max-h-48 space-y-1 overflow-y-auto text-xs font-bold text-[#14213D]">
             {returnMoves.map((row) => (
-              <li key={row.id} className="rounded-lg bg-[#F5F5F0] px-2 py-1">
-                {egp(row.amount)}
-                {row.wooOrderNumber ? ` · #${row.wooOrderNumber}` : ""}
-                {row.note ? ` · ${row.note}` : ""}
+              <li key={row.id} className="flex items-center justify-between gap-2 rounded-lg bg-[#F5F5F0] px-2 py-1">
+                <span>
+                  {egp(row.amount)}
+                  {row.wooOrderNumber ? ` · #${row.wooOrderNumber}` : ""}
+                  {row.note ? ` · ${row.note}` : ""}
+                </span>
+                {canDelete ? (
+                  <button
+                    type="button"
+                    disabled={busy}
+                    aria-label="حذف المرتجع"
+                    onClick={() => void removeMove("return", row.id, row.amount)}
+                    className="h-6 w-6 shrink-0 rounded-md bg-white text-sm font-extrabold leading-none text-red-700 ring-1 ring-red-200 disabled:opacity-60"
+                  >
+                    ×
+                  </button>
+                ) : null}
               </li>
             ))}
             {!returnMoves.length ? <li className="text-[#14213D]/50">مفيش مرتجعات مسجّلة.</li> : null}
