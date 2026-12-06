@@ -59,9 +59,23 @@ function escapeHtml(value: string) {
     .replace(/"/g, "&quot;");
 }
 
+function printOpenedWindow(win: Window) {
+  const run = () => {
+    win.focus();
+    win.print();
+  };
+  if (win.document.readyState === "complete") {
+    win.requestAnimationFrame(() => {
+      win.setTimeout(run, 0);
+    });
+    return;
+  }
+  win.addEventListener("load", run, { once: true });
+}
+
 function printCashPayoutDay(day: string, rows: ReportRow[]) {
   const win = window.open("", "_blank");
-  if (!win) return;
+  if (!win) return false;
   const blocks = rows
     .map((row) => {
       const lines: string[] = [];
@@ -100,8 +114,8 @@ function printCashPayoutDay(day: string, rows: ReportRow[]) {
     ${blocks || `<p class="meta">مفيش صفوف للطباعة.</p>`}
     </body></html>`);
   win.document.close();
-  win.focus();
-  win.print();
+  printOpenedWindow(win);
+  return true;
 }
 
 export function CashPayoutReportClient() {
@@ -111,6 +125,9 @@ export function CashPayoutReportClient() {
   const [status, setStatus] = useState<"pending" | "paid" | "all">("all");
   const [rows, setRows] = useState<ReportRow[]>([]);
   const [count, setCount] = useState(0);
+  const [loadedFrom, setLoadedFrom] = useState("");
+  const [loadedTo, setLoadedTo] = useState("");
+  const [loadedStatus, setLoadedStatus] = useState<"pending" | "paid" | "all">("all");
   const [loading, setLoading] = useState(true);
   const [busyId, setBusyId] = useState<number | null>(null);
   const [message, setMessage] = useState("");
@@ -138,9 +155,16 @@ export function CashPayoutReportClient() {
         setLoading(false);
         return;
       }
-      if (data.from) setDateFrom(data.from);
-      if (data.to) setDateTo(data.to);
-      if (data.status) setStatus(data.status);
+      const nextFrom = data.from || from;
+      const nextTo = data.to || to;
+      const nextStatus = data.status || st;
+      setDateFrom(nextFrom);
+      setDateTo(nextTo);
+      setStatus(nextStatus);
+      setLoadedFrom(nextFrom);
+      setLoadedTo(nextTo);
+      setLoadedStatus(nextStatus);
+      if (nextFrom && nextFrom === nextTo) setPrintDay(nextFrom);
       const nextRows = data.rows || [];
       setRows(nextRows);
       setCount(typeof data.count === "number" ? data.count : nextRows.length);
@@ -232,18 +256,42 @@ export function CashPayoutReportClient() {
     }, 600);
   }
 
+  function openPrintDay(day: string, nextRows: ReportRow[]) {
+    if (!nextRows.length) {
+      setMessage(
+        rows.length
+          ? "اليوم المطلوب مالوش صفوف. الجدول الحالي لأيام أو حالة تانية."
+          : "مفيش صفوف للطباعة في اليوم ده.",
+      );
+      return;
+    }
+    if (!printCashPayoutDay(day, nextRows)) {
+      setMessage("المتصفح منع نافذة الطباعة.");
+    }
+  }
+
   async function runPrintDay() {
     setMessage("");
+    if (loading) {
+      setMessage("استنى لحد ما الجدول يخلص تحميل.");
+      return;
+    }
     const day = printDay || cairoTodayYmd();
+    const canPrintVisible =
+      loadedFrom === day && loadedTo === day && loadedStatus === "all" && status === "all";
+    if (canPrintVisible) {
+      openPrintDay(day, rows);
+      return;
+    }
     try {
       const qs = new URLSearchParams({ from: day, to: day, status: "all" });
-      const res = await fetch(`/api/cs/cash-payout-report?${qs}`);
+      const res = await fetch(`/api/cs/cash-payout-report?${qs}`, { cache: "no-store" });
       const data = (await res.json()) as { message?: string; rows?: ReportRow[] };
       if (!res.ok) {
         setMessage(data.message || "تعذر تحميل يوم الطباعة.");
         return;
       }
-      printCashPayoutDay(day, data.rows || []);
+      openPrintDay(day, data.rows || []);
     } catch {
       setMessage("تعذر تحميل يوم الطباعة.");
     }
@@ -264,7 +312,11 @@ export function CashPayoutReportClient() {
           <input
             type="date"
             value={dateFrom}
-            onChange={(e) => setDateFrom(e.target.value)}
+            onChange={(e) => {
+              const next = e.target.value;
+              setDateFrom(next);
+              if (next && next === dateTo) setPrintDay(next);
+            }}
             className="h-full min-w-0 flex-1 cursor-pointer border-0 bg-transparent p-0 text-xs font-bold text-[#14213D] outline-none"
           />
         </div>
@@ -273,7 +325,11 @@ export function CashPayoutReportClient() {
           <input
             type="date"
             value={dateTo}
-            onChange={(e) => setDateTo(e.target.value)}
+            onChange={(e) => {
+              const next = e.target.value;
+              setDateTo(next);
+              if (next && dateFrom === next) setPrintDay(next);
+            }}
             className="h-full min-w-0 flex-1 cursor-pointer border-0 bg-transparent p-0 text-xs font-bold text-[#14213D] outline-none"
           />
         </div>
@@ -306,8 +362,9 @@ export function CashPayoutReportClient() {
         </div>
         <button
           type="button"
+          disabled={loading}
           onClick={() => void runPrintDay()}
-          className="h-9 rounded-lg bg-[#FCA311] px-3 text-xs font-extrabold text-black"
+          className="h-9 rounded-lg bg-[#FCA311] px-3 text-xs font-extrabold text-black disabled:opacity-60"
         >
           طباعة اليوم
         </button>

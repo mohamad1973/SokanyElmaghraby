@@ -791,9 +791,23 @@ function escapeCashHtml(value: string) {
     .replace(/"/g, "&quot;");
 }
 
+function printOpenedWindow(win: Window) {
+  const run = () => {
+    win.focus();
+    win.print();
+  };
+  if (win.document.readyState === "complete") {
+    win.requestAnimationFrame(() => {
+      win.setTimeout(run, 0);
+    });
+    return;
+  }
+  win.addEventListener("load", run, { once: true });
+}
+
 function printCashDay(day: string, rows: CashPayoutRow[]) {
   const win = window.open("", "_blank");
-  if (!win) return;
+  if (!win) return false;
   const blocks = rows
     .map((row) => {
       const lines: string[] = [];
@@ -825,8 +839,8 @@ function printCashDay(day: string, rows: CashPayoutRow[]) {
     ${blocks || "<p style='text-align:center'>مفيش صفوف.</p>"}
     </body></html>`);
   win.document.close();
-  win.focus();
-  win.print();
+  printOpenedWindow(win);
+  return true;
 }
 
 function CashPayoutAccountsSection() {
@@ -942,16 +956,28 @@ function CashPayoutAccountsSection() {
   }
 
   async function runPrintDay() {
+    setMessage("");
     const day = printDay || cairoTodayYmd();
     try {
       const qs = new URLSearchParams({ from: day, to: day, status: "all" });
-      const res = await fetch(`/api/cs/cash-payout-report?${qs}`);
+      const res = await fetch(`/api/cs/cash-payout-report?${qs}`, { cache: "no-store" });
       const body = (await res.json()) as { message?: string; rows?: CashPayoutRow[] };
       if (!res.ok) {
         setMessage(body.message || "تعذر تحميل يوم الطباعة.");
         return;
       }
-      printCashDay(day, body.rows || []);
+      const nextRows = body.rows || [];
+      if (!nextRows.length) {
+        setMessage(
+          rows.length
+            ? "اليوم المطلوب مالوش صفوف. القائمة الحالية لأيام تانية."
+            : "مفيش صفوف للطباعة في اليوم ده.",
+        );
+        return;
+      }
+      if (!printCashDay(day, nextRows)) {
+        setMessage("المتصفح منع نافذة الطباعة.");
+      }
     } catch {
       setMessage("تعذر تحميل يوم الطباعة.");
     }
