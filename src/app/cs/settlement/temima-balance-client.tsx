@@ -216,7 +216,7 @@ export function TemimaBalanceClient() {
             type="button"
             disabled={busy}
             onClick={() => {
-              if (!window.confirm("إقفال الأسبوع وترحيل الرصيد للأسبوع التالي؟")) return;
+              if (!window.confirm("إقفال الفترة؟ الرصيد يترحل للفترة التالية داخل الشهر، وأول فترة في الشهر الجديد تبدأ من صفر.")) return;
               void post({ action: "close" }, "اتقفل الأسبوع واترحّل الرصيد.");
             }}
             className="h-10 rounded-xl bg-[#FCA311] px-4 text-sm font-extrabold text-black disabled:opacity-60"

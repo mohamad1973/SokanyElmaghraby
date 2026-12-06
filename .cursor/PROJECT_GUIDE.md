@@ -517,6 +517,7 @@
 | الموضوع | ماذا فُعل | Commit / ملفات |
 |---------|-----------|----------------|
 | إصلاح مطابقة بوسطة في تحليلات المبيعات | بحث الشحنات المسلَّمة بـ stateCodes نصي وتصفح page/limit مع نافذة updatedAt ثم فلتر تاريخ التسليم بتوقيت القاهرة؛ التقرير يعرض أرقام CS أولاً ثم يستبدلها بعد المطابقة؛ لا تُعرض مطابقة CS صفر كأنها نتيجة مكتملة | `bosta-client.ts`, `customer-sales-analytics.ts`, `customer-sales-analytics-client.tsx`, `customer-sales-analytics` API |
+| رصيد أول المدة صفر لأول أسبوع الشهر | أول فترة في كل شهر تبدأ برصيد أول المدة صفر، بما فيها نوفمبر؛ الفترات التالية داخل الشهر ترحّل رصيد آخر المدة | `temima-balance.ts`, `temima-balance-period.ts`, `temima-balance-client.tsx` |
 | ترحيل رصيد تميمة وحدود الشهر | رصيد آخر المدة يصبح أول المدة للفترة التالية حتى لو الفترة السابقة مفتوحة؛ الفترة أحد–سبت مقصوصة عند أول/آخر يوم الشهر | `temima-balance.ts`, `temima-balance-period.ts`, `temima-balance-client.tsx` |
 | مرتجعات ودفع في تحليلات المبيعات | نسب رفض/إلغاء/استرجاع/استبدال حسب الشركة والمنطقة والسبب والمنتج؛ دفع COD/فوري/بطاقة وديبوزت؛ توصيات من أرقام الفترة | `customer-sales-analytics.ts`, `customer-sales-analytics-client.tsx`, `customer-sales-analytics` API |
 | وصف شحنة بوسطة الفاضي | تحديث التحصيل يبعت وصف الشحنة مع العدد؛ الطباعة تستعيد الوصف من أصناف الأوردر وتتوقف لو فضل فاضي؛ نفس الاستعادة بعد موافقة إضافة/حذف صنف | `bosta-client.ts`, `bosta-waybill.ts`, `waybill-packages.ts`, `bosta-awb`, `bulk-bosta-awb` |
@@ -549,7 +550,7 @@
 | استقبال: مرتد حسابات + طباعة | رقم مرتد/كود عميل auto-save؛ ملخص دفع ظاهر؛ طباعة يومية بحسابات الشركة | `sc-cash-payout.ts`, `desk-client.tsx`, `cash-payout-report-client.tsx` |
 | بوسطة District Not Found | مطابقة منطقة بـ placesMatch عند الإنشاء؛ مسح districtId عند تغيير المدينة؛ رسالة عربية واضحة | `bosta-client.ts` |
 | تأكيدات منزل: مدى فقط | شيل شيفت/توزيع تلقائي؛ توزيع من رقم→رقم فقط؛ وقف RR عند sync/webhook | `assign-client.tsx`, `home-confirm/route.ts`, `confirmations.ts` |
-| رصيد تميمة (دفتر موازٍ) | حساب عميل: صادر شيت − سداد − مرتجع = رصيد؛ الفترة تُقص عند حد الشهر ورصيد آخر المدة يترحّل تلقائياً؛ مستقل عن تصفية تميمة؛ `/cs/settlement/temima-balance` | `temima-balance.ts`, `temima-balance-period.ts`, `temima-balance` API/UI |
+| رصيد تميمة (دفتر موازٍ) | حساب عميل: صادر شيت − سداد − مرتجع = رصيد؛ الفترة تُقص عند حد الشهر؛ أول فترة في الشهر تفتح بصفر وباقي الفترات ترحّل آخر المدة؛ مستقل عن تصفية تميمة؛ `/cs/settlement/temima-balance` | `temima-balance.ts`, `temima-balance-period.ts`, `temima-balance` API/UI |
 | استرجاع في الرول + مرتد حسابات | ابن استرجاع/استبدال يظهر في رول اليوم؛ soft-confirm للأب؛ تشك بوكس + بوباب زي الديبوزت؛ دفع من حسابات الصيانة | `fulfillment-return.ts`, `confirmations.ts`, `desk-client.tsx`, `sc-cash-payout.ts`, `maintenance-panels.tsx` |
 | مخزون معيب باسم يدوي | تسجيل بدون اختيار من كتالوج الموقع؛ `customReturnProductId`؛ كمية يدوية بدون شرط رصيد | `unsold-stock-intake.ts`, `maintenance-panels.tsx` |
 | تسليم جزئي تميمة/مؤمن/مندوب | بوباب أصناف (نجاح/رفض)؛ أب بقيمة النجاح + ابن رفض `-P#`؛ أكشن `partial-delivery`؛ تحديث `waybillTotal` وتجميد شيت تميمة | `partial-delivery.ts`, `partial-delivery-modal.tsx`, `courier-dispatch`, `mona-couriers`, queue/couriers/mona clients |

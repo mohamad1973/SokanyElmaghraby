@@ -52,6 +52,11 @@ export function temimaBalancePeriodStart(seedYmd: string) {
   return resolveTemimaBalancePeriodBounds(seedYmd).sunday;
 }
 
+/** First clipped period of a calendar month always starts on day 01. */
+export function isTemimaBalanceMonthOpeningPeriod(startYmd: string) {
+  return isTemimaBalanceYmd(startYmd) && startYmd.endsWith("-01");
+}
+
 export function nextTemimaBalancePeriodBounds(endYmd: string) {
   return resolveTemimaBalancePeriodBounds(addTemimaBalanceDays(endYmd, 1));
 }

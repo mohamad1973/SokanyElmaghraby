@@ -7,6 +7,7 @@ import {
 } from "@/lib/cs/order-window";
 import {
   addTemimaBalanceDays,
+  isTemimaBalanceMonthOpeningPeriod,
   isTemimaBalanceYmd,
   nextTemimaBalancePeriodBounds,
   resolveTemimaBalancePeriodBounds,
@@ -245,7 +246,7 @@ async function repairTemimaBalancePeriods() {
   }
 }
 
-/** Open periods take the previous period closing; closed openings stay frozen. */
+/** First period of each month opens at 0. Later open periods take the previous closing. */
 async function rebuildTemimaBalanceCarry() {
   const prisma = getPrismaClient();
   if (!prisma) return;
@@ -265,7 +266,16 @@ async function rebuildTemimaBalanceCarry() {
 
   for (const row of rows) {
     const start = ymdText(row.sundayYmd);
-    if (row.status !== "closed") {
+    if (isTemimaBalanceMonthOpeningPeriod(start)) {
+      if (money(row.openingBalance) !== 0) {
+        await prisma.$executeRawUnsafe(
+          `UPDATE CsTemimaBalanceWeek SET openingBalance = 0, updatedAt = CURRENT_TIMESTAMP(3)
+           WHERE id = ?`,
+          row.id,
+        );
+        row.openingBalance = 0;
+      }
+    } else if (row.status !== "closed") {
       const prev = byEnd.get(addDaysYmd(start, -1));
       if (prev) {
         const prevClosingRows = await prisma.$queryRawUnsafe<Array<{ closingBalance: unknown }>>(
@@ -594,9 +604,10 @@ export async function closeTemimaBalanceWeek(input: { weekStart?: string; agentI
     week.weekId,
   );
 
-  // Ensure next period exists with this closing as opening.
+  // Next period inside the same month takes this closing. A new month opens at 0.
   const nextBounds = nextTemimaBalancePeriodBounds(week.saturday);
   const nextSunday = nextBounds.sunday;
+  const nextOpening = isTemimaBalanceMonthOpeningPeriod(nextSunday) ? 0 : closing;
   const next = await findWeekByStart(nextSunday);
   if (!next) {
     await prisma.$executeRawUnsafe(
@@ -605,13 +616,13 @@ export async function closeTemimaBalanceWeek(input: { weekStart?: string; agentI
        VALUES (?, ?, ?, 0, 0, 0, ?, 'open')`,
       nextSunday,
       nextBounds.saturday,
-      closing,
-      closing,
+      nextOpening,
+      nextOpening,
     );
   } else if (next.status === "open") {
     await prisma.$executeRawUnsafe(
       `UPDATE CsTemimaBalanceWeek SET openingBalance = ?, saturdayYmd = ?, updatedAt = CURRENT_TIMESTAMP(3) WHERE id = ? AND status <> 'closed'`,
-      closing,
+      nextOpening,
       nextBounds.saturday,
       next.id,
     );
