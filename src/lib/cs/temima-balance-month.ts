@@ -1,7 +1,13 @@
 import "server-only";
 
 import { cairoTodayYmd, cairoYmdBounds, cairoYmdFromIso, eachCairoYmdInclusive } from "@/lib/cs/order-window";
-import { refreshTemimaBalanceLedger } from "@/lib/cs/temima-balance";
+import {
+  refreshTemimaBalanceLedger,
+  temimaIssueCollectByConfirmation,
+  temimaIssueNet,
+  TEMIMA_SHIPPING_FEE,
+  TEMIMA_SHIPPING_FEE_LARGE,
+} from "@/lib/cs/temima-balance";
 import {
   addTemimaBalanceDays,
   isTemimaBalanceYmd,
@@ -17,8 +23,11 @@ export type TemimaMonthDayRow = {
   ymd: string;
   weekday: string;
   issued: number;
+  deposit: number;
+  net: number;
   cash: number;
   returned: number;
+  shippingFee: number;
   issueCount: number;
   cashCount: number;
   returnCount: number;
@@ -34,6 +43,9 @@ export type TemimaMonthPeriod = {
   to: string;
   openingBalance: number;
   issuedTotal: number;
+  depositTotal: number;
+  netIssuedTotal: number;
+  shippingFeeTotal: number;
   cashSettledTotal: number;
   returnedTotal: number;
   closingBalance: number;
@@ -58,6 +70,9 @@ export type TemimaMonthStatement = {
   summary: {
     openingBalance: number;
     issuedTotal: number;
+    depositTotal: number;
+    netIssuedTotal: number;
+    shippingFeeTotal: number;
     cashSettledTotal: number;
     returnedTotal: number;
     closingBalance: number;
@@ -143,8 +158,11 @@ function emptyDay(ymd: string): TemimaMonthDayRow {
     ymd,
     weekday: weekdayLabel(ymd),
     issued: 0,
+    deposit: 0,
+    net: 0,
     cash: 0,
     returned: 0,
+    shippingFee: 0,
     issueCount: 0,
     cashCount: 0,
     returnCount: 0,
@@ -224,12 +242,13 @@ export async function loadTemimaBalanceMonth(monthInput?: string): Promise<Temim
           weekId: number;
           kind: string;
           amount: unknown;
+          confirmationId: number | null;
           sheetDay: string | null;
           paidAt: Date | string | null;
           createdAt: Date | string;
         }>
       >(
-        `SELECT weekId, kind, amount, sheetDay, paidAt, createdAt
+        `SELECT weekId, kind, amount, confirmationId, sheetDay, paidAt, createdAt
          FROM CsTemimaBalanceMovement
          WHERE weekId IN (${weekIds.map(() => "?").join(",")})`,
         ...weekIds,
@@ -242,6 +261,13 @@ export async function loadTemimaBalanceMonth(monthInput?: string): Promise<Temim
   const weekStartById = new Map(
     weeks.map((week) => [Number(week.id), ymdText(week.sundayYmd) || String(week.sundayYmd).slice(0, 10)]),
   );
+  const issueCollect = await temimaIssueCollectByConfirmation(
+    movements
+      .filter((move) => move.kind === "issue")
+      .map((move) => Number(move.confirmationId || 0))
+      .filter((id) => id > 0),
+  );
+  const depositByWeek = new Map<number, number>();
 
   for (const move of movements) {
     const weekStart = weekStartById.get(Number(move.weekId)) || bounds.from;
@@ -251,8 +277,13 @@ export async function loadTemimaBalanceMonth(monthInput?: string): Promise<Temim
       const day = placeDay(String(move.sheetDay || ""), period.sunday, period.saturday, period.sunday);
       const row = dayMap.get(day);
       if (!row) continue;
+      const rawDeposit = move.confirmationId ? issueCollect.get(Number(move.confirmationId))?.deposit || 0 : 0;
+      const deposit = Math.min(amount, Math.max(0, money(rawDeposit)));
       row.issued = money(row.issued + amount);
+      row.deposit = money(row.deposit + deposit);
+      row.net = money(row.net + temimaIssueNet(amount, deposit));
       row.issueCount += 1;
+      depositByWeek.set(Number(move.weekId), money((depositByWeek.get(Number(move.weekId)) || 0) + deposit));
     } else if (move.kind === "cash") {
       const cashDay = ymdText(move.paidAt) || ymdText(move.createdAt);
       const day = placeDay(cashDay, period.sunday, period.saturday, period.sunday);
@@ -296,14 +327,18 @@ export async function loadTemimaBalanceMonth(monthInput?: string): Promise<Temim
           resolvesLineId: null,
           week: { carrierCompany: TEMIMA_COMPANY, carryKey: 0 },
         },
-        select: { confirmationId: true, disposition: true, createdAt: true, id: true },
+        select: { confirmationId: true, disposition: true, createdAt: true, id: true, isLarge: true },
         orderBy: { id: "desc" },
       })
     : [];
-  const lineById = new Map<number, { disposition: string; createdAt: Date }>();
+  const lineById = new Map<number, { disposition: string; createdAt: Date; isLarge: boolean }>();
   for (const line of lines) {
     if (lineById.has(line.confirmationId)) continue;
-    lineById.set(line.confirmationId, { disposition: String(line.disposition || ""), createdAt: line.createdAt });
+    lineById.set(line.confirmationId, {
+      disposition: String(line.disposition || ""),
+      createdAt: line.createdAt,
+      isLarge: Boolean(line.isLarge),
+    });
   }
 
   const delayed: TemimaMonthDelayRow[] = [];
@@ -331,7 +366,12 @@ export async function loadTemimaBalanceMonth(monthInput?: string): Promise<Temim
     const mark = String(line?.disposition || order.temimaSupervisorResult || "");
     if (mark === "collect") {
       deliveredCount += 1;
-      if (dayRow) dayRow.delivered += 1;
+      if (dayRow) {
+        dayRow.delivered += 1;
+        dayRow.shippingFee = money(
+          dayRow.shippingFee + (line?.isLarge ? TEMIMA_SHIPPING_FEE_LARGE : TEMIMA_SHIPPING_FEE),
+        );
+      }
       const successDay =
         (order.deliveredToCustomerAt ? cairoYmdFromIso(order.deliveredToCustomerAt.toISOString()) : "") ||
         (line?.disposition === "collect" ? cairoYmdFromIso(line.createdAt.toISOString()) : "");
@@ -433,12 +473,19 @@ export async function loadTemimaBalanceMonth(monthInput?: string): Promise<Temim
   const periods: TemimaMonthPeriod[] = periodsMeta.map((meta, index) => {
     const week = weekByStart.get(meta.from);
     const days = eachCairoYmdInclusive(meta.from, meta.to).map((ymd) => dayMap.get(ymd) || emptyDay(ymd));
+    const issuedTotal = week ? money(week.issuedTotal) : money(days.reduce((sum, day) => sum + day.issued, 0));
+    const depositTotal = week
+      ? money(depositByWeek.get(Number(week.id)) || 0)
+      : money(days.reduce((sum, day) => sum + day.deposit, 0));
     return {
       index: index + 1,
       from: meta.from,
       to: meta.to,
       openingBalance: week ? money(week.openingBalance) : 0,
-      issuedTotal: week ? money(week.issuedTotal) : 0,
+      issuedTotal,
+      depositTotal,
+      netIssuedTotal: money(Math.max(0, issuedTotal - depositTotal)),
+      shippingFeeTotal: money(days.reduce((sum, day) => sum + day.shippingFee, 0)),
       cashSettledTotal: week ? money(week.cashSettledTotal) : 0,
       returnedTotal: week ? money(week.returnedTotal) : 0,
       closingBalance: week ? money(week.closingBalance) : 0,
@@ -448,6 +495,9 @@ export async function loadTemimaBalanceMonth(monthInput?: string): Promise<Temim
   });
 
   const issuedTotal = money(periods.reduce((sum, period) => sum + period.issuedTotal, 0));
+  const depositTotal = money(periods.reduce((sum, period) => sum + period.depositTotal, 0));
+  const netIssuedTotal = money(periods.reduce((sum, period) => sum + period.netIssuedTotal, 0));
+  const shippingFeeTotal = money(periods.reduce((sum, period) => sum + period.shippingFeeTotal, 0));
   const cashSettledTotal = money(periods.reduce((sum, period) => sum + period.cashSettledTotal, 0));
   const returnedTotal = money(periods.reduce((sum, period) => sum + period.returnedTotal, 0));
   const ledgerReturnCount = movements.filter((move) => move.kind === "return").length;
@@ -469,6 +519,9 @@ export async function loadTemimaBalanceMonth(monthInput?: string): Promise<Temim
     summary: {
       openingBalance: periods[0]?.openingBalance ?? 0,
       issuedTotal,
+      depositTotal,
+      netIssuedTotal,
+      shippingFeeTotal,
       cashSettledTotal,
       returnedTotal,
       closingBalance: periods[periods.length - 1]?.closingBalance ?? 0,

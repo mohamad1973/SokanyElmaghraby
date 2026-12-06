@@ -13,7 +13,11 @@ import {
   resolveTemimaBalancePeriodBounds,
 } from "@/lib/cs/temima-balance-period";
 import { sayedSheetDayMap } from "@/lib/cs/temima-sheet-edits";
+import { TEMIMA_COMPANY } from "@/lib/cs/temima-settlement";
 import { getPrismaClient } from "@/lib/db";
+
+export const TEMIMA_SHIPPING_FEE = 75;
+export const TEMIMA_SHIPPING_FEE_LARGE = 100;
 
 export type TemimaBalanceWeekStatus = "open" | "closed";
 export type TemimaBalanceMoveKind = "issue" | "cash" | "return" | "adjust";
@@ -111,6 +115,100 @@ export function resolveTemimaBalanceWeekBounds(weekStartInput?: string) {
   const today = cairoTodayYmd();
   const seed = isYmd(weekStartInput) ? weekStartInput : today;
   return resolveTemimaBalancePeriodBounds(seed);
+}
+
+export type TemimaIssueCollect = {
+  deposit: number;
+  isLarge: boolean;
+  disposition: string;
+};
+
+async function settlementDepositOverrides(ids: number[]) {
+  const prisma = getPrismaClient();
+  const map = new Map<number, number | null>();
+  if (!prisma || !ids.length) return map;
+  const rows = await prisma.$queryRawUnsafe<Array<{ id: number; settlementDepositOverride: unknown }>>(
+    `SELECT id, settlementDepositOverride FROM CsOrderConfirmation WHERE id IN (${ids.join(",")})`,
+  );
+  for (const row of rows) {
+    const amount = row.settlementDepositOverride == null ? null : Number(row.settlementDepositOverride);
+    map.set(Number(row.id), amount != null && Number.isFinite(amount) ? amount : null);
+  }
+  return map;
+}
+
+/** Deposit on issued Temima orders: frozen sheet deposit when the settlement week is closed, else the same Fawry/deposit split as the sheet. */
+export async function temimaIssueCollectByConfirmation(ids: number[]) {
+  const prisma = getPrismaClient();
+  const map = new Map<number, TemimaIssueCollect>();
+  if (!prisma) return map;
+  const safe = [...new Set(ids.filter((id) => Number.isInteger(id) && id > 0))];
+  if (!safe.length) return map;
+
+  const [orders, overrides, lines] = await Promise.all([
+    prisma.csOrderConfirmation.findMany({
+      where: { id: { in: safe } },
+      select: {
+        id: true,
+        customerSnapshot: true,
+        depositAmount: true,
+        depositPaid: true,
+        depositApprovalStatus: true,
+        orderTotalDelta: true,
+        discountApprovalStatus: true,
+      },
+    }),
+    settlementDepositOverrides(safe),
+    prisma.csCarrierWeekLine.findMany({
+      where: {
+        confirmationId: { in: safe },
+        resolvesLineId: null,
+        week: { carrierCompany: TEMIMA_COMPANY, carryKey: 0 },
+      },
+      select: {
+        confirmationId: true,
+        depositAmount: true,
+        isLarge: true,
+        disposition: true,
+        id: true,
+        week: { select: { status: true } },
+      },
+      orderBy: { id: "desc" },
+    }),
+  ]);
+
+  const lineById = new Map<number, (typeof lines)[number]>();
+  for (const line of lines) {
+    if (lineById.has(line.confirmationId)) continue;
+    lineById.set(line.confirmationId, line);
+  }
+  const orderById = new Map(orders.map((row) => [row.id, row]));
+
+  for (const id of safe) {
+    const order = orderById.get(id);
+    const line = lineById.get(id);
+    const live = order
+      ? waybillOrSettlementCollectSplit({
+          ...order,
+          settlementDepositOverride: overrides.get(id) ?? null,
+          keepCancelledValue: true,
+          freshPaymentState: true,
+        })
+      : { deposit: 0, net: 0 };
+    const closed = String(line?.week.status || "") === "closed";
+    const frozen = Number(line?.depositAmount);
+    const deposit = closed && Number.isFinite(frozen) ? Math.max(0, frozen) : money(live.deposit);
+    map.set(id, {
+      deposit: money(deposit),
+      isLarge: Boolean(line?.isLarge),
+      disposition: String(line?.disposition || ""),
+    });
+  }
+  return map;
+}
+
+export function temimaIssueNet(amount: number, deposit: number) {
+  return Math.max(0, money(amount) - Math.min(money(amount), Math.max(0, money(deposit))));
 }
 
 function goodsValueOf(row: {
@@ -334,9 +432,23 @@ async function refreshWeekTotals(weekId: number) {
     else if (row.kind === "return") returned = total;
     else if (row.kind === "adjust") adjust = total;
   }
+  const issueRows = await prisma.$queryRawUnsafe<Array<{ confirmationId: number | null; amount: unknown }>>(
+    `SELECT confirmationId, amount FROM CsTemimaBalanceMovement WHERE weekId = ? AND kind = 'issue'`,
+    weekId,
+  );
+  const collect = await temimaIssueCollectByConfirmation(
+    issueRows.map((row) => Number(row.confirmationId || 0)).filter((id) => id > 0),
+  );
+  let deposit = 0;
+  for (const row of issueRows) {
+    const amount = money(row.amount);
+    const raw = row.confirmationId ? collect.get(Number(row.confirmationId))?.deposit || 0 : 0;
+    deposit = money(deposit + Math.min(amount, Math.max(0, raw)));
+  }
+  const netIssued = money(Math.max(0, issued - deposit));
   const opening = money(week.openingBalance);
-  // adjust: positive increases debt, negative decreases
-  const closing = money(opening + issued + adjust - cash - returned);
+  // Remaining is owed on net after prepaid deposit/Fawry. adjust: positive increases debt.
+  const closing = money(opening + netIssued + adjust - cash - returned);
   await prisma.$executeRawUnsafe(
     `UPDATE CsTemimaBalanceWeek SET
       issuedTotal = ?,
@@ -351,7 +463,7 @@ async function refreshWeekTotals(weekId: number) {
     closing,
     weekId,
   );
-  return { opening, issued, cash, returned, adjust, closing, status: week.status };
+  return { opening, issued, deposit, netIssued, cash, returned, adjust, closing, status: week.status };
 }
 
 export async function getOrCreateTemimaBalanceWeek(weekStartInput?: string) {
@@ -685,6 +797,8 @@ export type TemimaBalanceIssueRow = {
   wooOrderNumber: string;
   sheetDay: string;
   amount: number;
+  depositAmount: number;
+  netAmount: number;
   returnedAmount: number;
   openAmount: number;
 };
@@ -766,19 +880,30 @@ export async function loadTemimaBalanceWeek(weekStartInput?: string) {
     if (m.kind !== "return" || !m.confirmationId) continue;
     returnsByConf.set(m.confirmationId, money(returnsByConf.get(m.confirmationId) || 0) + money(m.amount));
   }
+  const collect = await temimaIssueCollectByConfirmation(
+    issues.map((row) => Number(row.confirmationId || 0)).filter((id) => id > 0),
+  );
 
+  let depositTotal = 0;
   const issueRows: TemimaBalanceIssueRow[] = issues
     .map((m) => {
       const returnedAmount = m.confirmationId ? money(returnsByConf.get(m.confirmationId) || 0) : 0;
       const amount = money(m.amount);
+      const depositAmount = m.confirmationId
+        ? Math.min(amount, Math.max(0, collect.get(m.confirmationId)?.deposit || 0))
+        : 0;
+      const netAmount = temimaIssueNet(amount, depositAmount);
+      depositTotal = money(depositTotal + depositAmount);
       return {
         id: m.id,
         confirmationId: m.confirmationId,
         wooOrderNumber: String(m.wooOrderNumber || ""),
         sheetDay: String(m.sheetDay || ""),
         amount,
+        depositAmount,
+        netAmount,
         returnedAmount,
-        openAmount: Math.max(0, money(amount - returnedAmount)),
+        openAmount: Math.max(0, money(netAmount - returnedAmount)),
       };
     })
     .sort((a, b) => (a.sheetDay < b.sheetDay ? 1 : a.sheetDay > b.sheetDay ? -1 : b.id - a.id));
@@ -800,6 +925,8 @@ export async function loadTemimaBalanceWeek(weekStartInput?: string) {
       saturdayYmd: ymdText(h.saturdayYmd),
       openingBalance: money(h.openingBalance),
       issuedTotal: money(h.issuedTotal),
+      depositTotal,
+      netIssuedTotal: money(Math.max(0, money(h.issuedTotal) - depositTotal)),
       cashSettledTotal: money(h.cashSettledTotal),
       returnedTotal: money(h.returnedTotal),
       closingBalance: money(h.closingBalance),

@@ -12,6 +12,8 @@ type Week = {
   saturdayYmd: string;
   openingBalance: number;
   issuedTotal: number;
+  depositTotal: number;
+  netIssuedTotal: number;
   cashSettledTotal: number;
   returnedTotal: number;
   closingBalance: number;
@@ -26,6 +28,8 @@ type Issue = {
   wooOrderNumber: string;
   sheetDay: string;
   amount: number;
+  depositAmount: number;
+  netAmount: number;
   returnedAmount: number;
   openAmount: number;
 };
@@ -167,7 +171,7 @@ export function TemimaBalanceClient() {
         <div>
           <h1 className="text-2xl font-extrabold text-[#14213D]">رصيد تميمة</h1>
           <p className="mt-1 text-sm font-bold text-[#14213D]/70">
-            حساب عميل أسبوعي موازٍ للتصفية: بضاعة مصدَّرة − سداد − مرتجع مستلم = رصيد آخر المدة.
+            حساب عميل أسبوعي موازٍ للتصفية: صافي الصادر بعد الديبوزت والفوري − سداد − مرتجع مستلم = رصيد آخر المدة.
           </p>
         </div>
         <Link href="/cs/settlement" className="text-sm font-extrabold text-[#14213D] underline">
@@ -238,10 +242,12 @@ export function TemimaBalanceClient() {
       ) : null}
 
       {week ? (
-        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
+        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
           {[
             ["رصيد أول المدة", week.openingBalance],
             ["بضاعة مصدَّرة", week.issuedTotal],
+            ["ديبوزت وفوري", week.depositTotal],
+            ["الصافي", week.netIssuedTotal],
             ["سداد نقدي", week.cashSettledTotal],
             ["مرتجع مستلم", week.returnedTotal],
             ["رصيد آخر المدة", week.closingBalance],
@@ -444,7 +450,9 @@ export function TemimaBalanceClient() {
             <tr>
               <th className="px-3 py-2 text-right">يوم الشيت</th>
               <th className="px-3 py-2 text-right">أوردر</th>
-              <th className="px-3 py-2 text-right">قيمة</th>
+              <th className="px-3 py-2 text-right">صادر</th>
+              <th className="px-3 py-2 text-right">ديبوزت</th>
+              <th className="px-3 py-2 text-right">صافي</th>
               <th className="px-3 py-2 text-right">مرتجع مربوط</th>
               <th className="px-3 py-2 text-right">متبقي</th>
             </tr>
@@ -463,13 +471,15 @@ export function TemimaBalanceClient() {
                   )}
                 </td>
                 <td className="px-3 py-2 tabular-nums">{egp(row.amount)}</td>
+                <td className="px-3 py-2 tabular-nums">{egp(row.depositAmount)}</td>
+                <td className="px-3 py-2 tabular-nums">{egp(row.netAmount)}</td>
                 <td className="px-3 py-2 tabular-nums">{egp(row.returnedAmount)}</td>
                 <td className="px-3 py-2 tabular-nums">{egp(row.openAmount)}</td>
               </tr>
             ))}
             {!issues.length ? (
               <tr>
-                <td colSpan={5} className="px-3 py-6 text-center text-[#14213D]/50">
+                <td colSpan={7} className="px-3 py-6 text-center text-[#14213D]/50">
                   مفيش بضاعة مصدَّرة في الأسبوع — جرّب مزامنة الشيت.
                 </td>
               </tr>

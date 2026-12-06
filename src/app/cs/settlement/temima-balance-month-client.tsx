@@ -8,8 +8,11 @@ type DayRow = {
   ymd: string;
   weekday: string;
   issued: number;
+  deposit: number;
+  net: number;
   cash: number;
   returned: number;
+  shippingFee: number;
   issueCount: number;
   cashCount: number;
   returnCount: number;
@@ -25,6 +28,9 @@ type Period = {
   to: string;
   openingBalance: number;
   issuedTotal: number;
+  depositTotal: number;
+  netIssuedTotal: number;
+  shippingFeeTotal: number;
   cashSettledTotal: number;
   returnedTotal: number;
   closingBalance: number;
@@ -48,6 +54,9 @@ type Statement = {
   summary: {
     openingBalance: number;
     issuedTotal: number;
+    depositTotal: number;
+    netIssuedTotal: number;
+    shippingFeeTotal: number;
     cashSettledTotal: number;
     returnedTotal: number;
     closingBalance: number;
@@ -189,13 +198,16 @@ export function TemimaBalanceMonthClient() {
             </p>
           </div>
 
-          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
+          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
             {[
               ["رصيد أول المدة", data.summary.openingBalance],
               ["بضاعة صادرة", data.summary.issuedTotal],
+              ["ديبوزت وفوري", data.summary.depositTotal],
+              ["الصافي", data.summary.netIssuedTotal],
               ["سداد", data.summary.cashSettledTotal],
               ["مرتجع مستلم", data.summary.returnedTotal],
               ["رصيد آخر المدة", data.summary.closingBalance],
+              ["أجرة التوصيل", data.summary.shippingFeeTotal],
             ].map(([label, value]) => (
               <div key={String(label)} className="rounded-2xl bg-white p-3 shadow ring-1 ring-[#14213D]/10 print:shadow-none">
                 <p className="text-xs font-bold text-[#14213D]/60">{label}</p>
@@ -239,13 +251,16 @@ export function TemimaBalanceMonthClient() {
                 </h3>
                 <p className="text-xs font-bold text-[#14213D]/70">{statusLabel(period.status)}</p>
               </div>
-              <div className="grid gap-2 sm:grid-cols-5">
+              <div className="grid gap-2 sm:grid-cols-4">
                 {[
                   ["أول المدة", period.openingBalance],
                   ["الصادر", period.issuedTotal],
+                  ["الديبوزت", period.depositTotal],
+                  ["الصافي", period.netIssuedTotal],
                   ["السداد", period.cashSettledTotal],
                   ["المرتجع", period.returnedTotal],
                   ["آخر المدة", period.closingBalance],
+                  ["أجرة التوصيل", period.shippingFeeTotal],
                 ].map(([label, value]) => (
                   <div key={String(label)} className="rounded-xl bg-[#F5F5F0] p-2">
                     <p className="text-[11px] font-bold text-[#14213D]/60">{label}</p>
@@ -257,7 +272,7 @@ export function TemimaBalanceMonthClient() {
                 <table className="min-w-full border-collapse text-xs font-bold text-[#14213D]">
                   <thead>
                     <tr className="bg-[#F5F5F0]">
-                      {["اليوم", "صادر", "سداد", "مرتجع", "شيت", "تم بنجاح", "رفض", "لم يحسم"].map((head) => (
+                      {["اليوم", "صادر", "ديبوزت", "صافي", "سداد", "مرتجع", "شيت", "تم بنجاح", "رفض", "لم يحسم"].map((head) => (
                         <th key={head} className="border border-black/10 px-2 py-2 text-right">
                           {head}
                         </th>
@@ -271,6 +286,8 @@ export function TemimaBalanceMonthClient() {
                           {day.weekday} {day.ymd}
                         </td>
                         <td className="border border-black/10 px-2 py-1.5">{egp(day.issued)}</td>
+                        <td className="border border-black/10 px-2 py-1.5">{egp(day.deposit)}</td>
+                        <td className="border border-black/10 px-2 py-1.5">{egp(day.net)}</td>
                         <td className="border border-black/10 px-2 py-1.5">{egp(day.cash)}</td>
                         <td className="border border-black/10 px-2 py-1.5">{egp(day.returned)}</td>
                         <td className="border border-black/10 px-2 py-1.5">{day.sheetCount}</td>
