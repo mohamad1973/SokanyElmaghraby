@@ -101,6 +101,12 @@ export async function ensureTemimaBalanceTables() {
   }
 }
 
+/** Rebuild open-period openings and totals so monthly and weekly screens match. */
+export async function refreshTemimaBalanceLedger() {
+  await ensureTemimaBalanceTables();
+  await rebuildTemimaBalanceCarry();
+}
+
 export function resolveTemimaBalanceWeekBounds(weekStartInput?: string) {
   const today = cairoTodayYmd();
   const seed = isYmd(weekStartInput) ? weekStartInput : today;

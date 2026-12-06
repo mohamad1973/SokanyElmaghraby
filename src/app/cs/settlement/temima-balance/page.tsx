@@ -5,7 +5,7 @@ import { resolveCsViewer } from "@/lib/cs/confirmations";
 import { ensureTemimaBalanceTables } from "@/lib/cs/temima-balance";
 import { requireCsSession } from "@/lib/session-guards";
 
-import { TemimaBalanceClient } from "../temima-balance-client";
+import { TemimaBalanceShell } from "../temima-balance-shell";
 
 export default async function TemimaBalancePage() {
   const session = await requireCsSession();
@@ -19,5 +19,5 @@ export default async function TemimaBalancePage() {
   const follow = viewer.isSupervisor || viewer.isAdmin || Boolean(session.user.csIsSupervisor);
   if (!shipping && !follow && !accounting) redirect("/cs");
 
-  return <TemimaBalanceClient />;
+  return <TemimaBalanceShell />;
 }

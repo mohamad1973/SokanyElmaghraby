@@ -517,6 +517,7 @@
 | الموضوع | ماذا فُعل | Commit / ملفات |
 |---------|-----------|----------------|
 | إصلاح مطابقة بوسطة في تحليلات المبيعات | بحث الشحنات المسلَّمة بـ stateCodes نصي وتصفح page/limit مع نافذة updatedAt ثم فلتر تاريخ التسليم بتوقيت القاهرة؛ التقرير يعرض أرقام CS أولاً ثم يستبدلها بعد المطابقة؛ لا تُعرض مطابقة CS صفر كأنها نتيجة مكتملة | `bosta-client.ts`, `customer-sales-analytics.ts`, `customer-sales-analytics-client.tsx`, `customer-sales-analytics` API |
+| كشف حساب تميمة الشهري | اختيار شهر فقط؛ فترات الشهر وأيامها وأرصدتها؛ متوسط مدة التسليم من يوم الشيت؛ نسب رفض الاستلام والمرتجعات؛ طباعة الكشف | `temima-balance-month.ts`, `temima-balance-month-client.tsx`, `temima-balance` month API |
 | رصيد أول المدة صفر لأول أسبوع الشهر | أول فترة في كل شهر تبدأ برصيد أول المدة صفر، بما فيها نوفمبر؛ الفترات التالية داخل الشهر ترحّل رصيد آخر المدة | `temima-balance.ts`, `temima-balance-period.ts`, `temima-balance-client.tsx` |
 | ترحيل رصيد تميمة وحدود الشهر | رصيد آخر المدة يصبح أول المدة للفترة التالية حتى لو الفترة السابقة مفتوحة؛ الفترة أحد–سبت مقصوصة عند أول/آخر يوم الشهر | `temima-balance.ts`, `temima-balance-period.ts`, `temima-balance-client.tsx` |
 | مرتجعات ودفع في تحليلات المبيعات | نسب رفض/إلغاء/استرجاع/استبدال حسب الشركة والمنطقة والسبب والمنتج؛ دفع COD/فوري/بطاقة وديبوزت؛ توصيات من أرقام الفترة | `customer-sales-analytics.ts`, `customer-sales-analytics-client.tsx`, `customer-sales-analytics` API |
