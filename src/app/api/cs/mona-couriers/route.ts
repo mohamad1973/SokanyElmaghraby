@@ -129,7 +129,7 @@ export async function POST(request: Request) {
     return NextResponse.json({
       ok: true,
       isLarge: saved.isLarge,
-      message: saved.isLarge ? "اتأكد شحن مميز." : "اتأكد شحن عادي.",
+      message: saved.isLarge ? "اتأكد شحن 100." : "اتأكد شحن 75.",
     });
   }
 

@@ -4,7 +4,7 @@ import Link from "next/link";
 import { Fragment, useCallback, useEffect, useRef, useState } from "react";
 
 import { PartialDeliveryModal } from "@/components/cs/partial-delivery-modal";
-import { temimaShippingLabel } from "@/lib/cs/temima-shipping-label";
+import { temimaShippingFeeText } from "@/lib/cs/temima-shipping-fee";
 
 type Outcome = "delivered" | "refused" | "postponed";
 
@@ -1298,7 +1298,7 @@ export function MonaCourierPanel({
         <section className="grid gap-2 rounded-2xl bg-[#F5F5F0] p-3">
           <h3 className="text-sm font-extrabold text-[#14213D]">تأكيد شحن أوردرات سيد تميمة</h3>
           <p className="text-xs font-bold text-[#14213D]/70">
-            عيد يؤكد شحن عادي 75 أو شحن مميز 100. سيد تميمة يشوف الاختيار ومش بيغيّره.
+            علّم شيك بوكس كبير لو قيمة الشحن 100. غير كده تفضل 75. سيد تميمة يشوف الرقم ومش بيغيّره.
           </p>
           {(desk.temimaShippingOrders || []).length ? (
             <div className="grid gap-2">
@@ -1312,33 +1312,23 @@ export function MonaCourierPanel({
                       #{order.wooOrderNumber}
                     </p>
                     <p className="text-xs font-bold text-[#14213D]/70">
-                      {order.customerName} · {order.sheetDay || "—"} · {order.label} · {order.fee} ج
+                      {order.customerName} · {order.sheetDay || "—"} · {temimaShippingFeeText(order.isLarge)} ج
                     </p>
                   </div>
-                  <div className="flex gap-2">
-                    <button
-                      type="button"
-                      onClick={() =>
-                        void post({ action: "temima-shipping", confirmationId: order.confirmationId, isLarge: false })
+                  <label className="flex items-center gap-2 text-xs font-extrabold text-[#14213D]">
+                    <input
+                      type="checkbox"
+                      checked={order.isLarge}
+                      onChange={(event) =>
+                        void post({
+                          action: "temima-shipping",
+                          confirmationId: order.confirmationId,
+                          isLarge: event.target.checked,
+                        })
                       }
-                      className={`h-8 rounded-lg px-3 text-xs font-extrabold ${
-                        order.isLarge ? "bg-[#E5E5E5] text-[#14213D]" : "bg-[#14213D] text-white"
-                      }`}
-                    >
-                      {temimaShippingLabel(false)}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() =>
-                        void post({ action: "temima-shipping", confirmationId: order.confirmationId, isLarge: true })
-                      }
-                      className={`h-8 rounded-lg px-3 text-xs font-extrabold ${
-                        order.isLarge ? "bg-[#FCA311] text-black" : "bg-[#E5E5E5] text-[#14213D]"
-                      }`}
-                    >
-                      {temimaShippingLabel(true)}
-                    </button>
-                  </div>
+                    />
+                    كبير
+                  </label>
                 </div>
               ))}
             </div>

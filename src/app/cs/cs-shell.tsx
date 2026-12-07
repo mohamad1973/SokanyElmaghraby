@@ -1567,10 +1567,10 @@ function CsHeader() {
     ...(canSettlement
       ? [
           {
-            id: "settlement",
-            href: "/cs/settlement",
-            label: "تصفية تميمة",
-            active: pathname.startsWith("/cs/settlement"),
+            id: "temima-balance",
+            href: "/cs/settlement/temima-balance",
+            label: "رصيد تميمة",
+            active: pathname.startsWith("/cs/settlement/temima-balance"),
           },
         ]
       : []),
@@ -1641,7 +1641,7 @@ function CsHeader() {
                   : isTransfersOnly
                 ? "التحويلات · مخزون الموقع وحد الطلب"
                 : isShipping
-                  ? "حساب شحن · تصفية سيد تميمة"
+                  ? "حساب شحن · رصيد تميمة"
                   : isScManager && !canSeeOrders
                     ? "مدير مراكز الصيانة"
                     : isScStaff && !canSeeOrders
@@ -1721,20 +1721,22 @@ function CsHeader() {
               navClass={navClass}
             />
           ) : null}
-          <CsNavMenu
-            id="tasks"
-            label="المهام الأساسية"
-            active={
-              pathname.startsWith("/cs/my-tasks") ||
-              pathname.startsWith("/cs/daily-report") ||
-              pathname.startsWith("/cs/job-map") ||
-              pathname.startsWith("/cs/job-matrix")
-            }
-            open={openMenuId === "tasks"}
-            onOpenChange={(next) => setMenuOpen("tasks", next)}
-            items={tasksItems}
-            navClass={navClass}
-          />
+          {isCourierSupervisor ? null : (
+            <CsNavMenu
+              id="tasks"
+              label="المهام الأساسية"
+              active={
+                pathname.startsWith("/cs/my-tasks") ||
+                pathname.startsWith("/cs/daily-report") ||
+                pathname.startsWith("/cs/job-map") ||
+                pathname.startsWith("/cs/job-matrix")
+              }
+              open={openMenuId === "tasks"}
+              onOpenChange={(next) => setMenuOpen("tasks", next)}
+              items={tasksItems}
+              navClass={navClass}
+            />
+          )}
           {isCourier && !isCourierSupervisor ? (
             <Link href="/cs/couriers" className={navClass(pathname.startsWith("/cs/couriers"))}>
               أوردراتي

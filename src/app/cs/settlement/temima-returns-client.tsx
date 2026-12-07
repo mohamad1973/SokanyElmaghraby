@@ -188,7 +188,7 @@ export function TemimaReturnsClient() {
               <th className="sticky top-0 z-10 border border-[#14213D]/25 bg-[#E5E5E5] px-2 py-2">لم يسجل خميس/سبت سابق</th>
               <th className="sticky top-0 z-10 border border-[#14213D]/25 bg-[#E5E5E5] px-2 py-2">لم يسجل أحد–أربعاء</th>
               <th className="sticky top-0 z-10 border border-[#14213D]/25 bg-[#E5E5E5] px-2 py-2">استرجاع/استبدال</th>
-              <th className="sticky top-0 z-10 border border-[#14213D]/25 bg-[#E5E5E5] px-2 py-2">نوع الشحن</th>
+              <th className="sticky top-0 z-10 border border-[#14213D]/25 bg-[#E5E5E5] px-2 py-2">قيمة الشحن</th>
               <th className="sticky top-0 z-10 border border-[#14213D]/25 bg-[#E5E5E5] px-2 py-2">كارت</th>
             </tr>
           </thead>
@@ -232,7 +232,7 @@ export function TemimaReturnsClient() {
                     {mark(row.customerReturnExchange)}
                   </td>
                   <td className="border border-[#14213D]/15 px-2 py-2 text-center font-extrabold">
-                    {row.shippingLabel || "شحن عادي"}
+                    {row.shippingLabel || "75"}
                   </td>
                   <td className="border border-[#14213D]/15 px-2 py-2 text-center">
                     <a

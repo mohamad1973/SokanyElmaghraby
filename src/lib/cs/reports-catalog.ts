@@ -68,7 +68,7 @@ export function csReportCatalog(flags: CsReportFlags): CsReportLink[] {
     {
       id: "temima-returns",
       label: "مرتجعات تميمة",
-      href: "/cs/settlement?tab=returns",
+      href: "/cs/settlement/returns",
       description: "تقرير أسبوعي قراءة فقط (الغاء / لم يسجل / استرجاع)",
       show: flags.canSettlement,
     },

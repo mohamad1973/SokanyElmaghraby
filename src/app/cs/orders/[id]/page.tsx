@@ -6,7 +6,7 @@ import { getPrismaClient } from "@/lib/db";
 import { getCsCarrierByCode } from "@/lib/cs/sokany-waybill";
 import { usesSokanyWaybillPrint } from "@/lib/cs/sokany-waybill-types";
 import { temimaIssueCollectByConfirmation } from "@/lib/cs/temima-balance";
-import { temimaShippingLabel } from "@/lib/cs/temima-shipping-label";
+import { temimaShippingFeeText } from "@/lib/cs/temima-shipping-fee";
 import { isTemimaConfirmationOnFrozenSheet } from "@/lib/cs/temima-sheet-edits";
 import { requireCsSession } from "@/lib/session-guards";
 
@@ -100,7 +100,7 @@ export default async function CsOrderPage({ params }: Props) {
       ? (await temimaIssueCollectByConfirmation([confirmation.id])).get(confirmation.id)
       : null;
   const orderShippingLabel =
-    confirmation.shippingCompany === "sayed_temima" ? temimaShippingLabel(Boolean(temimaShip?.isLarge)) : null;
+    confirmation.shippingCompany === "sayed_temima" ? temimaShippingFeeText(Boolean(temimaShip?.isLarge)) : null;
 
   if (viewer.isHomeConfirmOnly) {
     return (

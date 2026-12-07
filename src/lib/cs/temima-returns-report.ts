@@ -12,7 +12,7 @@ import {
 import { getPrismaClient } from "@/lib/db";
 import { sayedSheetDayMap } from "@/lib/cs/temima-sheet-edits";
 import { temimaIssueCollectByConfirmation } from "@/lib/cs/temima-balance";
-import { temimaShippingLabel } from "@/lib/cs/temima-shipping-label";
+import { temimaShippingFeeText } from "@/lib/cs/temima-shipping-fee";
 import {
   defaultSettlementWeekStart,
   sundayOnOrBefore,
@@ -257,7 +257,7 @@ function pushRow(
     productNames: productNamesOf(order.customerSnapshot),
     amount: amountOf(order),
     caseKind: kind,
-    shippingLabel: temimaShippingLabel(false),
+    shippingLabel: temimaShippingFeeText(false),
     ...caseFlags(kind),
   });
 }
@@ -382,7 +382,7 @@ export async function getTemimaReturnsReport(weekStartInput?: string) {
 
   const shipping = await temimaIssueCollectByConfirmation(rows.map((row) => row.confirmationId));
   for (const row of rows) {
-    row.shippingLabel = temimaShippingLabel(Boolean(shipping.get(row.confirmationId)?.isLarge));
+    row.shippingLabel = temimaShippingFeeText(Boolean(shipping.get(row.confirmationId)?.isLarge));
   }
 
   rows.sort((a, b) => {

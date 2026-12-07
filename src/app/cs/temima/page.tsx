@@ -7,7 +7,8 @@ import { cairoTodayYmd } from "@/lib/cs/order-window";
 import { listTemimaCutoffs } from "@/lib/cs/temima-cutoff";
 import { listTemimaFrozenDays } from "@/lib/cs/temima-sheet-freeze";
 import { listTemimaSheetEdits, listUnifiedSayedSheet } from "@/lib/cs/temima-sheet-edits";
-import { closedTemimaWeekIds, openSettlementMarks } from "@/lib/cs/temima-settlement";
+import { temimaShippingFeeAmount } from "@/lib/cs/temima-shipping-fee";
+import { closedTemimaWeekIds, openSettlementMarks, temimaCollectIsLargeByConfirmation } from "@/lib/cs/temima-settlement";
 import { requireCsSession } from "@/lib/session-guards";
 
 import { CsQueueClient } from "../cs-queue-client";
@@ -31,11 +32,16 @@ export default async function CsTemimaSheetPage() {
     listTemimaFrozenDays("2024-01-01", today),
   ]);
   const sheetIds = sheet.map((item) => item.id);
-  const [marks, closedWeeks] = await Promise.all([openSettlementMarks(sheetIds), closedTemimaWeekIds(sheetIds)]);
+  const [marks, closedWeeks, largeById] = await Promise.all([
+    openSettlementMarks(sheetIds),
+    closedTemimaWeekIds(sheetIds),
+    temimaCollectIsLargeByConfirmation(sheetIds),
+  ]);
   const items = sheet.map((item) => ({
     ...item,
     settlementDisposition: (marks.get(item.id) || "") as "" | "collect" | "return" | "postpone",
     temimaWeekClosed: closedWeeks.has(item.id),
+    temimaShippingFee: temimaShippingFeeAmount(Boolean(largeById.get(item.id))),
   }));
 
   return (

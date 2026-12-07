@@ -4,7 +4,8 @@ import { isAccountingRole } from "@/lib/cs/agents";
 import { CS_QUEUE_PAGE_SIZE, listCsQueuePage, resolveCsViewer } from "@/lib/cs/confirmations";
 import { listVisibleSayedSheet } from "@/lib/cs/temima-sheet-edits";
 import { listTemimaFrozenDays } from "@/lib/cs/temima-sheet-freeze";
-import { closedTemimaWeekIds, openSettlementMarks } from "@/lib/cs/temima-settlement";
+import { temimaShippingFeeAmount } from "@/lib/cs/temima-shipping-fee";
+import { closedTemimaWeekIds, openSettlementMarks, temimaCollectIsLargeByConfirmation } from "@/lib/cs/temima-settlement";
 import { requireCsSession } from "@/lib/session-guards";
 
 export async function GET(request: Request) {
@@ -22,16 +23,18 @@ export async function GET(request: Request) {
     const to = url.searchParams.get("to") || "";
     const items = await listVisibleSayedSheet(from, to);
     const ids = items.map((item) => item.id);
-    const [marks, closedWeeks, frozenDays] = await Promise.all([
+    const [marks, closedWeeks, frozenDays, largeById] = await Promise.all([
       openSettlementMarks(ids),
       closedTemimaWeekIds(ids),
       listTemimaFrozenDays(from, to),
+      temimaCollectIsLargeByConfirmation(ids),
     ]);
     return NextResponse.json({
       items: items.map((item) => ({
         ...item,
         settlementDisposition: marks.get(item.id) || "",
         temimaWeekClosed: closedWeeks.has(item.id),
+        temimaShippingFee: temimaShippingFeeAmount(Boolean(largeById.get(item.id))),
       })),
       frozenDays: [...frozenDays],
       total: items.length,
@@ -46,6 +49,7 @@ export async function GET(request: Request) {
     agentId: session.user.csAgentId,
     isSupervisor: viewer.isSupervisor || Boolean(session.user.csIsSupervisor),
     seeAll: viewer.isAccounting || isAccountingRole(session.user.csRole),
+    homeConfirmOnly: Boolean(viewer.isHomeConfirmOnly),
     query: url.searchParams.get("q") || "",
     dateFrom: url.searchParams.get("from") || "",
     dateTo: url.searchParams.get("to") || "",
@@ -64,13 +68,19 @@ export async function GET(request: Request) {
   });
 
   const ids = page.items.map((item) => item.id);
-  const [marks, closedWeeks] = await Promise.all([openSettlementMarks(ids), closedTemimaWeekIds(ids)]);
+  const [marks, closedWeeks, largeById] = await Promise.all([
+    openSettlementMarks(ids),
+    closedTemimaWeekIds(ids),
+    temimaCollectIsLargeByConfirmation(ids),
+  ]);
   return NextResponse.json({
     ...page,
     items: page.items.map((item) => ({
       ...item,
       settlementDisposition: marks.get(item.id) || "",
       temimaWeekClosed: closedWeeks.has(item.id),
+      temimaShippingFee:
+        item.shippingCompany === "sayed_temima" ? temimaShippingFeeAmount(Boolean(largeById.get(item.id))) : null,
     })),
   });
 }

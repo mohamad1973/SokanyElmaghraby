@@ -15,6 +15,7 @@ import { sayedSheetYmd } from "@/lib/cs/temima-sheet";
 import { listTemimaCutoffs } from "@/lib/cs/temima-cutoff";
 import { listEarliestFreezeDays } from "@/lib/cs/temima-sheet-freeze";
 import { captureDeskReturnFromConfirmation } from "@/lib/cs/bosta-return-capture";
+import { terminateBostaIfOpenForWooOrder } from "@/lib/shipping/bosta-client";
 import { getPrismaClient } from "@/lib/db";
 
 export const TEMIMA_COMPANY = "sayed_temima";
@@ -1145,16 +1146,97 @@ export async function markTemimaLarge(confirmationId: number, isLarge: boolean) 
   const changed = await prisma.csCarrierWeekLine.updateMany({
     where: {
       confirmationId,
+      resolvesLineId: null,
       disposition: "collect",
-      week: {
-        carrierCompany: TEMIMA_COMPANY,
-        OR: [{ status: "open" }, { carryKey: { not: 0 }, monthId: null }],
-      },
+      week: { carrierCompany: TEMIMA_COMPANY, carryKey: 0 },
     },
     data: { isLarge },
   });
   if (!changed.count) return { ok: false as const, message: "كبير يتسجل مع تم بنجاح فقط." };
   return { ok: true as const, isLarge };
+}
+
+export async function temimaCollectIsLargeByConfirmation(ids: number[]) {
+  const prisma = getPrismaClient();
+  const map = new Map<number, boolean>();
+  if (!prisma || !ids.length) return map;
+  const safe = [...new Set(ids.filter((id) => Number.isInteger(id) && id > 0))];
+  if (!safe.length) return map;
+  await ensureCsTables();
+  const lines = await prisma.csCarrierWeekLine.findMany({
+    where: {
+      confirmationId: { in: safe },
+      resolvesLineId: null,
+      disposition: "collect",
+      week: { carrierCompany: TEMIMA_COMPANY, carryKey: 0 },
+    },
+    select: { confirmationId: true, isLarge: true, id: true },
+    orderBy: { id: "desc" },
+  });
+  for (const line of lines) {
+    if (!map.has(line.confirmationId)) map.set(line.confirmationId, Boolean(line.isLarge));
+  }
+  return map;
+}
+
+/**
+ * After discount/deposit approval: rewrite frozen open-sheet money for this Temima order
+ * so the week line matches live COD (freeze normally blocks later updates).
+ */
+export async function refreshTemimaOpenLineMoney(confirmationId: number) {
+  const prisma = getPrismaClient();
+  if (!prisma || !Number.isInteger(confirmationId) || confirmationId <= 0) {
+    return { ok: false as const, updated: 0 };
+  }
+  await ensureCsTables();
+  const row = await prisma.csOrderConfirmation.findUnique({
+    where: { id: confirmationId },
+    select: {
+      shippingCompany: true,
+      customerSnapshot: true,
+      depositAmount: true,
+      depositPaid: true,
+      depositApprovalStatus: true,
+      orderTotalDelta: true,
+      discountApprovalStatus: true,
+      settlementDepositOverride: true,
+    } as never,
+  });
+  if (!row) return { ok: false as const, updated: 0 };
+  const typed = row as {
+    shippingCompany?: string | null;
+    customerSnapshot: unknown;
+    depositAmount: unknown;
+    depositPaid: boolean | null;
+    depositApprovalStatus?: string | null;
+    orderTotalDelta?: unknown;
+    discountApprovalStatus?: string | null;
+    settlementDepositOverride?: unknown;
+  };
+  if (String(typed.shippingCompany || "").trim() !== TEMIMA_COMPANY) {
+    return { ok: true as const, updated: 0 };
+  }
+  const overrideRaw =
+    typed.settlementDepositOverride == null ? null : Number(typed.settlementDepositOverride);
+  const override = overrideRaw != null && Number.isFinite(overrideRaw) ? overrideRaw : null;
+  const split = settlementSplit(typed, override, true, true);
+  const orderTotal = Math.round((split.deposit + split.net) * 100) / 100;
+  const cashAmount = Math.round(split.net * 100) / 100;
+  const depositAmount = Math.round(split.deposit * 100) / 100;
+  const result = await prisma.$executeRawUnsafe(
+    `UPDATE \`CsCarrierWeekLine\` l
+     INNER JOIN \`CsCarrierWeek\` w ON w.\`id\` = l.\`weekId\`
+     SET l.\`orderTotal\` = ?, l.\`cashAmount\` = ?, l.\`depositAmount\` = ?, l.\`updatedAt\` = NOW(3)
+     WHERE l.\`confirmationId\` = ?
+       AND w.\`carrierCompany\` = ?
+       AND (w.\`status\` = 'open' OR (w.\`carryKey\` <> 0 AND w.\`monthId\` IS NULL))`,
+    orderTotal,
+    cashAmount,
+    depositAmount,
+    confirmationId,
+    TEMIMA_COMPANY,
+  );
+  return { ok: true as const, updated: Number(result) || 0 };
 }
 
 function editedLineRows(rows: TemimaSheetRow[]) {
@@ -1334,6 +1416,7 @@ export async function applySupervisorOrderResult(input: {
     where: { id: input.confirmationId, status: "CONFIRMED", shippingCompany: TEMIMA_COMPANY },
     select: {
       id: true,
+      wooOrderId: true,
       wooOrderNumber: true,
       customerSnapshot: true,
       depositAmount: true,
@@ -1452,6 +1535,30 @@ export async function applySupervisorOrderResult(input: {
   `;
   await captureDeskReturnFromConfirmation(order.id);
   if (!convertingPostpone) await lockResolvedCarryLines(input.agentId);
+
+  // Temima success only: terminate any leftover open Bosta waybill for the same Woo order.
+  if (disposition === "collect") {
+    try {
+      const terminated = await terminateBostaIfOpenForWooOrder({
+        wooOrderId: Number(order.wooOrderId) || 0,
+        wooOrderNumber: String(order.wooOrderNumber || ""),
+      });
+      if (!terminated.skipped) {
+        console.info(
+          "[temima] bosta terminate after success",
+          order.wooOrderNumber,
+          terminated.trackingNumber,
+          terminated.ok ? "ok" : terminated.message,
+        );
+      }
+    } catch (error) {
+      console.warn(
+        "[temima] bosta terminate after success failed",
+        order.wooOrderNumber,
+        error instanceof Error ? error.message : error,
+      );
+    }
+  }
 
   return { ok: true as const, result: input.result, disposition };
 }
