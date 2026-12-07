@@ -5,7 +5,7 @@ import { getPrismaClient } from "@/lib/db";
 import type { BostaHeadingKind } from "@/lib/shipping/bosta-client";
 
 export type ReviewCondition = "sound" | "broken" | "defective";
-export type ReviewDefect = "break" | "power" | "disassembled" | "dented" | "manufacturing";
+export type ReviewDefect = "break" | "power" | "disassembled" | "dented" | "manufacturing" | "other";
 export type ReviewDestination = "online_warehouse" | "shelf" | "maintenance" | "to_customer";
 
 export function asReviewDestination(value: unknown): ReviewDestination | "" {
@@ -23,6 +23,7 @@ export type ReviewGrade = "first" | "second" | "scrap";
 export type BostaReturnReview = {
   condition: ReviewCondition;
   defects: ReviewDefect[];
+  defectOther: string;
   destination: ReviewDestination;
   bostaClaim: boolean;
   usage: ReviewUsage | null;
@@ -32,15 +33,17 @@ export type BostaReturnReview = {
   deliveredToMaintenanceAt: string | null;
   receivedFromMaintenanceAt: string | null;
   shelfAt: string | null;
+  priority: boolean;
 };
 
-const DEFECTS: ReviewDefect[] = ["break", "power", "disassembled", "dented", "manufacturing"];
+const DEFECTS: ReviewDefect[] = ["break", "power", "disassembled", "dented", "manufacturing", "other"];
 export const DEFECT_LABEL: Record<ReviewDefect, string> = {
   break: "كسر",
   power: "فاصل بور",
   disassembled: "مفكك",
   dented: "مخبوط",
   manufacturing: "عيب صناعة",
+  other: "أخرى",
 };
 const USAGE_LABEL: Record<ReviewUsage, string> = {
   new: "جديد",
@@ -88,6 +91,7 @@ async function createBostaReturnReviewTable() {
         \`trackingNumber\` VARCHAR(64) NOT NULL,
         \`condition\` VARCHAR(16) NOT NULL,
         \`defects\` VARCHAR(64) NOT NULL DEFAULT '',
+        \`defectOther\` TEXT NULL,
         \`destination\` VARCHAR(32) NOT NULL,
         \`bostaClaim\` TINYINT NOT NULL DEFAULT 0,
         \`usage\` VARCHAR(16) NULL,
@@ -96,6 +100,7 @@ async function createBostaReturnReviewTable() {
         \`techNote\` TEXT NULL,
         \`receivedFromMaintenanceAt\` DATETIME(3) NULL,
         \`shelfAt\` DATETIME(3) NULL,
+        \`priority\` TINYINT NOT NULL DEFAULT 0,
         \`updatedAt\` DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
         PRIMARY KEY (\`trackingNumber\`)
       ) DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci
@@ -116,6 +121,8 @@ async function createBostaReturnReviewTable() {
   await addColumn("ALTER TABLE `CsBostaReturnReview` ADD COLUMN `gradedAt` DATETIME(3) NULL");
   await addColumn("ALTER TABLE `CsBostaReturnReview` ADD COLUMN `outletAt` DATETIME(3) NULL");
   await addColumn("ALTER TABLE `CsBostaReturnReview` ADD COLUMN `scrapAt` DATETIME(3) NULL");
+  await addColumn("ALTER TABLE `CsBostaReturnReview` ADD COLUMN `defectOther` TEXT NULL");
+  await addColumn("ALTER TABLE `CsBostaReturnReview` ADD COLUMN `priority` TINYINT NOT NULL DEFAULT 0");
 }
 
 function isoOrNull(value: unknown): string | null {
@@ -151,13 +158,24 @@ export function maintenanceDbErrorMessage(error: unknown) {
   return { message: "تعذر حفظ العملية بسبب خطأ في السيرفر.", detail };
 }
 
+export function formatDefectLabels(defects: ReviewDefect[], defectOther = "") {
+  const note = String(defectOther || "").trim();
+  return defects
+    .map((defect) => {
+      if (defect === "other") return note ? `أخرى: ${note}` : DEFECT_LABEL.other;
+      return DEFECT_LABEL[defect];
+    })
+    .filter(Boolean)
+    .join("، ");
+}
+
 export function reviewLabel(review: Omit<BostaReturnReview, "label">) {
   let base = "";
   if (review.destination === "online_warehouse") base = "مخزن أونلاين";
   else if (review.destination === "shelf") base = "الرف";
   else if (review.destination === "to_customer") base = "يعود إلى العميل";
   else {
-    const defects = review.defects.map((defect) => DEFECT_LABEL[defect]).join("، ");
+    const defects = formatDefectLabels(review.defects, review.defectOther);
     const extra = [defects, review.bostaClaim ? "تعويض بوسطة" : ""].filter(Boolean).join(" · ");
     base = extra ? `صيانة · ${extra}` : "صيانة";
   }
@@ -181,6 +199,7 @@ function parseDefects(value: string): ReviewDefect[] {
 function packReview(row: {
   condition: string;
   defects: string;
+  defectOther?: string | null;
   destination: string;
   bostaClaim: number | bigint | boolean;
   usage?: string | null;
@@ -189,6 +208,7 @@ function packReview(row: {
   deliveredToMaintenanceAt?: Date | string | null;
   receivedFromMaintenanceAt?: Date | string | null;
   shelfAt?: Date | string | null;
+  priority?: number | bigint | boolean | null;
 }): BostaReturnReview | null {
   const condition: ReviewCondition | "" =
     row.condition === "sound" || row.condition === "broken" || row.condition === "defective" ? row.condition : "";
@@ -197,9 +217,12 @@ function packReview(row: {
   const usage: ReviewUsage | null = row.usage === "new" || row.usage === "used" ? row.usage : null;
   const grade: ReviewGrade | null =
     row.grade === "first" || row.grade === "second" || row.grade === "scrap" ? row.grade : null;
+  const defects = parseDefects(row.defects || "");
+  const defectOther = defects.includes("other") ? String(row.defectOther || "").trim() : "";
   const review: Omit<BostaReturnReview, "label"> = {
     condition,
-    defects: parseDefects(row.defects || ""),
+    defects,
+    defectOther,
     destination,
     bostaClaim: Number(row.bostaClaim) === 1,
     usage,
@@ -208,6 +231,7 @@ function packReview(row: {
     deliveredToMaintenanceAt: isoOrNull(row.deliveredToMaintenanceAt),
     receivedFromMaintenanceAt: isoOrNull(row.receivedFromMaintenanceAt),
     shelfAt: isoOrNull(row.shelfAt),
+    priority: Number(row.priority) === 1 || row.priority === true,
   };
   return { ...review, label: reviewLabel(review) };
 }
@@ -224,6 +248,7 @@ export async function listBostaReturnReviews(trackingNumbers: string[]) {
       trackingNumber: string;
       condition: string;
       defects: string;
+      defectOther: string | null;
       destination: string;
       bostaClaim: number | bigint;
       usage: string | null;
@@ -232,10 +257,11 @@ export async function listBostaReturnReviews(trackingNumbers: string[]) {
       deliveredToMaintenanceAt: Date | string | null;
       receivedFromMaintenanceAt: Date | string | null;
       shelfAt: Date | string | null;
+      priority: number | bigint | boolean | null;
     }>
   >(
-    `SELECT trackingNumber, \`condition\`, defects, destination, bostaClaim, \`usage\`,
-            grade, techNote, deliveredToMaintenanceAt, receivedFromMaintenanceAt, shelfAt
+    `SELECT trackingNumber, \`condition\`, defects, defectOther, destination, bostaClaim, \`usage\`,
+            grade, techNote, deliveredToMaintenanceAt, receivedFromMaintenanceAt, shelfAt, priority
      FROM CsBostaReturnReview
      WHERE trackingNumber IN (${marks})`,
     ...trackings,
@@ -275,9 +301,14 @@ export async function syncAggregateReviewFromProducts(trackingNumberRaw: string)
   const products = (await listBostaReturnProducts([trackingNumber])).get(trackingNumber) || [];
   const agg = aggregateReviewFromProducts(products);
   if (!agg) return null;
+  const prevPriority = await prisma.$queryRawUnsafe<Array<{ priority: number | bigint | boolean | null }>>(
+    `SELECT priority FROM CsBostaReturnReview WHERE trackingNumber = ? LIMIT 1`,
+    trackingNumber,
+  );
   const packed = packReview({
     condition: agg.condition,
     defects: agg.defects.join(","),
+    defectOther: agg.defectOther,
     destination: agg.destination,
     bostaClaim: agg.bostaClaim ? 1 : 0,
     usage: agg.usage,
@@ -286,18 +317,20 @@ export async function syncAggregateReviewFromProducts(trackingNumberRaw: string)
     deliveredToMaintenanceAt: agg.deliveredToMaintenanceAt,
     receivedFromMaintenanceAt: agg.receivedFromMaintenanceAt,
     shelfAt: agg.shelfAt,
+    priority: agg.priority || Number(prevPriority[0]?.priority) === 1 || prevPriority[0]?.priority === true,
   });
   if (!packed) return null;
   try {
     await prisma.$executeRawUnsafe(
       `INSERT INTO \`CsBostaReturnReview\`
-        (\`trackingNumber\`, \`condition\`, \`defects\`, \`destination\`, \`bostaClaim\`, \`usage\`,
+        (\`trackingNumber\`, \`condition\`, \`defects\`, \`defectOther\`, \`destination\`, \`bostaClaim\`, \`usage\`,
          \`grade\`, \`techNote\`, \`deliveredToMaintenanceAt\`, \`receivedFromMaintenanceAt\`, \`shelfAt\`,
-         \`inspectedAt\`, \`updatedAt\`)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP(3), CURRENT_TIMESTAMP(3))`,
+         \`inspectedAt\`, \`priority\`, \`updatedAt\`)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP(3), ?, CURRENT_TIMESTAMP(3))`,
       trackingNumber,
       packed.condition,
       packed.defects.join(","),
+      packed.defectOther || null,
       packed.destination,
       packed.bostaClaim ? 1 : 0,
       packed.usage,
@@ -306,20 +339,22 @@ export async function syncAggregateReviewFromProducts(trackingNumberRaw: string)
       sqlDateTime(packed.deliveredToMaintenanceAt),
       sqlDateTime(packed.receivedFromMaintenanceAt),
       sqlDateTime(packed.shelfAt),
+      packed.priority ? 1 : 0,
     );
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
     if (!/Duplicate|1062/i.test(message)) throw error;
     await prisma.$executeRawUnsafe(
       `UPDATE \`CsBostaReturnReview\`
-       SET \`condition\` = ?, \`defects\` = ?, \`destination\` = ?, \`bostaClaim\` = ?, \`usage\` = ?,
+       SET \`condition\` = ?, \`defects\` = ?, \`defectOther\` = ?, \`destination\` = ?, \`bostaClaim\` = ?, \`usage\` = ?,
            \`grade\` = ?, \`techNote\` = ?, \`deliveredToMaintenanceAt\` = ?, \`receivedFromMaintenanceAt\` = ?,
-           \`shelfAt\` = ?,
+           \`shelfAt\` = ?, \`priority\` = ?,
            \`inspectedAt\` = COALESCE(\`inspectedAt\`, CURRENT_TIMESTAMP(3)),
            \`updatedAt\` = CURRENT_TIMESTAMP(3)
        WHERE \`trackingNumber\` = ?`,
       packed.condition,
       packed.defects.join(","),
+      packed.defectOther || null,
       packed.destination,
       packed.bostaClaim ? 1 : 0,
       packed.usage,
@@ -328,6 +363,7 @@ export async function syncAggregateReviewFromProducts(trackingNumberRaw: string)
       sqlDateTime(packed.deliveredToMaintenanceAt),
       sqlDateTime(packed.receivedFromMaintenanceAt),
       sqlDateTime(packed.shelfAt),
+      packed.priority ? 1 : 0,
       trackingNumber,
     );
   }
@@ -338,6 +374,7 @@ export async function saveBostaReturnReview(input: {
   trackingNumber: string;
   condition: string;
   defects: string[];
+  defectOther?: string;
   usage: string;
   destinationOverride?: "shelf" | "maintenance" | "to_customer" | null;
   productId?: number | null;
@@ -364,6 +401,10 @@ export async function saveBostaReturnReview(input: {
         : "";
     if (!kind) return { ok: false as const, message: "الأوردر مش في مرتجعات الصيانة المحفوظة." };
     const defects = [...new Set(parseDefects(input.defects.join(",")))];
+    const defectOther = defects.includes("other") ? String(input.defectOther || "").trim() : "";
+    if (defects.includes("other") && !defectOther) {
+      return { ok: false as const, message: "اكتب ملاحظات العيب عند اختيار أخرى." };
+    }
     const base = decidedReview(kind, condition, defects);
     if (!base) return { ok: false as const, message: "الاختيار مش مناسب للتصنيف." };
     const override =
@@ -398,6 +439,7 @@ export async function saveBostaReturnReview(input: {
         productId,
         condition: decided.condition,
         defects: decided.defects,
+        defectOther,
         usage,
         destination: decided.destination,
         bostaClaim,
@@ -422,6 +464,7 @@ export async function saveBostaReturnReview(input: {
             condition: decided.condition,
             usage,
             defects: decided.defects,
+            defectOther,
             destination: decided.destination,
             bostaClaim,
           },
@@ -469,9 +512,10 @@ export async function saveBostaReturnReview(input: {
         receivedFromMaintenanceAt: Date | string | null;
         shelfAt: Date | string | null;
         inspectedAt: Date | string | null;
+        priority: number | bigint | boolean | null;
       }>
     >(
-      `SELECT grade, techNote, deliveredToMaintenanceAt, receivedFromMaintenanceAt, shelfAt, inspectedAt
+      `SELECT grade, techNote, deliveredToMaintenanceAt, receivedFromMaintenanceAt, shelfAt, inspectedAt, priority
        FROM CsBostaReturnReview WHERE trackingNumber = ? LIMIT 1`,
       trackingNumber,
     );
@@ -489,12 +533,13 @@ export async function saveBostaReturnReview(input: {
     try {
       await prisma.$executeRawUnsafe(
         `INSERT INTO \`CsBostaReturnReview\`
-          (\`trackingNumber\`, \`condition\`, \`defects\`, \`destination\`, \`bostaClaim\`, \`usage\`,
+          (\`trackingNumber\`, \`condition\`, \`defects\`, \`defectOther\`, \`destination\`, \`bostaClaim\`, \`usage\`,
            \`deliveredToMaintenanceAt\`, \`shelfAt\`, \`inspectedAt\`, \`updatedAt\`)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP(3), CURRENT_TIMESTAMP(3))`,
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP(3), CURRENT_TIMESTAMP(3))`,
         trackingNumber,
         decided.condition,
         decided.defects.join(","),
+        defectOther || null,
         decided.destination,
         bostaClaim ? 1 : 0,
         usage,
@@ -506,13 +551,14 @@ export async function saveBostaReturnReview(input: {
       if (!/Duplicate|1062/i.test(message)) throw error;
       await prisma.$executeRawUnsafe(
         `UPDATE \`CsBostaReturnReview\`
-         SET \`condition\` = ?, \`defects\` = ?, \`destination\` = ?, \`bostaClaim\` = ?, \`usage\` = ?,
+         SET \`condition\` = ?, \`defects\` = ?, \`defectOther\` = ?, \`destination\` = ?, \`bostaClaim\` = ?, \`usage\` = ?,
              \`deliveredToMaintenanceAt\` = ?, \`shelfAt\` = ?,
              \`inspectedAt\` = COALESCE(\`inspectedAt\`, CURRENT_TIMESTAMP(3)),
              \`updatedAt\` = CURRENT_TIMESTAMP(3)
          WHERE \`trackingNumber\` = ?`,
         decided.condition,
         decided.defects.join(","),
+        defectOther || null,
         decided.destination,
         bostaClaim ? 1 : 0,
         usage,
@@ -536,6 +582,7 @@ export async function saveBostaReturnReview(input: {
           condition: decided.condition,
           usage,
           defects: decided.defects,
+          defectOther,
           destination: decided.destination,
           bostaClaim,
         },
@@ -571,6 +618,7 @@ export async function saveBostaReturnReview(input: {
     const packed = packReview({
       condition: decided.condition,
       defects: decided.defects.join(","),
+      defectOther,
       destination: decided.destination,
       bostaClaim: bostaClaim ? 1 : 0,
       usage,
@@ -579,11 +627,53 @@ export async function saveBostaReturnReview(input: {
       deliveredToMaintenanceAt: deliveredAt,
       receivedFromMaintenanceAt: prevRow?.receivedFromMaintenanceAt,
       shelfAt,
+      priority: prevRow?.priority,
     });
     return { ok: true as const, review: packed! };
   } catch (error) {
     const mapped = maintenanceDbErrorMessage(error);
     console.error("[cs] saveBostaReturnReview", trackingNumber, mapped.detail);
+    return { ok: false as const, message: mapped.message, detail: mapped.detail.slice(0, 200) };
+  }
+}
+
+export async function saveReturnPriority(trackingNumberRaw: string, priority: boolean) {
+  const prisma = getPrismaClient();
+  const trackingNumber = trackingNumberRaw.trim();
+  if (!prisma) return { ok: false as const, message: "قاعدة البيانات غير متصلة." };
+  if (!trackingNumber) return { ok: false as const, message: "البوليصة ناقصة." };
+  try {
+    await ensureBostaReturnCaptureTable();
+    await ensureBostaReturnReviewTable();
+    const { ensureBostaReturnProductTable } = await import("@/lib/cs/bosta-return-product");
+    await ensureBostaReturnProductTable();
+    const stored = await prisma.$queryRawUnsafe<Array<{ trackingNumber: string }>>(
+      `SELECT trackingNumber FROM CsBostaReturnCapture WHERE trackingNumber = ? LIMIT 1`,
+      trackingNumber,
+    );
+    if (!stored.length) return { ok: false as const, message: "الأوردر مش في مرتجعات الصيانة المحفوظة." };
+    const flag = priority ? 1 : 0;
+    const reviewChanged = await prisma.$executeRawUnsafe(
+      `UPDATE \`CsBostaReturnReview\`
+       SET \`priority\` = ?, \`updatedAt\` = CURRENT_TIMESTAMP(3)
+       WHERE \`trackingNumber\` = ?`,
+      flag,
+      trackingNumber,
+    );
+    const productChanged = await prisma.$executeRawUnsafe(
+      `UPDATE \`CsBostaReturnProduct\`
+       SET \`priority\` = ?, \`updatedAt\` = CURRENT_TIMESTAMP(3)
+       WHERE \`trackingNumber\` = ?`,
+      flag,
+      trackingNumber,
+    );
+    if (!Number(reviewChanged) && !Number(productChanged)) {
+      return { ok: false as const, message: "افحص الأوردر أو سجّل القطعة قبل تعليم الأولوية." };
+    }
+    return { ok: true as const, priority: Boolean(flag) };
+  } catch (error) {
+    const mapped = maintenanceDbErrorMessage(error);
+    console.error("[cs] saveReturnPriority", trackingNumber, mapped.detail);
     return { ok: false as const, message: mapped.message, detail: mapped.detail.slice(0, 200) };
   }
 }

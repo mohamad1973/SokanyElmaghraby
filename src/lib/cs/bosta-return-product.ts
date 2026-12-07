@@ -22,6 +22,7 @@ export type LinkedReturnProduct = {
   productCode: string;
   condition: ReviewCondition | null;
   defects: ReviewDefect[];
+  defectOther: string;
   destination: ReviewDestination | null;
   usage: ReviewUsage | null;
   bostaClaim: boolean;
@@ -34,6 +35,7 @@ export type LinkedReturnProduct = {
   shelfAt: string | null;
   outletAt: string | null;
   scrapAt: string | null;
+  priority: boolean;
   label: string;
 };
 
@@ -76,6 +78,7 @@ async function createBostaReturnProductTable() {
         \`productCode\` VARCHAR(64) NOT NULL DEFAULT '',
         \`condition\` VARCHAR(16) NULL,
         \`defects\` VARCHAR(64) NOT NULL DEFAULT '',
+        \`defectOther\` TEXT NULL,
         \`destination\` VARCHAR(32) NULL,
         \`bostaClaim\` TINYINT NOT NULL DEFAULT 0,
         \`usage\` VARCHAR(16) NULL,
@@ -88,6 +91,7 @@ async function createBostaReturnProductTable() {
         \`shelfAt\` DATETIME(3) NULL,
         \`outletAt\` DATETIME(3) NULL,
         \`scrapAt\` DATETIME(3) NULL,
+        \`priority\` TINYINT NOT NULL DEFAULT 0,
         \`updatedAt\` DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
         PRIMARY KEY (\`trackingNumber\`, \`productId\`)
       ) DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci
@@ -135,6 +139,8 @@ async function createBostaReturnProductTable() {
   await addColumn("ALTER TABLE `CsBostaReturnProduct` ADD COLUMN `shelfAt` DATETIME(3) NULL");
   await addColumn("ALTER TABLE `CsBostaReturnProduct` ADD COLUMN `outletAt` DATETIME(3) NULL");
   await addColumn("ALTER TABLE `CsBostaReturnProduct` ADD COLUMN `scrapAt` DATETIME(3) NULL");
+  await addColumn("ALTER TABLE `CsBostaReturnProduct` ADD COLUMN `defectOther` TEXT NULL");
+  await addColumn("ALTER TABLE `CsBostaReturnProduct` ADD COLUMN `priority` TINYINT NOT NULL DEFAULT 0");
 }
 
 function isoOrNull(value: unknown): string | null {
@@ -153,7 +159,7 @@ function sqlDateTime(value: Date | string | null | undefined) {
 }
 
 function parseDefects(value: string): ReviewDefect[] {
-  const allowed = new Set(["break", "power", "disassembled", "dented", "manufacturing"]);
+  const allowed = new Set(["break", "power", "disassembled", "dented", "manufacturing", "other"]);
   return value
     .split(",")
     .map((item) => item.trim())
@@ -166,6 +172,7 @@ function packLinked(row: {
   productCode: string | null;
   condition?: string | null;
   defects?: string | null;
+  defectOther?: string | null;
   destination?: string | null;
   bostaClaim?: number | bigint | boolean | null;
   usage?: string | null;
@@ -178,6 +185,7 @@ function packLinked(row: {
   shelfAt?: Date | string | null;
   outletAt?: Date | string | null;
   scrapAt?: Date | string | null;
+  priority?: number | bigint | boolean | null;
 }): LinkedReturnProduct {
   const condition: ReviewCondition | null =
     row.condition === "sound" || row.condition === "broken" || row.condition === "defective" ? row.condition : null;
@@ -186,12 +194,14 @@ function packLinked(row: {
   const grade: ReviewGrade | null =
     row.grade === "first" || row.grade === "second" || row.grade === "scrap" ? row.grade : null;
   const defects = parseDefects(String(row.defects || ""));
+  const defectOther = defects.includes("other") ? String(row.defectOther || "").trim() : "";
   const bostaClaim = Number(row.bostaClaim) === 1;
   let label = "";
   if (condition && destination) {
     label = reviewLabel({
       condition,
       defects,
+      defectOther,
       destination,
       bostaClaim,
       usage,
@@ -200,6 +210,7 @@ function packLinked(row: {
       deliveredToMaintenanceAt: isoOrNull(row.deliveredToMaintenanceAt),
       receivedFromMaintenanceAt: isoOrNull(row.receivedFromMaintenanceAt),
       shelfAt: isoOrNull(row.shelfAt),
+      priority: Number(row.priority) === 1 || row.priority === true,
     });
   }
   return {
@@ -208,6 +219,7 @@ function packLinked(row: {
     productCode: String(row.productCode || "").trim(),
     condition,
     defects,
+    defectOther,
     destination,
     usage,
     bostaClaim,
@@ -220,6 +232,7 @@ function packLinked(row: {
     shelfAt: isoOrNull(row.shelfAt),
     outletAt: isoOrNull(row.outletAt),
     scrapAt: isoOrNull(row.scrapAt),
+    priority: Number(row.priority) === 1 || row.priority === true,
     label,
   };
 }
@@ -249,6 +262,7 @@ export async function listBostaReturnProducts(trackingNumbers: string[]) {
       productCode: string | null;
       condition: string | null;
       defects: string | null;
+      defectOther: string | null;
       destination: string | null;
       bostaClaim: number | bigint | null;
       usage: string | null;
@@ -261,12 +275,13 @@ export async function listBostaReturnProducts(trackingNumbers: string[]) {
       shelfAt: Date | string | null;
       outletAt: Date | string | null;
       scrapAt: Date | string | null;
+      priority: number | bigint | boolean | null;
     }>
   >(
     `SELECT trackingNumber, productId, productName, productCode,
-            \`condition\`, defects, destination, bostaClaim, \`usage\`, grade, techNote,
+            \`condition\`, defects, defectOther, destination, bostaClaim, \`usage\`, grade, techNote,
             inspectedAt, gradedAt, deliveredToMaintenanceAt, receivedFromMaintenanceAt,
-            shelfAt, outletAt, scrapAt
+            shelfAt, outletAt, scrapAt, priority
      FROM CsBostaReturnProduct
      WHERE trackingNumber IN (${marks})
      ORDER BY productName ASC, productId ASC`,
@@ -324,6 +339,20 @@ export async function saveBostaReturnProduct(input: {
     productName,
     productCode,
   );
+  try {
+    const { ensureBostaReturnReviewTable } = await import("@/lib/cs/bosta-return-review");
+    await ensureBostaReturnReviewTable();
+    await prisma.$executeRawUnsafe(
+      `UPDATE \`CsBostaReturnProduct\` p
+       INNER JOIN \`CsBostaReturnReview\` r ON r.\`trackingNumber\` = p.\`trackingNumber\`
+       SET p.\`priority\` = r.\`priority\`
+       WHERE p.\`trackingNumber\` = ? AND p.\`productId\` = ?`,
+      trackingNumber,
+      productId,
+    );
+  } catch (error) {
+    console.error("[cs] copy return priority", trackingNumber, error);
+  }
   const listed = await listBostaReturnProducts([trackingNumber]);
   const product = (listed.get(trackingNumber) || []).find((item) => item.productId === productId);
   return {
@@ -334,6 +363,7 @@ export async function saveBostaReturnProduct(input: {
       productCode,
       condition: null,
       defects: [],
+      defectOther: "",
       destination: null,
       usage: null,
       bostaClaim: false,
@@ -346,6 +376,7 @@ export async function saveBostaReturnProduct(input: {
       shelfAt: null,
       outletAt: null,
       scrapAt: null,
+      priority: false,
       label: "",
     },
   };
@@ -372,6 +403,7 @@ export async function saveProductReturnReview(input: {
   productId: number;
   condition: ReviewCondition;
   defects: ReviewDefect[];
+  defectOther?: string;
   usage: ReviewUsage;
   destination: ReviewDestination;
   bostaClaim: boolean;
@@ -398,6 +430,7 @@ export async function saveProductReturnReview(input: {
     input.productId,
   );
   if (!existing.length) return { ok: false as const, message: "الصنف مش مربوط بالمرتجع." };
+  const defectOther = input.defects.includes("other") ? String(input.defectOther || "").trim() : "";
   const deliveredAt =
     input.destination === "maintenance"
       ? sqlDateTime(existing[0].deliveredToMaintenanceAt || new Date())
@@ -408,13 +441,14 @@ export async function saveProductReturnReview(input: {
       : sqlDateTime(existing[0].shelfAt);
   await prisma.$executeRawUnsafe(
     `UPDATE \`CsBostaReturnProduct\`
-     SET \`condition\` = ?, \`defects\` = ?, \`destination\` = ?, \`bostaClaim\` = ?, \`usage\` = ?,
+     SET \`condition\` = ?, \`defects\` = ?, \`defectOther\` = ?, \`destination\` = ?, \`bostaClaim\` = ?, \`usage\` = ?,
          \`deliveredToMaintenanceAt\` = ?, \`shelfAt\` = ?,
          \`inspectedAt\` = COALESCE(\`inspectedAt\`, CURRENT_TIMESTAMP(3)),
          \`updatedAt\` = CURRENT_TIMESTAMP(3)
      WHERE \`trackingNumber\` = ? AND \`productId\` = ?`,
     input.condition,
     input.defects.join(","),
+    defectOther || null,
     input.destination,
     input.bostaClaim ? 1 : 0,
     input.usage,
@@ -452,6 +486,10 @@ export function aggregateReviewFromProducts(products: LinkedReturnProduct[]): Om
   return {
     condition: focus.condition!,
     defects: focus.defects,
+    defectOther: reviewed
+      .map((p) => p.defectOther)
+      .filter(Boolean)
+      .join(" | ") || focus.defectOther || "",
     destination,
     bostaClaim: reviewed.some((p) => p.bostaClaim),
     usage: focus.usage,
@@ -462,6 +500,7 @@ export function aggregateReviewFromProducts(products: LinkedReturnProduct[]): Om
     shelfAt: earliest(
       reviewed.filter((p) => p.destination === "shelf" || p.grade === "first").map((p) => p.shelfAt),
     ),
+    priority: reviewed.some((p) => p.priority),
   };
 }
 

@@ -24,6 +24,7 @@ export type PanelReview = {
   defectOther?: string;
   label: string;
   usage: TechUsage | null;
+  priority?: boolean;
 };
 
 export type PanelTicketBadge = {
@@ -203,7 +204,7 @@ export function TechPanel({
     if (originFilter === "unsold_stock") return row.origin === "unsold_stock";
     if (originFilter === "shipping_return") return row.origin !== "unsold_stock";
     return true;
-  });
+  }).slice().sort((a, b) => Number(Boolean(b.review?.priority)) - Number(Boolean(a.review?.priority)));
   const [busy, setBusy] = useState<string>("");
   const [draft, setDraft] = useState<
     Record<string, { grade: Grade | ""; usage: TechUsage | ""; techNote: string }>
@@ -330,6 +331,11 @@ export function TechPanel({
                       </p>
                     ) : null}
                     <div className="flex flex-wrap items-center gap-2">
+                      {row.review?.priority ? (
+                        <span className="rounded-full bg-red-700 px-2 py-0.5 text-[11px] font-extrabold text-white">
+                          أولوية
+                        </span>
+                      ) : null}
                       {tickets.length ? (
                         <button
                           type="button"
@@ -1301,6 +1307,7 @@ type TechReportApiRow = {
   second: boolean;
   scrap: boolean;
   unsold: boolean;
+  priority: boolean;
 };
 
 const UNSOLD_DEFECT_OPTIONS: Array<{ id: string; label: string }> = [
@@ -1317,11 +1324,17 @@ export function UnsoldStockPanel({
   rows = [],
   from = "",
   to = "",
+  canMarkPriority = false,
+  onPriorityChange,
+  priorityBusy = "",
 }: {
   onChanged: () => void;
   rows?: PanelRow[];
   from?: string;
   to?: string;
+  canMarkPriority?: boolean;
+  onPriorityChange?: (trackingNumber: string, priority: boolean) => void;
+  priorityBusy?: string;
 }) {
   const [query, setQuery] = useState("");
   const [hits, setHits] = useState<Array<{ id: number; name: string; displayCode: string; sku: string }>>([]);
@@ -1355,6 +1368,7 @@ export function UnsoldStockPanel({
           <td>${row.note || "—"}</td>
           <td>${row.statusLabel || "—"}</td>
           <td>${origin}</td>
+          <td style="text-align:center">${row.review?.priority ? "✓" : ""}</td>
         </tr>`;
       })
       .join("");
@@ -1372,7 +1386,7 @@ export function UnsoldStockPanel({
       <p class="meta">${rangeLabel} · عدد القطع: ${rows.length}</p>
       <table><thead><tr>
         <th>مسلسل</th><th>اليوم</th><th>رقم التتبع</th><th>المنتج</th><th>الكود</th>
-        <th>نوع العيب</th><th>ملاحظة</th><th>الحالة</th><th>المصدر</th>
+        <th>نوع العيب</th><th>ملاحظة</th><th>الحالة</th><th>المصدر</th><th>أولوية</th>
       </tr></thead><tbody>${rowsHtml}</tbody></table>
       <div class="sign">
         <div>مسئول المخزن: ........................ &nbsp;&nbsp; استلام الصيانة: ........................</div>
@@ -1642,6 +1656,19 @@ export function UnsoldStockPanel({
                   </p>
                 </div>
                 <div className="flex flex-col items-end gap-2 text-xs font-extrabold text-[#14213D]">
+                  {canMarkPriority ? (
+                    <label className="inline-flex cursor-pointer items-center gap-1">
+                      <input
+                        type="checkbox"
+                        checked={Boolean(row.review?.priority)}
+                        disabled={priorityBusy === row.trackingNumber}
+                        onChange={(event) => onPriorityChange?.(row.trackingNumber, event.target.checked)}
+                      />
+                      أولوية
+                    </label>
+                  ) : row.review?.priority ? (
+                    <span className="rounded-full bg-red-700 px-2 py-0.5 text-white">أولوية</span>
+                  ) : null}
                   <span className="rounded-full bg-[#FCA311] px-2 py-0.5 text-black">
                     {originBadgeLabel("unsold_stock")}
                   </span>
@@ -1786,6 +1813,7 @@ export function TechReportPanel({ from, to }: { from: string; to: string }) {
                 <th className="border border-black/20 px-2 py-2">الأصل</th>
                 <th className="border border-black/20 px-2 py-2">الاستخدام</th>
                 <th className="border border-black/20 px-2 py-2">البوليصة / الصنف</th>
+                <th className="border border-black/20 px-2 py-2">أولوية</th>
                 <th className="border border-black/20 px-2 py-2">تاريخ الاستلام</th>
                 <th className="border border-black/20 px-2 py-2">فرز أول</th>
                 <th className="border border-black/20 px-2 py-2">فرز ثاني</th>
@@ -1822,6 +1850,9 @@ export function TechReportPanel({ from, to }: { from: string; to: string }) {
                       </div>
                       {row.productName ? <div className="text-xs text-[#14213D]/70">{row.productName}</div> : null}
                     </td>
+                    <td className="border border-black/20 px-2 py-2 text-center font-extrabold">
+                      {row.priority ? "✓" : ""}
+                    </td>
                     <td className="border border-black/20 px-2 py-2 text-xs">
                       {row.receivedAt ? formatCairoOrderDateTime(row.receivedAt).absolute : "—"}
                     </td>
@@ -1832,7 +1863,7 @@ export function TechReportPanel({ from, to }: { from: string; to: string }) {
                 ))
               ) : (
                 <tr>
-                  <td colSpan={9} className="border border-black/20 px-3 py-8 text-center font-bold text-[#14213D]/60">
+                  <td colSpan={10} className="border border-black/20 px-3 py-8 text-center font-bold text-[#14213D]/60">
                     {loading ? "جاري التحميل…" : "اضغط «عرض التقرير» أو مفيش أوردرات في الفترة."}
                   </td>
                 </tr>

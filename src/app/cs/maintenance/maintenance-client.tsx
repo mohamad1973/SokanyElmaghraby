@@ -55,6 +55,7 @@ type Review = {
   deliveredToMaintenanceAt: string | null;
   receivedFromMaintenanceAt: string | null;
   shelfAt: string | null;
+  priority?: boolean;
 };
 
 type LinkedProduct = {
@@ -76,6 +77,7 @@ type LinkedProduct = {
   shelfAt?: string | null;
   outletAt?: string | null;
   scrapAt?: string | null;
+  priority?: boolean;
   label?: string;
 };
 
@@ -101,7 +103,13 @@ function productReviewOf(product: LinkedProduct): Review | null {
     deliveredToMaintenanceAt: product.deliveredToMaintenanceAt || null,
     receivedFromMaintenanceAt: product.receivedFromMaintenanceAt || null,
     shelfAt: product.shelfAt || null,
+    priority: Boolean(product.priority),
   };
+}
+
+function rowHasPriority(row: { review?: Review | null; linkedProducts?: LinkedProduct[] }) {
+  if (row.review?.priority) return true;
+  return Boolean((row.linkedProducts || []).some((product) => product.priority));
 }
 
 function provisionalFromOrderItem(item: OrderItem): LinkedProduct {
@@ -1192,6 +1200,7 @@ export function MaintenanceClient({
       ? initialHub
       : defaultHub;
   const [data, setData] = useState<Payload | null>(null);
+  const [priorityBusy, setPriorityBusy] = useState("");
   const [from, setFrom] = useState("");
   const [to, setTo] = useState("");
   const [query, setQuery] = useState("");
@@ -1262,7 +1271,9 @@ export function MaintenanceClient({
             temima: source === "temima" ? body.temima : current?.temima || body.temima,
             eid: source === "eid" ? body.eid : current?.eid || body.eid,
             momen: source === "momen" ? body.momen : current?.momen || body.momen,
-            unsold: body.unsold || current?.unsold,
+            unsold: current?.unsold
+          ? { ...current.unsold, ...(body.unsold || {}) }
+          : body.unsold,
             variance: opts?.withVariance ? body.variance : current?.variance ?? null,
             actualReceivedCount:
               body.actualReceivedCount !== undefined
@@ -1342,6 +1353,7 @@ export function MaintenanceClient({
         temima: { ...current.temima, rows: map(current.temima.rows) },
         eid: { ...current.eid, rows: map(current.eid.rows) },
         momen: { ...current.momen, rows: map(current.momen.rows) },
+        unsold: current.unsold ? { ...current.unsold, rows: map(current.unsold.rows) } : current.unsold,
       };
     });
     setActive((current) => (current && current.trackingNumber === trackingNumber ? patch(current) : current));
@@ -1436,6 +1448,33 @@ export function MaintenanceClient({
       );
     } catch {
       setError("تعذر شيل المنتج.");
+    }
+  }
+
+  async function savePriority(trackingNumber: string, priority: boolean) {
+    setPriorityBusy(trackingNumber);
+    setError("");
+    try {
+      const response = await fetch("/api/cs/maintenance/returns", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "priority", trackingNumber, priority }),
+      });
+      const body = (await response.json()) as { message?: string; priority?: boolean };
+      if (!response.ok) {
+        setError(body.message || "تعذر حفظ الأولوية.");
+        return;
+      }
+      const next = Boolean(body.priority);
+      patchCapturedRow(trackingNumber, (row) => ({
+        ...row,
+        review: row.review ? { ...row.review, priority: next } : row.review,
+        linkedProducts: (row.linkedProducts || []).map((product) => ({ ...product, priority: next })),
+      }));
+    } catch {
+      setError("تعذر حفظ الأولوية.");
+    } finally {
+      setPriorityBusy("");
     }
   }
 
@@ -1609,6 +1648,7 @@ export function MaintenanceClient({
             defectOther: product.defectOther || "",
             label: product.label || "صيانة",
             usage: product.usage || null,
+            priority: Boolean(product.priority || row.review?.priority),
           },
         }));
       }
@@ -1667,6 +1707,7 @@ export function MaintenanceClient({
             defectOther: product.defectOther || row.review?.defectOther || "",
             label: product.label || "صيانة",
             usage: product.usage || row.review?.usage || null,
+            priority: Boolean(product.priority || row.review?.priority),
           },
         }));
       }
@@ -1699,6 +1740,7 @@ export function MaintenanceClient({
             defectOther: row.review.defectOther || "",
             label: row.review.label,
             usage: row.review.usage,
+            priority: Boolean(row.review.priority || rowHasPriority(row)),
           },
         },
       ];
@@ -1829,6 +1871,9 @@ export function MaintenanceClient({
             rows={unsoldPanelRows}
             from={from}
             to={to}
+            canMarkPriority={canInspect}
+            onPriorityChange={(trackingNumber, priority) => void savePriority(trackingNumber, priority)}
+            priorityBusy={priorityBusy}
             onChanged={() => void load({ from, to, source: tab })}
           />
         ) : null}
@@ -1977,6 +2022,7 @@ export function MaintenanceClient({
                     <th className="border border-black/20 px-2 py-2">الفتح</th>
                     <th className="border border-black/20 px-2 py-2">التسليم</th>
                     <th className="border border-black/20 px-2 py-2">ملاحظة</th>
+                    <th className="border border-black/20 px-2 py-2">أولوية</th>
                     <th className="border border-black/20 px-2 py-2">الفحص</th>
                   </tr>
                 </thead>
@@ -2080,12 +2126,23 @@ export function MaintenanceClient({
                             {row.note ? "ملاحظة ✓" : "ملاحظة"}
                           </button>
                         </td>
+                        <td className="border border-black/20 px-2 py-2 text-center" onClick={(event) => event.stopPropagation()}>
+                          <label className="inline-flex cursor-pointer items-center justify-center gap-1 text-xs font-extrabold text-[#14213D]">
+                            <input
+                              type="checkbox"
+                              checked={rowHasPriority(row)}
+                              disabled={priorityBusy === row.trackingNumber}
+                              onChange={(event) => void savePriority(row.trackingNumber, event.target.checked)}
+                            />
+                            أولوية
+                          </label>
+                        </td>
                         <td className="border border-black/20 px-2 py-2">{row.review?.label || "—"}</td>
                       </tr>
                     ))
                   ) : (
                     <tr>
-                      <td colSpan={13} className="border border-black/20 px-3 py-6 text-center font-bold text-[#14213D]/60">
+                      <td colSpan={14} className="border border-black/20 px-3 py-6 text-center font-bold text-[#14213D]/60">
                         {loading ? "جارٍ التحميل…" : tabMissing || EMPTY_INSPECT[tab]}
                       </td>
                     </tr>
@@ -2280,6 +2337,7 @@ export function MaintenanceClient({
                 <th className="border border-black px-1 py-1">جديد/مستخدم</th>
                 <th className="border border-black px-1 py-1">الفتح</th>
                 <th className="border border-black px-1 py-1">التسليم</th>
+                <th className="border border-black px-1 py-1">أولوية</th>
                 <th className="border border-black px-1 py-1">الملاحظة</th>
               </tr>
             </thead>
@@ -2307,6 +2365,9 @@ export function MaintenanceClient({
                       ? formatCairoOrderDateTime(item.review.deliveredToMaintenanceAt).absolute
                       : ""}
                   </td>
+                  <td className="border border-black px-1 py-1 text-center font-extrabold">
+                    {rowHasPriority(item) ? "✓" : ""}
+                  </td>
                   <td className="border border-black px-1 py-1 whitespace-pre-wrap">{printMaintenanceNote(item)}</td>
                 </tr>
               ))}
@@ -2332,6 +2393,7 @@ export function MaintenanceClient({
                 <th className="border border-black px-1 py-1">اسم العميل</th>
                 <th className="border border-black px-1 py-1">موبايل العميل</th>
                 <th className="border border-black px-1 py-1">المنتجات</th>
+                <th className="border border-black px-1 py-1">أولوية</th>
               </tr>
             </thead>
             <tbody>
@@ -2346,6 +2408,9 @@ export function MaintenanceClient({
                     {item.phone || ""}
                   </td>
                   <td className="border border-black px-1 py-1">{item.product || ""}</td>
+                  <td className="border border-black px-1 py-1 text-center font-extrabold">
+                    {rowHasPriority(item) ? "✓" : ""}
+                  </td>
                 </tr>
               ))}
             </tbody>

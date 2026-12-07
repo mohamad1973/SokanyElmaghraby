@@ -703,6 +703,7 @@ model CsBostaReturnReview {
   gradedAt                    DateTime?
   outletAt                    DateTime?
   scrapAt                     DateTime?
+  priority                    Boolean   @default(false)
   updatedAt                   DateTime  @updatedAt
 }
 
@@ -739,6 +740,7 @@ model CsBostaReturnProduct {
   shelfAt                    DateTime?
   outletAt                   DateTime?
   scrapAt                    DateTime?
+  priority                   Boolean   @default(false)
   updatedAt                  DateTime  @updatedAt
 
   @@id([trackingNumber, productId])

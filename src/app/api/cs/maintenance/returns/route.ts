@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 
-import { maintenanceDbErrorMessage, saveBostaReturnReview } from "@/lib/cs/bosta-return-review";
+import { maintenanceDbErrorMessage, saveBostaReturnReview, saveReturnPriority } from "@/lib/cs/bosta-return-review";
 import {
   maintenanceVarianceReport,
   markReturnOpened,
@@ -187,6 +187,7 @@ export async function POST(request: Request) {
     usage?: string;
     destination?: string;
     note?: string;
+    priority?: boolean;
     grade?: string;
     techNote?: string;
     productName?: string;
@@ -264,6 +265,18 @@ export async function POST(request: Request) {
       const result = await saveReturnStaffNote(String(body?.trackingNumber || ""), String(body?.note || ""));
       if (!result.ok) return NextResponse.json({ message: result.message }, { status: 400 });
       return NextResponse.json({ note: result.note });
+    }
+
+    if (action === "priority") {
+      if (!(viewer.isMaintenance || viewer.isAdmin)) {
+        return NextResponse.json({ message: "غير مصرح." }, { status: 403 });
+      }
+      const result = await saveReturnPriority(
+        String(body?.trackingNumber || ""),
+        body?.priority === true || String(body?.priority) === "1",
+      );
+      if (!result.ok) return NextResponse.json({ message: result.message }, { status: 400 });
+      return NextResponse.json({ ok: true, priority: result.priority });
     }
 
     if (action === "grade") {

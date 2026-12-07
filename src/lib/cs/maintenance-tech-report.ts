@@ -23,6 +23,7 @@ export type TechReportRow = {
   first: boolean;
   second: boolean;
   scrap: boolean;
+  priority: boolean;
 };
 
 const KIND_LABEL: Record<string, string> = {
@@ -87,6 +88,7 @@ async function withTickets(
     first: row.first,
     second: row.second,
     scrap: row.scrap,
+    priority: row.priority,
   }));
 }
 
@@ -122,6 +124,7 @@ export async function getMaintenanceTechReport(fromYmdInput?: string, toYmdInput
       deliveredToMaintenanceAt: Date | string | null;
       gradedAt: Date | string | null;
       grade: string | null;
+      priority: number | bigint | boolean | null;
     }>
   >(
     `SELECT p.\`trackingNumber\`, p.\`productName\`,
@@ -132,9 +135,11 @@ export async function getMaintenanceTechReport(fromYmdInput?: string, toYmdInput
             COALESCE(c.\`source\`, '') AS source,
             COALESCE(p.\`usage\`, '') AS \`usage\`,
             c.\`confirmationId\` AS confirmationId,
-            p.\`deliveredToMaintenanceAt\`, p.\`gradedAt\`, p.\`grade\`
+            p.\`deliveredToMaintenanceAt\`, p.\`gradedAt\`, p.\`grade\`,
+            CASE WHEN COALESCE(p.\`priority\`, 0) = 1 OR COALESCE(r.\`priority\`, 0) = 1 THEN 1 ELSE 0 END AS priority
      FROM \`CsBostaReturnProduct\` p
      LEFT JOIN \`CsBostaReturnCapture\` c ON c.\`trackingNumber\` = p.\`trackingNumber\`
+     LEFT JOIN \`CsBostaReturnReview\` r ON r.\`trackingNumber\` = p.\`trackingNumber\`
      LEFT JOIN \`CsOrderConfirmation\` conf ON conf.\`id\` = c.\`confirmationId\`
      WHERE p.\`destination\` = 'maintenance'
        AND p.\`deliveredToMaintenanceAt\` IS NOT NULL
@@ -163,6 +168,7 @@ export async function getMaintenanceTechReport(fromYmdInput?: string, toYmdInput
     deliveredToMaintenanceAt: Date | string | null;
     gradedAt: Date | string | null;
     grade: string | null;
+    priority?: number | bigint | boolean | null;
   }): DraftRow {
     const grade = String(row.grade || "").trim();
     const trackingNumber = String(row.trackingNumber || "").trim();
@@ -185,6 +191,7 @@ export async function getMaintenanceTechReport(fromYmdInput?: string, toYmdInput
       first: grade === "first",
       second: grade === "second",
       scrap: grade === "scrap",
+      priority: Number(row.priority) === 1 || row.priority === true,
     };
   }
 
@@ -204,6 +211,7 @@ export async function getMaintenanceTechReport(fromYmdInput?: string, toYmdInput
         deliveredToMaintenanceAt: Date | string | null;
         gradedAt: Date | string | null;
         grade: string | null;
+        priority: number | bigint | boolean | null;
       }>
     >(
       `SELECT r.\`trackingNumber\`,
@@ -214,7 +222,7 @@ export async function getMaintenanceTechReport(fromYmdInput?: string, toYmdInput
               COALESCE(c.\`source\`, '') AS source,
               COALESCE(r.\`usage\`, '') AS \`usage\`,
               c.\`confirmationId\` AS confirmationId,
-              r.\`deliveredToMaintenanceAt\`, r.\`gradedAt\`, r.\`grade\`
+              r.\`deliveredToMaintenanceAt\`, r.\`gradedAt\`, r.\`grade\`, r.\`priority\`
        FROM \`CsBostaReturnReview\` r
        LEFT JOIN \`CsBostaReturnCapture\` c ON c.\`trackingNumber\` = r.\`trackingNumber\`
        LEFT JOIN \`CsOrderConfirmation\` conf ON conf.\`id\` = c.\`confirmationId\`
