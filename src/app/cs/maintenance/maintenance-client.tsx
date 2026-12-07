@@ -107,9 +107,24 @@ function productReviewOf(product: LinkedProduct): Review | null {
   };
 }
 
-function rowHasPriority(row: { review?: Review | null; linkedProducts?: LinkedProduct[] }) {
+function ticketHasPriority(row: { deskTicket?: DeskTicketBadge | null; deskTickets?: DeskTicketBadge[] }) {
+  const tickets = row.deskTickets?.length ? row.deskTickets : row.deskTicket ? [row.deskTicket] : [];
+  return tickets.some((ticket) => ticket.priority);
+}
+
+function rowHasPriority(row: {
+  review?: Review | null;
+  linkedProducts?: LinkedProduct[];
+  deskTicket?: DeskTicketBadge | null;
+  deskTickets?: DeskTicketBadge[];
+  source?: string;
+  origin?: string;
+  kind?: string;
+}) {
   if (row.review?.priority) return true;
-  return Boolean((row.linkedProducts || []).some((product) => product.priority));
+  if ((row.linkedProducts || []).some((product) => product.priority)) return true;
+  const unsold = row.origin === "unsold_stock" || row.source === "unsold_stock" || row.kind === "unsold";
+  return !unsold && ticketHasPriority(row);
 }
 
 function provisionalFromOrderItem(item: OrderItem): LinkedProduct {
@@ -163,6 +178,7 @@ type DeskTicketBadge = {
   statusLabel: string;
   wooOrderNumber: string;
   complaintNote?: string;
+  priority?: boolean;
 };
 
 function printMaintenanceNote(row: BostaRow) {
@@ -199,6 +215,7 @@ type DeskTicketDetail = {
   customerRequest: string;
   staffProposal: string;
   managementNote: string;
+  priority?: boolean;
   techSpecs: string;
   techNotes: string;
   inWarranty: boolean | null;
@@ -452,6 +469,9 @@ function DeskTicketModal({
             </p>
             {ticket.customerAddress ? <p className="text-xs text-[#14213D]/70">{ticket.customerAddress}</p> : null}
             {ticket.wooOrderNumber ? <p className="text-xs text-[#14213D]/70">أوردر مربوط #{ticket.wooOrderNumber}</p> : null}
+            {ticket.priority ? (
+              <p className="rounded-full bg-red-700 px-2 py-0.5 text-center text-[11px] font-extrabold text-white">أولوية</p>
+            ) : null}
             <p className="text-xs text-[#14213D]/70">
               {ticket.usageKind === "new" ? "جديد" : ticket.usageKind === "used" ? "مستخدم" : "بدون معاينة"}
               {ticket.visualKind === "broken" ? " · به كسر" : ticket.visualKind === "intact" ? " · سليم ظاهريًا" : ""}
@@ -1648,7 +1668,7 @@ export function MaintenanceClient({
             defectOther: product.defectOther || "",
             label: product.label || "صيانة",
             usage: product.usage || null,
-            priority: Boolean(product.priority || row.review?.priority),
+            priority: Boolean(product.priority || row.review?.priority || rowHasPriority(row)),
           },
         }));
       }
@@ -1707,7 +1727,7 @@ export function MaintenanceClient({
             defectOther: product.defectOther || row.review?.defectOther || "",
             label: product.label || "صيانة",
             usage: product.usage || row.review?.usage || null,
-            priority: Boolean(product.priority || row.review?.priority),
+            priority: Boolean(product.priority || row.review?.priority || rowHasPriority(row)),
           },
         }));
       }

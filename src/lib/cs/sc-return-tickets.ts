@@ -10,6 +10,7 @@ export type DeskTicketBadge = {
   statusLabel: string;
   wooOrderNumber: string;
   complaintNote: string;
+  priority: boolean;
 };
 
 type MatchRow = {
@@ -29,6 +30,7 @@ type TicketHit = {
   status: string;
   customerPhone: string;
   complaintNote: string | null;
+  priority: number | boolean | null;
 };
 
 function last10(value: string) {
@@ -91,6 +93,7 @@ function badgeOf(ticket: TicketHit): DeskTicketBadge {
     statusLabel: SC_TICKET_STATUS[ticket.status as keyof typeof SC_TICKET_STATUS] || ticket.status,
     wooOrderNumber: ticket.wooOrderNumber || "",
     complaintNote: String(ticket.complaintNote || "").trim(),
+    priority: Number(ticket.priority) === 1 || ticket.priority === true,
   };
 }
 
@@ -140,7 +143,7 @@ export async function attachDeskTicketsToReturns<T extends MatchRow>(
     }
     const tickets = await prisma.$queryRawUnsafe<TicketHit[]>(
       `SELECT t.id, t.wooOrderNumber, t.confirmationId, t.fulfillmentConfirmationId, t.waybillTracking, t.status,
-              t.complaintNote, cu.phone AS customerPhone
+              t.complaintNote, t.priority, cu.phone AS customerPhone
        FROM ScTicket t
        JOIN ScCustomer cu ON cu.id = t.customerId
        WHERE ${clauses.join(" OR ")}

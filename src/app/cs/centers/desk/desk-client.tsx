@@ -77,6 +77,7 @@ type Ticket = {
   fulfillmentConfirmationId: number | null;
   waybillCarrier: string;
   waybillTracking: string;
+  priority?: boolean;
   cashPayoutPath?: string;
   cashRefundAmount?: number | null;
   cashRefundShippingDeduct?: number | null;
@@ -340,6 +341,7 @@ function emptyForm() {
     staffProposal: initialNumberedNotes(""),
     confirmationId: null as number | null,
     wooOrderNumber: "",
+    priority: false,
   };
 }
 
@@ -368,6 +370,7 @@ function formFromTicket(ticket: Ticket, centerId: number | "") {
     staffProposal: initialNumberedNotes(ticket.staffProposal || ""),
     confirmationId: ticket.confirmationId,
     wooOrderNumber: ticket.wooOrderNumber || "",
+    priority: Boolean(ticket.priority),
   };
 }
 
@@ -849,6 +852,7 @@ export function ScDeskClient() {
                     className={`block w-full rounded-xl px-3 py-2 text-right text-sm font-bold ${selected?.id === row.id ? "bg-[#14213D] text-white" : "bg-[#F5F5F0]"}`}
                   >
                     {row.productName} · {row.statusLabel} · {row.centerName}
+                    {row.priority ? " · أولوية" : ""}
                     {row.cost != null ? ` · ${row.cost} ج.م` : ""}
                   </button>
                 ))}
@@ -861,7 +865,29 @@ export function ScDeskClient() {
             <div className="space-y-3 rounded-2xl bg-white p-4 shadow ring-1 ring-[#14213D]/10">
               <h2 className="font-extrabold text-[#14213D]">
                 {selected.productName} · {selected.statusLabel}
+                {selected.priority ? (
+                  <span className="mr-2 rounded-full bg-red-700 px-2 py-0.5 text-[11px] font-extrabold text-white">أولوية</span>
+                ) : null}
               </h2>
+              {access?.canInspect ? (
+                <label className="inline-flex items-center gap-2 text-sm font-extrabold text-[#14213D]">
+                  <input
+                    type="checkbox"
+                    className="size-4 accent-[#FCA311]"
+                    checked={Boolean(selected.priority)}
+                    disabled={loading}
+                    onChange={(event) =>
+                      void post(
+                        { action: "priority", ticketId: selected.id, priority: event.target.checked },
+                        event.target.checked ? "اتعلمت الأولوية." : "اتشالت الأولوية.",
+                      )
+                    }
+                  />
+                  أولوية
+                </label>
+              ) : selected.priority ? (
+                <p className="text-sm font-extrabold text-red-700">أولوية</p>
+              ) : null}
               <p className="text-xs font-bold text-[#14213D]/70">
                 {selected.usageKind === "new" ? "جديد" : selected.usageKind === "used" ? "مستخدم" : "بدون معاينة"} · {selected.visualKind === "broken" ? "به كسر" : selected.visualKind === "intact" ? "سليم ظاهريًا" : ""}
                 {selected.powerCut ? " · فاصل باور" : ""}
@@ -1353,6 +1379,15 @@ export function ScDeskClient() {
                     </option>
                   ))}
                 </select>
+              </label>
+              <label className="inline-flex items-center gap-2 text-sm font-extrabold text-[#14213D]">
+                <input
+                  type="checkbox"
+                  className="size-4 accent-[#FCA311]"
+                  checked={form.priority}
+                  onChange={(e) => setForm({ ...form, priority: e.target.checked })}
+                />
+                أولوية
               </label>
               <NumberedNotesField
                 value={form.staffProposal}

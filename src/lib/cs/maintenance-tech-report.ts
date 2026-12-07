@@ -72,8 +72,15 @@ async function withTickets(
       confirmationId: row.confirmationId,
     })),
   );
-  const ticketByTrack = new Map(attached.map((row) => [row.trackingNumber, Boolean(row.deskTicket)]));
-  return rows.map((row) => ({
+  const ticketByTrack = new Map(attached.map((row) => [row.trackingNumber, row]));
+  return rows.map((row) => {
+    const attachedRow = ticketByTrack.get(row.trackingNumber);
+    const tickets = attachedRow?.deskTickets?.length
+      ? attachedRow.deskTickets
+      : attachedRow?.deskTicket
+        ? [attachedRow.deskTicket]
+        : [];
+    return {
     trackingNumber: row.trackingNumber,
     wooOrderNumber: row.wooOrderNumber,
     productName: row.productName,
@@ -82,14 +89,15 @@ async function withTickets(
     originLabel: row.originLabel,
     usageLabel: row.usageLabel,
     unsold: row.unsold,
-    hasTicket: ticketByTrack.get(row.trackingNumber) || false,
+    hasTicket: Boolean(attachedRow?.deskTicket),
     receivedAt: row.receivedAt,
     gradedAt: row.gradedAt,
     first: row.first,
     second: row.second,
     scrap: row.scrap,
-    priority: row.priority,
-  }));
+    priority: row.priority || (!row.unsold && tickets.some((ticket) => ticket.priority)),
+    };
+  });
 }
 
 export async function getMaintenanceTechReport(fromYmdInput?: string, toYmdInput?: string) {

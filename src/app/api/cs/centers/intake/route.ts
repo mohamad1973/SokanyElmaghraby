@@ -19,6 +19,7 @@ import {
   receiveScTicket,
   requestScRefund,
   saveScIntake,
+  saveScTicketPriority,
   saveScQuote,
   searchScCustomer,
   createScTicketWaybill,
@@ -98,6 +99,7 @@ export async function POST(request: Request) {
     staffProposal?: string;
     confirmationId?: number | null;
     wooOrderNumber?: string;
+    priority?: boolean;
     carrier?: "bosta" | "sayed_temima" | "eid" | "momen";
     monaCourierId?: number | null;
     techSpecs?: string;
@@ -154,9 +156,21 @@ export async function POST(request: Request) {
       staffProposal: body.staffProposal,
       confirmationId: body.confirmationId,
       wooOrderNumber: body.wooOrderNumber,
+      priority: Boolean(body.priority),
     });
     if (!saved.ok) return NextResponse.json({ message: saved.message }, { status: 400 });
     return NextResponse.json({ ok: true, id: saved.id });
+  }
+
+  if (action === "priority") {
+    const saved = await saveScTicketPriority(
+      ctx.access,
+      ctx.agentId,
+      Number(body.ticketId),
+      body.priority === true || String(body.priority) === "1",
+    );
+    if (!saved.ok) return NextResponse.json({ message: saved.message }, { status: 400 });
+    return NextResponse.json({ ok: true, priority: saved.priority });
   }
 
   if (action === "quote") {

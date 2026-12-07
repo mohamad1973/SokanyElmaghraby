@@ -114,6 +114,7 @@ type TicketRow = {
   fulfillmentConfirmationId: number | null;
   waybillCarrier: string | null;
   waybillTracking: string | null;
+  priority: number | boolean | null;
   cashPayoutPath: string | null;
   cashRefundAmount: number | string | null;
   cashRefundShippingDeduct: number | string | null;
@@ -216,6 +217,7 @@ function mapTicket(
     fulfillmentConfirmationId: row.fulfillmentConfirmationId == null ? null : Number(row.fulfillmentConfirmationId),
     waybillCarrier: row.waybillCarrier || "",
     waybillTracking: row.waybillTracking || "",
+    priority: Number(row.priority) === 1 || row.priority === true,
     cashPayoutPath: row.cashPayoutPath || "",
     cashRefundAmount: row.cashRefundAmount == null ? null : Number(row.cashRefundAmount),
     cashRefundShippingDeduct:
@@ -255,7 +257,7 @@ const TICKET_SELECT = `
   t.defectOther, t.techSpecs, t.inWarranty, t.partAvailable, t.chargeType, t.cost, t.durationText, t.techNotes,
   t.refundKind, t.refundReason, t.hqDecision, t.hqNote, t.hqDecidedAt, t.complaintNote, t.customerRequest,
   t.staffProposal, t.managementNote, t.confirmationId, t.wooOrderNumber, t.fulfillmentConfirmationId,
-  t.waybillCarrier, t.waybillTracking, t.cashPayoutPath, t.cashRefundAmount, t.cashRefundShippingDeduct,
+  t.waybillCarrier, t.waybillTracking, t.priority, t.cashPayoutPath, t.cashRefundAmount, t.cashRefundShippingDeduct,
   t.cashRefundNet, t.cashRefundToPhone, t.cashRefundToMethod, t.cashRefundInstapayName,
   t.cashRefundCustomerName, t.cashRefundStatus, t.cashRefundRequestedAt, t.cashRefundPaidAt,
   t.cashRefundPaidByAgentId, t.cashRefundNote, t.cashRefundReturnNumber, t.cashRefundCustomerCode,
@@ -450,6 +452,7 @@ export async function saveScIntake(
     staffProposal?: string;
     confirmationId?: number | null;
     wooOrderNumber?: string;
+    priority?: boolean;
   },
 ) {
   if (!access.canInspect) return { ok: false as const, message: "غير مصرح بالاستقبال." };
@@ -481,8 +484,8 @@ export async function saveScIntake(
       customerId, centerId, agentId, wooProductId, productName, productCode, purchaseSource, purchaseSourceNote,
       purchaseDate, usageKind, visualKind, powerCut, defects, defectOther, techSpecs, durationText, techNotes,
       refundReason, hqNote, complaintNote, customerRequest, staffProposal, managementNote, confirmationId, wooOrderNumber,
-      waybillCarrier, waybillTracking, status, createdAt, updatedAt
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '', '', '', '', '', ?, ?, ?, '', ?, ?, '', '', 'intake', NOW(3), NOW(3))`,
+      waybillCarrier, waybillTracking, priority, status, createdAt, updatedAt
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '', '', '', '', '', ?, ?, ?, '', ?, ?, '', '', ?, 'intake', NOW(3), NOW(3))`,
     customer.id,
     centerId,
     agentId,
@@ -502,6 +505,7 @@ export async function saveScIntake(
     String(input.staffProposal || "").trim(),
     Number.isInteger(confirmationId) && confirmationId > 0 ? confirmationId : null,
     String(input.wooOrderNumber || "").slice(0, 64),
+    input.priority ? 1 : 0,
   );
   const created = await prisma.$queryRawUnsafe<Array<{ id: number }>>(
     `SELECT id FROM ScTicket WHERE customerId = ? AND centerId = ? ORDER BY id DESC LIMIT 1`,
@@ -524,6 +528,26 @@ export async function saveScIntake(
   }
   await addEvent(ticketId, "intake", `استقبال ${productName}`, agentId);
   return { ok: true as const, id: ticketId, customerId: customer.id };
+}
+
+export async function saveScTicketPriority(
+  access: ScAccess,
+  agentId: number,
+  ticketId: number,
+  priority: boolean,
+) {
+  if (!access.canInspect) return { ok: false as const, message: "غير مصرح بالاستقبال." };
+  const loaded = await loadScTicket(access, ticketId);
+  if (!loaded.ok) return loaded;
+  const prisma = getPrismaClient();
+  if (!prisma) return { ok: false as const, message: "قاعدة البيانات غير متصلة." };
+  await prisma.$executeRawUnsafe(
+    `UPDATE ScTicket SET priority = ?, updatedAt = NOW(3) WHERE id = ?`,
+    priority ? 1 : 0,
+    ticketId,
+  );
+  await addEvent(ticketId, "priority", priority ? "تعليم أولوية" : "شيل الأولوية", agentId);
+  return { ok: true as const, priority };
 }
 
 export async function saveScQuote(
