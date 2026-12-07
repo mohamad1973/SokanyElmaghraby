@@ -63,6 +63,19 @@ export async function requestDepositApproval(input: {
   }
 
   const amount = parseDepositAmount(input.depositAmount);
+  const storedAmount = parseDepositAmount((row as { depositAmount?: unknown }).depositAmount);
+  if (
+    current === "approved" &&
+    amount != null &&
+    storedAmount != null &&
+    Math.abs(storedAmount - amount) < 0.001
+  ) {
+    return {
+      ok: true as const,
+      status: "approved" as const,
+      message: "الديبوزت معتمد بالفعل.",
+    };
+  }
   const proofUrl = String(input.depositProofUrl || "").trim() || null;
   const paidAtRaw = String(input.depositPaidAt || "").trim();
   const paidAt = paidAtRaw ? new Date(paidAtRaw) : null;

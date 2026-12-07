@@ -516,6 +516,7 @@
 
 | الموضوع | ماذا فُعل | Commit / ملفات |
 |---------|-----------|----------------|
+| ديبوزت معتمد من أول موافقة | الحفظ النهائي يقرأ قرار الديبوزت من السيرفر؛ الموافقة لا ترجع معلّقة؛ إعادة طلب بنفس المبلغ لا تلغي الاعتماد؛ الكارت يعرض المتبقي بعد الديبوزت | `call-sheet.tsx`, `deposit-approvals.ts`, `confirmations.ts`, `deposit-approval` API |
 | إصلاح مطابقة بوسطة في تحليلات المبيعات | بحث الشحنات المسلَّمة بـ stateCodes نصي وتصفح page/limit مع نافذة updatedAt ثم فلتر تاريخ التسليم بتوقيت القاهرة؛ التقرير يعرض أرقام CS أولاً ثم يستبدلها بعد المطابقة؛ لا تُعرض مطابقة CS صفر كأنها نتيجة مكتملة | `bosta-client.ts`, `customer-sales-analytics.ts`, `customer-sales-analytics-client.tsx`, `customer-sales-analytics` API |
 | مصروف شحن تميمة وتأكيد عيد | كشف الشهر يعرض مصروف الشحن؛ عيد يؤكد شحن عادي 75 أو مميز 100؛ سيد تميمة يرى الرصيد والشارة للاطلاع فقط | `temima-balance.ts`, `temima-balance-month.ts`, `mona-client.tsx`, `temima-settlement-client.tsx`, `temima-balance` API |
 | طباعة مدفوعات للعملاء | يوم العرض الواحد يطبع صفوف الجدول الظاهرة؛ اليوم الفاضي يظهر رسالة على الشاشة بدل ورقة عنوان فقط؛ معاينة الطباعة تستنى جاهزية النافذة | `cash-payout-report-client.tsx`, `maintenance-panels.tsx` |

@@ -529,11 +529,20 @@ export function CsCallSheet({
     if (s === "pending" || s === "approved" || s === "rejected") return s;
     return initialDepositPaid ? "approved" : "none";
   });
+  const depositDecisionLockRef = useRef<"approved" | "rejected" | null>(
+    String(initialDepositApprovalStatus || "").trim().toLowerCase() === "approved" || initialDepositPaid
+      ? "approved"
+      : String(initialDepositApprovalStatus || "").trim().toLowerCase() === "rejected"
+        ? "rejected"
+        : null,
+  );
   // Live sync: first admin approve must update the open sheet without remount/second request.
   useEffect(() => {
     function applyDepositDecision(status: string, amount?: number | null) {
       const next = String(status || "").trim().toLowerCase();
       if (next !== "pending" && next !== "approved" && next !== "rejected" && next !== "none") return;
+      if ((next === "pending" || next === "none") && depositDecisionLockRef.current) return;
+      if (next === "approved" || next === "rejected") depositDecisionLockRef.current = next;
       setDepositApprovalStatus((prev) => {
         if (prev !== next && next === "approved") setMessage("تمت الموافقة على الديبوزت.");
         if (prev !== next && next === "rejected") setMessage("تم رفض الديبوزت.");
@@ -565,7 +574,7 @@ export function CsCallSheet({
         const status = String(data.depositApprovalStatus || "").trim().toLowerCase();
         if (status === "approved" || status === "rejected") {
           applyDepositDecision(status, data.depositAmount);
-        } else if (status === "pending" || status === "none") {
+        } else if ((status === "pending" || status === "none") && !depositDecisionLockRef.current) {
           setDepositApprovalStatus(status);
         }
       } catch {
@@ -581,9 +590,9 @@ export function CsCallSheet({
     document.addEventListener("visibilitychange", onVisible);
 
     let timer: ReturnType<typeof setInterval> | null = null;
-    if (depositApprovalStatus === "pending") {
+    if (depositApprovalStatus === "pending" && !depositDecisionLockRef.current) {
       void pullDepositStatus();
-      timer = setInterval(() => void pullDepositStatus(), 12_000);
+      timer = setInterval(() => void pullDepositStatus(), 4_000);
     }
 
     return () => {
@@ -688,6 +697,12 @@ export function CsCallSheet({
         ? "مدفوع بالكامل"
         : "مدفوع جزئي"
       : null;
+  const approvedDepositAmount =
+    depositApprovalStatus === "approved" && Number.isFinite(typedDeposit) && typedDeposit > 0
+      ? Math.min(adjustedTotal, typedDeposit)
+      : 0;
+  const collectibleTotal = Math.max(0, adjustedTotal - approvedDepositAmount);
+  const displayOrderValue = approvedDepositAmount > 0 ? collectibleTotal : signedDelta === 0 ? snapshot?.total : adjustedTotal;
   // After save: keep recorded fields editable for all carriers (incl. Bosta).
   // Only freeze when Temima sheet is locked for non-admins.
   const lockRecorded = showFollowUp && sheetLockedForViewer;
@@ -820,19 +835,49 @@ export function CsCallSheet({
 
     const to = parseDepositToKey(depositToKey);
 
+    let liveDepositStatus = depositApprovalStatus;
+    let liveDepositAmount = Number(depositAmount.replace(/,/g, "").trim());
     if (finalize && !failContact && !cancelOrder && !showFollowUp) {
-      const typedDeposit = Number(depositAmount.replace(/,/g, "").trim());
-      const hasDeposit = depositAmount.trim() !== "" && Number.isFinite(typedDeposit) && typedDeposit > 0;
+      try {
+        const liveRes = await fetch(`/api/cs/confirmations/${confirmationId}`, { cache: "no-store" });
+        if (liveRes.ok) {
+          const live = (await liveRes.json()) as {
+            depositApprovalStatus?: string | null;
+            depositAmount?: number | null;
+          };
+          const liveStatus = String(live.depositApprovalStatus || "").trim().toLowerCase();
+          if (liveStatus === "approved" || liveStatus === "rejected" || liveStatus === "pending" || liveStatus === "none") {
+            liveDepositStatus = liveStatus;
+            if (liveStatus === "approved" || liveStatus === "rejected") {
+              depositDecisionLockRef.current = liveStatus;
+            }
+            setDepositApprovalStatus(liveStatus);
+          }
+          if (live.depositAmount != null && Number.isFinite(Number(live.depositAmount))) {
+            liveDepositAmount = Number(live.depositAmount);
+            if (depositAmount.trim() === "") setDepositAmount(String(live.depositAmount));
+          }
+        }
+      } catch {
+        // Keep the local decision if the live read fails; the server still checks approval.
+      }
+      const typedDepositNow = Number(depositAmount.replace(/,/g, "").trim());
+      const hasDeposit =
+        (depositAmount.trim() !== "" && Number.isFinite(typedDepositNow) && typedDepositNow > 0) ||
+        (liveDepositStatus === "approved" && Number.isFinite(liveDepositAmount) && liveDepositAmount > 0);
       if (hasDeposit) {
-        const approvedAmount = Number(initialDepositAmount);
+        const typedForMatch =
+          depositAmount.trim() !== "" && Number.isFinite(typedDepositNow) && typedDepositNow > 0
+            ? typedDepositNow
+            : liveDepositAmount;
         const matchesApproved =
-          depositApprovalStatus === "approved" &&
-          Number.isFinite(approvedAmount) &&
-          Math.abs(approvedAmount - typedDeposit) < 0.001;
+          liveDepositStatus === "approved" &&
+          Number.isFinite(liveDepositAmount) &&
+          Math.abs(liveDepositAmount - typedForMatch) < 0.001;
         if (!matchesApproved) {
           setSaving(false);
           setMessage(
-            depositApprovalStatus === "approved"
+            liveDepositStatus === "approved"
               ? "اطلب الموافقة على قيمة الديبوزت الجديدة."
               : "لا يُحفظ الأوردر قبل موافقة الديبوزت.",
           );
@@ -871,7 +916,12 @@ export function CsCallSheet({
         failReason: failContact ? "لم يرد" : cancelOrder ? cancelReasonTrimmed : undefined,
         trackingNumber,
         waybillPrinted,
-        depositAmount: depositAmount.trim() === "" ? null : depositAmount.trim(),
+        depositAmount:
+          depositAmount.trim() !== ""
+            ? depositAmount.trim()
+            : liveDepositStatus === "approved" && Number.isFinite(liveDepositAmount) && liveDepositAmount > 0
+              ? String(liveDepositAmount)
+              : null,
         depositPayMethod: depositPayMethod || null,
         depositFromNumber: depositFromNumber.trim() || null,
         depositInstapayName: depositPayMethod === "instapay" ? depositInstapayName.trim() || null : null,
@@ -1633,12 +1683,19 @@ export function CsCallSheet({
                     depositProofUrl: null,
                   }),
                 });
-                const data = (await res.json()) as { message?: string };
+                const data = (await res.json()) as { message?: string; status?: string };
                 setRequestingApproval(false);
                 if (!res.ok) {
                   setMessage(data.message || "تعذر إرسال طلب الموافقة.");
                   return;
                 }
+                if (String(data.status || "").trim().toLowerCase() === "approved") {
+                  depositDecisionLockRef.current = "approved";
+                  setDepositApprovalStatus("approved");
+                  setMessage(data.message || "الديبوزت معتمد بالفعل.");
+                  return;
+                }
+                depositDecisionLockRef.current = null;
                 setDepositApprovalStatus("pending");
                 setMessage("تم إرسال طلب الموافقة للأدمن.");
               })();
@@ -1966,9 +2023,9 @@ export function CsCallSheet({
             <span className="rounded-xl bg-white/20 px-4 py-2 text-sm font-extrabold text-white/70">لا يوجد رقم</span>
           )}
           <span className="rounded bg-[#FCA311] px-2 py-0.5 font-extrabold text-black">
-            {signedDelta === 0
-              ? snapshot?.total
-              : adjustedTotal.toLocaleString("en-US", { maximumFractionDigits: 2 })}{" "}
+            {typeof displayOrderValue === "number"
+              ? displayOrderValue.toLocaleString("en-US", { maximumFractionDigits: 2 })
+              : displayOrderValue}{" "}
             {snapshot?.currency || "EGP"}
           </span>
           {depositPayLabel ? (
@@ -2236,10 +2293,18 @@ export function CsCallSheet({
               ج.م
             </span>
           </p>
+          {approvedDepositAmount > 0 ? (
+            <p className="flex justify-between gap-2">
+              <span>إجمالي البضاعة</span>
+              <span>
+                {snapshot?.total} {snapshot?.currency || "EGP"}
+              </span>
+            </p>
+          ) : null}
           <p className="flex justify-between gap-2">
             <span>قيمة الأوردر</span>
             <span>
-              {snapshot?.total} {snapshot?.currency || "EGP"}
+              {approvedDepositAmount > 0 ? collectibleTotal : snapshot?.total} {snapshot?.currency || "EGP"}
             </span>
           </p>
         </div>

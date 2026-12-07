@@ -45,5 +45,9 @@ export async function POST(request: Request, context: Context) {
     return NextResponse.json({ message: result.message }, { status: 400 });
   }
 
-  return NextResponse.json({ ok: true, status: result.status });
+  return NextResponse.json({
+    ok: true,
+    status: result.status,
+    message: "message" in result ? result.message : undefined,
+  });
 }

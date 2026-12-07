@@ -1824,9 +1824,19 @@ export async function saveCsConfirmation(input: {
       : (typed.trackingNumber ?? null);
   const nextWaybill =
     input.waybillPrinted !== undefined ? Boolean(input.waybillPrinted) : Boolean(typed.waybillPrinted);
+  const storedApprovedDeposit =
+    String(typed.depositApprovalStatus || "")
+      .trim()
+      .toLowerCase() === "approved"
+      ? parseDepositAmount(typed.depositAmount)
+      : null;
+  const incomingDepositAmount =
+    input.depositAmount !== undefined ? parseDepositAmount(input.depositAmount) : undefined;
   const nextDepositAmount =
-    input.depositAmount !== undefined
-      ? parseDepositAmount(input.depositAmount)
+    incomingDepositAmount !== undefined
+      ? incomingDepositAmount == null && storedApprovedDeposit != null && storedApprovedDeposit > 0
+        ? storedApprovedDeposit
+        : incomingDepositAmount
       : parseDepositAmount(typed.depositAmount);
   const nextDepositPaid =
     input.depositPaid !== undefined ? Boolean(input.depositPaid) : Boolean(typed.depositPaid);
