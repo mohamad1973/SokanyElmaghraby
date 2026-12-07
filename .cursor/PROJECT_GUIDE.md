@@ -103,6 +103,7 @@
 | قائمة الانتظار | `/cs` |
 | شيت سيد تميمة (متأخرة فور القفل: مؤجل / لم يسجل) | `/cs/temima` |
 | رصيد تميمة | `/cs/settlement/temima-balance` |
+| قيمة شحن أوردرات تميمة | `/cs/settlement/temima-shipping` |
 | تقرير مرتجعات تميمة | `/cs/settlement/returns` |
 | تقارير (رقابة عامة + تأكيدات منزل) | `/cs/reports` · `/cs/reports?tab=home-confirm` |
 | التحويلات (مخزون + حد طلب) | `/cs/transfers` |
@@ -517,6 +518,7 @@
 
 | الموضوع | ماذا فُعل | Commit / ملفات |
 |---------|-----------|----------------|
+| قيمة شحن أوردرات تميمة | أوردراتي عند عيد لأوردراته فقط؛ تاب قيمة شحن أوردرات تحت الحسابات فيه المنتجات والعدد وقيمة الأوردر؛ عيد يعلّم كبير = 100 وغير معلّم = 75؛ الأدمن والشحن والمشرف للاطلاع | `cs-shell.tsx`, `temima-shipping`, `mona-client.tsx`, `temima-shipping-value.ts` |
 | إلغاء تصفية تميمة وشحن 75/100 | تاب التصفية القديمة اتشال؛ رصيد تميمة فضل زي ما هو؛ المهام الأساسية اتخفت من حساب سيد تميمة؛ عيد يعلّم شيك بوكس كبير فقط؛ سيد والكارت يعرضوا 75 أو 100 | `cs-shell.tsx`, `settlement/page.tsx`, `mona-client.tsx`, `call-sheet.tsx`, `temima-settlement.ts` |
 | ديبوزت معتمد من أول موافقة | الحفظ النهائي يقرأ قرار الديبوزت من السيرفر؛ الموافقة لا ترجع معلّقة؛ إعادة طلب بنفس المبلغ لا تلغي الاعتماد؛ الكارت يعرض المتبقي بعد الديبوزت | `call-sheet.tsx`, `deposit-approvals.ts`, `confirmations.ts`, `deposit-approval` API |
 | إصلاح مطابقة بوسطة في تحليلات المبيعات | بحث الشحنات المسلَّمة بـ stateCodes نصي وتصفح page/limit مع نافذة updatedAt ثم فلتر تاريخ التسليم بتوقيت القاهرة؛ التقرير يعرض أرقام CS أولاً ثم يستبدلها بعد المطابقة؛ لا تُعرض مطابقة CS صفر كأنها نتيجة مكتملة | `bosta-client.ts`, `customer-sales-analytics.ts`, `customer-sales-analytics-client.tsx`, `customer-sales-analytics` API |

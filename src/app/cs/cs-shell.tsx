@@ -1427,6 +1427,9 @@ function CsHeader() {
     !isAdmin;
   const isTransfersOnly = isTransfers && !canSeeOrders && !isShipping;
   const canSettlement = isShipping || isSupervisor || isAdmin;
+  const eidName = agentName.replace(/\s+/g, "");
+  const isEidCourier = isMonaCourier && eidName.includes("عيد") && !eidName.includes("بورسعيد");
+  const canTemimaShippingValue = canSettlement || isEidCourier;
   const canTransfers = isTransfers || isSupervisor || isAdmin || Boolean(session?.user?.csCanAccessTransfers);
   const showOrdersQueue = (roles.length ? canSeeOrders : !isTransfersOnly && !isShipping) || isCourierSupervisor;
   const canBosta = isAdmin || (isSupervisor && !isCourierSupervisor);
@@ -1571,6 +1574,16 @@ function CsHeader() {
             href: "/cs/settlement/temima-balance",
             label: "رصيد تميمة",
             active: pathname.startsWith("/cs/settlement/temima-balance"),
+          },
+        ]
+      : []),
+    ...(canTemimaShippingValue
+      ? [
+          {
+            id: "temima-shipping",
+            href: "/cs/settlement/temima-shipping",
+            label: "قيمة شحن أوردرات",
+            active: pathname.startsWith("/cs/settlement/temima-shipping"),
           },
         ]
       : []),
