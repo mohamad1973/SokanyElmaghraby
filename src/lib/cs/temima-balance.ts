@@ -120,9 +120,21 @@ export async function ensureTemimaBalanceTables() {
   }
 }
 
+async function backfillOpenApprovedDiscountIssues() {
+  const prisma = getPrismaClient();
+  if (!prisma) return;
+  const weeks = await prisma.$queryRawUnsafe<Array<{ id: number }>>(
+    `SELECT id FROM CsTemimaBalanceWeek WHERE status <> 'closed' ORDER BY sundayYmd ASC`,
+  );
+  for (const week of weeks) {
+    await backfillApprovedDiscountIssues(Number(week.id));
+  }
+}
+
 /** Rebuild open-period openings and totals so monthly and weekly screens match. */
 export async function refreshTemimaBalanceLedger() {
   await ensureTemimaBalanceTables();
+  await backfillOpenApprovedDiscountIssues();
   await rebuildTemimaBalanceCarry();
 }
 
@@ -633,6 +645,73 @@ async function liftDiscountedIssueAmounts(weekId: number) {
   }
 }
 
+/** Open weeks: insert sheet orders whose approved discount left them out of the ledger. */
+async function backfillApprovedDiscountIssues(weekId: number) {
+  const prisma = getPrismaClient();
+  if (!prisma) return;
+  const weekRows = await prisma.$queryRawUnsafe<
+    Array<{ sundayYmd: string; saturdayYmd: string; status: string }>
+  >(`SELECT sundayYmd, saturdayYmd, status FROM CsTemimaBalanceWeek WHERE id = ? LIMIT 1`, weekId);
+  const week = weekRows[0];
+  if (!week || week.status === "closed") return;
+  const sunday = ymdText(week.sundayYmd);
+  const saturday = ymdText(week.saturdayYmd);
+  if (!isYmd(sunday) || !isYmd(saturday)) return;
+
+  const dayMap = await sayedSheetDayMap(sunday, saturday);
+  const ids = [...dayMap.keys()];
+  if (!ids.length) return;
+
+  const orders = await prisma.csOrderConfirmation.findMany({
+    where: { id: { in: ids } },
+    select: {
+      id: true,
+      wooOrderNumber: true,
+      customerSnapshot: true,
+      depositAmount: true,
+      depositPaid: true,
+      depositApprovalStatus: true,
+      orderTotalDelta: true,
+      discountApprovalStatus: true,
+    },
+  });
+  const discounted = orders.filter((order) => temimaApprovedDiscountOf(order) > 0);
+  if (!discounted.length) return;
+
+  const discountIds = discounted.map((order) => order.id);
+  const existing = await prisma.$queryRawUnsafe<Array<{ confirmationId: number | null }>>(
+    `SELECT confirmationId FROM CsTemimaBalanceMovement
+     WHERE kind = 'issue' AND confirmationId IN (${discountIds.join(",")})`,
+  );
+  const have = new Set(existing.map((row) => Number(row.confirmationId || 0)).filter((id) => id > 0));
+  const overrides = await settlementDepositOverrides(discountIds);
+
+  for (const order of discounted) {
+    if (have.has(order.id)) continue;
+    const amount = preDiscountGoodsOf({
+      ...order,
+      settlementDepositOverride: overrides.get(order.id) ?? null,
+    });
+    if (amount <= 0) continue;
+    const sheetDay = dayMap.get(order.id) || sunday;
+    try {
+      await prisma.$executeRawUnsafe(
+        `INSERT INTO CsTemimaBalanceMovement
+          (weekId, kind, amount, confirmationId, wooOrderNumber, sheetDay)
+         VALUES (?, 'issue', ?, ?, ?, ?)`,
+        weekId,
+        amount,
+        order.id,
+        order.wooOrderNumber,
+        sheetDay,
+      );
+      have.add(order.id);
+    } catch {
+      // unique race — ignore
+    }
+  }
+}
+
 async function refreshWeekTotals(weekId: number) {
   const prisma = getPrismaClient();
   if (!prisma) return null;
@@ -1057,7 +1136,7 @@ export async function loadTemimaBalanceWeek(weekStartInput?: string) {
   const week = await getOrCreateTemimaBalanceWeek(weekStartInput);
   if (!week.ok) return week;
 
-  // Auto-sync only when the week has no issue lines yet (first open). Otherwise wait for the button.
+  // Auto-sync ordinary sheet orders only on first open. Approved-discount gaps are filled by the ledger refresh below.
   const issueCount = await prisma.$queryRawUnsafe<Array<{ c: unknown }>>(
     `SELECT COUNT(*) AS c FROM CsTemimaBalanceMovement WHERE weekId = ? AND kind = 'issue'`,
     week.weekId,
@@ -1076,7 +1155,7 @@ export async function loadTemimaBalanceWeek(weekStartInput?: string) {
     }
   }
 
-  await rebuildTemimaBalanceCarry();
+  await refreshTemimaBalanceLedger();
 
   const header = await prisma.$queryRawUnsafe<
     Array<{
