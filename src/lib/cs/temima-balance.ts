@@ -3,6 +3,8 @@ import "server-only";
 import { ensureCsTables } from "@/lib/cs/agents";
 import {
   cairoTodayYmd,
+  hasWaybillTotal,
+  parseMoneyAmount,
   waybillOrSettlementCollectSplit,
 } from "@/lib/cs/order-window";
 import {
@@ -132,9 +134,62 @@ export function resolveTemimaBalanceWeekBounds(weekStartInput?: string) {
 
 export type TemimaIssueCollect = {
   deposit: number;
+  discount: number;
   isLarge: boolean;
   disposition: string;
 };
+
+type TemimaDiscountRow = {
+  customerSnapshot: unknown;
+  depositAmount: unknown;
+  depositPaid: boolean | null;
+  depositApprovalStatus?: string | null;
+  orderTotalDelta?: unknown;
+  discountApprovalStatus?: string | null;
+  settlementDepositOverride?: unknown;
+};
+
+export function temimaApprovedDiscountOf(row: {
+  orderTotalDelta?: unknown;
+  discountApprovalStatus?: string | null;
+}) {
+  const approved = String(row.discountApprovalStatus || "").toLowerCase() === "approved";
+  const delta = Number(row.orderTotalDelta);
+  if (!approved || !Number.isFinite(delta) || delta >= 0) return 0;
+  return money(Math.abs(delta));
+}
+
+/** True when collect goods already sit after the approved discount. */
+function collectAlreadyPostDiscount(row: TemimaDiscountRow, post: number, discount: number) {
+  const snap = (row.customerSnapshot || {}) as {
+    waybillTotal?: unknown;
+    wooTotal?: unknown;
+    total?: unknown;
+  };
+  // No waybill: the sheet split applies the approved delta itself.
+  if (!hasWaybillTotal(snap)) return true;
+  const waybill = parseMoneyAmount(snap.waybillTotal);
+  const woo = parseMoneyAmount(snap.wooTotal ?? snap.total);
+  if (waybill === 0 && discount > 0 && (post <= 0.02 || (woo > 0 && discount + 0.02 >= woo))) return true;
+  if (woo > 0 && waybill + 0.02 < woo) return true;
+  // Waybill still at the original order value: goodsValueOf did not subtract the discount.
+  return false;
+}
+
+function preDiscountGoodsOf(row: TemimaDiscountRow) {
+  const post = goodsValueOf(row);
+  const discount = temimaApprovedDiscountOf(row);
+  if (discount <= 0) return post;
+  if (!collectAlreadyPostDiscount(row, post, discount)) return post;
+  const restored = money(post + discount);
+  const snap = (row.customerSnapshot || {}) as { wooTotal?: unknown; total?: unknown };
+  const woo = parseMoneyAmount(snap.wooTotal ?? snap.total);
+  return money(Math.max(restored, woo > 0 ? woo : 0));
+}
+
+function balanceDepositOf(baseDeposit: number, discount: number, issued: number) {
+  return Math.min(Math.max(0, money(issued)), Math.max(0, money(baseDeposit) + Math.max(0, money(discount))));
+}
 
 async function settlementDepositOverrides(ids: number[]) {
   const prisma = getPrismaClient();
@@ -215,8 +270,11 @@ export async function temimaIssueCollectByConfirmation(ids: number[]) {
     const closed = String(line?.week.status || "") === "closed";
     const frozen = Number(line?.depositAmount);
     const deposit = closed && Number.isFinite(frozen) ? Math.max(0, frozen) : money(live.deposit);
+    const discount = order ? temimaApprovedDiscountOf(order) : 0;
+    const issued = order ? preDiscountGoodsOf({ ...order, settlementDepositOverride: overrides.get(id) ?? null }) : 0;
     map.set(id, {
-      deposit: money(deposit),
+      deposit: balanceDepositOf(deposit, discount, issued > 0 ? issued : deposit + discount),
+      discount,
       isLarge: Boolean(collectLine?.isLarge),
       disposition: String(collectLine?.disposition || line?.disposition || ""),
     });
@@ -535,6 +593,46 @@ async function rebuildTemimaBalanceCarry() {
   }
 }
 
+async function liftDiscountedIssueAmounts(weekId: number) {
+  const prisma = getPrismaClient();
+  if (!prisma) return;
+  const rows = await prisma.$queryRawUnsafe<Array<{ id: number; confirmationId: number | null; amount: unknown }>>(
+    `SELECT id, confirmationId, amount FROM CsTemimaBalanceMovement WHERE weekId = ? AND kind = 'issue'`,
+    weekId,
+  );
+  const ids = rows.map((row) => Number(row.confirmationId || 0)).filter((id) => id > 0);
+  if (!ids.length) return;
+  const orders = await prisma.csOrderConfirmation.findMany({
+    where: { id: { in: ids } },
+    select: {
+      id: true,
+      customerSnapshot: true,
+      depositAmount: true,
+      depositPaid: true,
+      depositApprovalStatus: true,
+      orderTotalDelta: true,
+      discountApprovalStatus: true,
+    },
+  });
+  const overrides = await settlementDepositOverrides(ids);
+  const byId = new Map(orders.map((row) => [row.id, row]));
+  for (const row of rows) {
+    const confirmationId = Number(row.confirmationId || 0);
+    const order = byId.get(confirmationId);
+    if (!order || temimaApprovedDiscountOf(order) <= 0) continue;
+    const next = preDiscountGoodsOf({
+      ...order,
+      settlementDepositOverride: overrides.get(confirmationId) ?? null,
+    });
+    if (next <= money(row.amount)) continue;
+    await prisma.$executeRawUnsafe(
+      `UPDATE CsTemimaBalanceMovement SET amount = ? WHERE id = ? AND kind = 'issue'`,
+      next,
+      row.id,
+    );
+  }
+}
+
 async function refreshWeekTotals(weekId: number) {
   const prisma = getPrismaClient();
   if (!prisma) return null;
@@ -547,6 +645,7 @@ async function refreshWeekTotals(weekId: number) {
   >(`SELECT id, openingBalance, status FROM CsTemimaBalanceWeek WHERE id = ? LIMIT 1`, weekId);
   const week = weekRows[0];
   if (!week) return null;
+  await liftDiscountedIssueAmounts(weekId);
 
   const sums = await prisma.$queryRawUnsafe<
     Array<{ kind: string; total: unknown }>
@@ -679,12 +778,14 @@ export async function syncTemimaBalanceIssues(weekStartInput?: string) {
   );
 
   let created = 0;
+  let updated = 0;
   for (const order of orders) {
     const sheetDay = dayMap.get(order.id) || week.sunday;
-    const amount = goodsValueOf({
+    const priced = {
       ...order,
       settlementDepositOverride: overrideMap.get(order.id) ?? null,
-    });
+    };
+    const amount = preDiscountGoodsOf(priced);
     if (amount <= 0) continue;
 
     const prior = await prisma.$queryRawUnsafe<Array<{ id: number; amount: unknown }>>(
@@ -693,8 +794,18 @@ export async function syncTemimaBalanceIssues(weekStartInput?: string) {
       week.weekId,
       order.id,
     );
-    // Freeze amount after first issue — never overwrite on normal sync.
-    if (prior[0]) continue;
+    if (prior[0]) {
+      // Keep the first issued amount unless an approved discount left it below the pre-discount value.
+      if (temimaApprovedDiscountOf(order) > 0 && money(prior[0].amount) < amount) {
+        await prisma.$executeRawUnsafe(
+          `UPDATE CsTemimaBalanceMovement SET amount = ? WHERE id = ? AND kind = 'issue'`,
+          amount,
+          prior[0].id,
+        );
+        updated += 1;
+      }
+      continue;
+    }
     try {
       await prisma.$executeRawUnsafe(
         `INSERT INTO CsTemimaBalanceMovement
@@ -719,7 +830,7 @@ export async function syncTemimaBalanceIssues(weekStartInput?: string) {
     sunday: week.sunday,
     saturday: week.saturday,
     created,
-    updated: 0,
+    updated,
   };
 }
 

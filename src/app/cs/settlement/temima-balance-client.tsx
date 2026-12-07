@@ -213,7 +213,7 @@ export function TemimaBalanceClient() {
               onClick={() =>
                 void post(
                   { action: "sync" },
-                  "اتضافت أوردرات الشيت الجديدة فقط — السداد/المرتجع والقيم المتسجّلة ثابتة.",
+                  "اتضافت أوردرات الشيت الجديدة، واتصححت قيمة الصادر لأوردرات الخصم المعتمد. السداد والمرتجع ثابتين.",
                 )
               }
               className="h-10 rounded-xl bg-[#E5E5E5] px-4 text-sm font-extrabold text-[#14213D] disabled:opacity-60"
@@ -221,7 +221,7 @@ export function TemimaBalanceClient() {
               مزامنة الشيت
             </button>
             <p className="max-w-xs text-[10px] font-bold text-[#14213D]/55">
-              يضيف أوردرات الشيت الجديدة فقط — مش بيصفّر السداد/المرتجع ولا بيغيّر قيم متسجّلة.
+              يضيف أوردرات الشيت الجديدة، ويرفع صادر الخصم المعتمد لقيمة ما قبل الخصم. السداد والمرتجع ثابتين.
             </p>
           </div>
         ) : null}
