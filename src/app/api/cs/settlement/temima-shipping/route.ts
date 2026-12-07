@@ -22,10 +22,14 @@ async function accessOrNull() {
   return { session, viewer, isEid, canViewBalance: shipping || follow };
 }
 
-export async function GET() {
+export async function GET(request: Request) {
   const access = await accessOrNull();
   if (!access) return NextResponse.json({ message: "غير مصرح." }, { status: 403 });
-  const listed = await listTemimaShippingValueRows();
+  const url = new URL(request.url);
+  const listed = await listTemimaShippingValueRows({
+    from: url.searchParams.get("from"),
+    to: url.searchParams.get("to"),
+  });
   if (!listed.ok) return NextResponse.json({ message: listed.message }, { status: 503 });
   return NextResponse.json({
     ok: true,

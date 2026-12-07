@@ -18,17 +18,68 @@ type ShippingRow = {
 const money = (n: number) =>
   new Intl.NumberFormat("ar-EG", { maximumFractionDigits: 0 }).format(Math.round(n));
 
+function cairoToday() {
+  return new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Africa/Cairo",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).format(new Date());
+}
+
+function openDateField(event: React.MouseEvent<HTMLDivElement>) {
+  const input = event.currentTarget.querySelector("input[type='date']");
+  if (!(input instanceof HTMLInputElement)) return;
+  input.focus();
+  try {
+    input.showPicker();
+  } catch {
+    // ignore
+  }
+}
+
+function DateField({
+  label,
+  value,
+  onChange,
+}: {
+  label: string;
+  value: string;
+  onChange: (value: string) => void;
+}) {
+  return (
+    <div
+      className="cs-date-field flex h-10 min-w-[11rem] cursor-pointer items-center gap-1.5 rounded-xl border border-[#14213D]/15 bg-[#F5F5F0] px-2"
+      onClick={openDateField}
+    >
+      <span className="pointer-events-none shrink-0 text-xs font-extrabold text-[#14213D]/60">{label}</span>
+      <input
+        type="date"
+        value={value}
+        onChange={(event) => onChange(event.target.value)}
+        className="h-full min-w-0 flex-1 cursor-pointer border-0 bg-transparent p-0 text-sm font-bold text-[#14213D] outline-none"
+      />
+    </div>
+  );
+}
+
 export function TemimaShippingClient({ canMark }: { canMark: boolean }) {
+  const today = cairoToday();
+  const [fromDay, setFromDay] = useState(today);
+  const [toDay, setToDay] = useState(today);
   const [rows, setRows] = useState<ShippingRow[]>([]);
   const [loading, setLoading] = useState(true);
   const [message, setMessage] = useState("");
   const [savingId, setSavingId] = useState<number | null>(null);
 
-  const load = useCallback(async () => {
+  const load = useCallback(async (from: string, to: string) => {
     setLoading(true);
     setMessage("");
+    const qs = new URLSearchParams();
+    if (from) qs.set("from", from);
+    if (to) qs.set("to", to);
     try {
-      const res = await fetch("/api/cs/settlement/temima-shipping");
+      const res = await fetch(`/api/cs/settlement/temima-shipping?${qs}`);
       const body = (await res.json().catch(() => null)) as
         | { rows?: ShippingRow[]; message?: string }
         | null;
@@ -47,8 +98,8 @@ export function TemimaShippingClient({ canMark }: { canMark: boolean }) {
   }, []);
 
   useEffect(() => {
-    void load();
-  }, [load]);
+    void load(fromDay, toDay);
+  }, [fromDay, toDay, load]);
 
   async function markLarge(confirmationId: number, isLarge: boolean) {
     if (!canMark) return;
@@ -62,7 +113,7 @@ export function TemimaShippingClient({ canMark }: { canMark: boolean }) {
       });
       const body = (await res.json().catch(() => null)) as { message?: string } | null;
       setMessage(body?.message || (res.ok ? "تم." : "تعذر حفظ قيمة الشحن."));
-      if (res.ok) await load();
+      if (res.ok) await load(fromDay, toDay);
     } catch {
       setMessage("تعذر حفظ قيمة الشحن.");
     } finally {
@@ -80,10 +131,14 @@ export function TemimaShippingClient({ canMark }: { canMark: boolean }) {
             : "التعليم لحساب عيد فقط. القيمة الظاهرة 75 أو 100."}
         </p>
       </div>
+      <div className="flex flex-wrap items-center gap-2 rounded-2xl bg-white p-3 ring-1 ring-[#14213D]/10">
+        <DateField label="من" value={fromDay} onChange={setFromDay} />
+        <DateField label="إلى" value={toDay} onChange={setToDay} />
+      </div>
       {message ? <p className="text-sm font-extrabold text-[#14213D]">{message}</p> : null}
       {loading ? <p className="text-sm font-bold text-[#14213D]/70">جاري التحميل...</p> : null}
       {!loading && !rows.length ? (
-        <p className="text-sm font-bold text-[#14213D]/70">مفيش أوردرات تميمة مسلّمة للتأكيد.</p>
+        <p className="text-sm font-bold text-[#14213D]/70">مفيش أوردرات تميمة مسلّمة في الفترة دي.</p>
       ) : null}
       <div className="grid gap-2">
         {rows.map((order) => (

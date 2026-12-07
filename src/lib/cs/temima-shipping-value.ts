@@ -38,7 +38,14 @@ function itemsFromSnapshot(snapshot: unknown): TemimaShippingValueItem[] {
     .filter((item) => item.name);
 }
 
-export async function listTemimaShippingValueRows() {
+const YMD = /^\d{4}-\d{2}-\d{2}$/;
+
+function ymdOrEmpty(value?: string | null) {
+  const day = String(value || "").trim();
+  return YMD.test(day) ? day : "";
+}
+
+export async function listTemimaShippingValueRows(range?: { from?: string | null; to?: string | null }) {
   const prisma = getPrismaClient();
   if (!prisma) return { ok: false as const, message: "قاعدة البيانات غير متصلة." };
   await ensureCsTables();
@@ -81,10 +88,20 @@ export async function listTemimaShippingValueRows() {
       })
     : [];
   const orderById = new Map(orders.map((row) => [row.id, row]));
+  let from = ymdOrEmpty(range?.from);
+  let to = ymdOrEmpty(range?.to);
+  if (from && to && from > to) {
+    const swap = from;
+    from = to;
+    to = swap;
+  }
   const rows: TemimaShippingValueRow[] = [];
   for (const line of picked) {
     const order = orderById.get(line.confirmationId);
     if (!order) continue;
+    const sheetDay = String(line.sheetDay || "");
+    if (from && (!sheetDay || sheetDay < from)) continue;
+    if (to && (!sheetDay || sheetDay > to)) continue;
     const snap = (order.customerSnapshot || {}) as { customerName?: string; name?: string };
     const split = waybillOrSettlementCollectSplit({
       customerSnapshot: order.customerSnapshot,
@@ -101,7 +118,7 @@ export async function listTemimaShippingValueRows() {
       confirmationId: line.confirmationId,
       wooOrderNumber: order.wooOrderNumber || line.wooOrderNumber || "",
       customerName: String(snap.customerName || snap.name || "").trim() || "—",
-      sheetDay: String(line.sheetDay || ""),
+      sheetDay,
       items: itemsFromSnapshot(order.customerSnapshot),
       orderValue: money(split.deposit + split.net),
       isLarge,
