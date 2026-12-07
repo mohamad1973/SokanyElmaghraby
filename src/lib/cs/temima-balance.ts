@@ -309,7 +309,6 @@ export async function listTemimaShippingConfirmRows() {
       id: true,
     },
     orderBy: { id: "desc" },
-    take: 400,
   });
   const seen = new Set<number>();
   const picked = [];
