@@ -90,6 +90,7 @@ type Props = {
     customerFollowUp: boolean;
   };
   shippingCompany?: string | null;
+  temimaShippingLabel?: string | null;
   sokanyWaybill?: boolean;
   trackingNumber?: string | null;
   bostaStatus?: string | null;
@@ -364,6 +365,7 @@ export function CsCallSheet({
   initialAnswers,
   followUp,
   shippingCompany,
+  temimaShippingLabel = null,
   sokanyWaybill = false,
   trackingNumber: initialTracking,
   bostaStatus: initialBostaStatus,
@@ -1983,6 +1985,9 @@ export function CsCallSheet({
           ) : (
             <span className="rounded bg-black/40 px-2 py-0.5 text-[#FCA311]">شحن: لم تُحدد المشرفة بعد</span>
           )}
+          {temimaShippingLabel ? (
+            <span className="rounded bg-[#FCA311] px-2 py-0.5 font-extrabold text-black">{temimaShippingLabel}</span>
+          ) : null}
           {trackingNumber || snapshot?.trackingNumber ? (
             <span dir="ltr">تتبع: {trackingNumber || snapshot?.trackingNumber}</span>
           ) : null}

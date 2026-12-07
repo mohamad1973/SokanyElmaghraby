@@ -5,6 +5,7 @@ import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "rea
 
 import { cairoTodayYmd } from "@/lib/cs/order-window";
 import { formatSayedSheetHeading } from "@/lib/cs/temima-sheet";
+import { temimaShippingLabel } from "@/lib/cs/temima-shipping-label";
 
 type Disposition = "collect" | "return" | "";
 
@@ -220,8 +221,6 @@ export function TemimaSettlementClient({
   const searchSeq = useRef(0);
   const loadSeq = useRef(0);
   const editedIds = useRef(new Set<number>());
-  const largePending = useRef(new Set<string>());
-
   const load = useCallback(async (week?: string, end?: string, monthDate?: string) => {
     const seq = ++loadSeq.current;
     setLoading(true);
@@ -381,44 +380,6 @@ export function TemimaSettlementClient({
     setRows((prev) => prev.map((row) => (row.confirmationId === id ? { ...row, ...patch } : row)));
   }
 
-  async function setLarge(row: SheetRow, isLarge: boolean) {
-    if (locked) return;
-    if (row.disposition !== "collect") {
-      setMessage("كبير يتسجل مع تم بنجاح فقط.");
-      return;
-    }
-    const lineKey = row.postponeLineId || 0;
-    const pendingKey = `${row.confirmationId}:${lineKey}`;
-    if (largePending.current.has(pendingKey)) return;
-    largePending.current.add(pendingKey);
-    setRows((prev) =>
-      prev.map((item) =>
-        item.confirmationId === row.confirmationId && (item.postponeLineId || 0) === lineKey ? { ...item, isLarge } : item,
-      ),
-    );
-    try {
-      const res = await fetch("/api/cs/settlement/temima", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ action: "large", confirmationId: row.confirmationId, isLarge }),
-      });
-      const data = (await res.json()) as { message?: string };
-      if (!res.ok) {
-        setRows((prev) =>
-          prev.map((item) =>
-            item.confirmationId === row.confirmationId && (item.postponeLineId || 0) === lineKey
-              ? { ...item, isLarge: row.isLarge }
-              : item,
-          ),
-        );
-        setMessage(data.message || "تعذر حفظ كبير.");
-        return;
-      }
-      setMessage(isLarge ? "اتسجل كبير." : "اتشال كبير.");
-    } finally {
-      largePending.current.delete(pendingKey);
-    }
-  }
 
   async function saveFawryDeposit(row: SheetRow) {
     if (!canEditDeposit || status === "closed" || !row.fawry) return;
@@ -597,7 +558,7 @@ export function TemimaSettlementClient({
               <th className="sticky top-0 z-10 border border-[#14213D]/25 bg-[#E5E5E5] px-2 py-2">الرفض</th>
               <th className="sticky top-0 z-10 border border-[#14213D]/25 bg-[#E5E5E5] px-2 py-2">الصافي</th>
               <th className="sticky top-0 z-10 border border-[#14213D]/25 bg-[#E5E5E5] px-2 py-2">الحالة</th>
-              <th className="sticky top-0 z-10 border border-[#14213D]/25 bg-[#E5E5E5] px-2 py-2">كبير</th>
+              <th className="sticky top-0 z-10 border border-[#14213D]/25 bg-[#E5E5E5] px-2 py-2">نوع الشحن</th>
             </tr>
           </thead>
           <tbody>
@@ -701,23 +662,8 @@ export function TemimaSettlementClient({
                           <option value="return">الغاء</option>
                         </select>
                       </td>
-                      <td
-                        className={`border border-[#14213D]/15 p-0 text-center ${locked ? "" : "cursor-pointer"}`}
-                        onClick={() => {
-                          if (locked) return;
-                          void setLarge(row, !row.isLarge);
-                        }}
-                      >
-                        <div className="flex min-h-10 items-center justify-center px-2 py-2">
-                          <input
-                            type="checkbox"
-                            className="pointer-events-none size-5 accent-[#FCA311]"
-                            tabIndex={-1}
-                            readOnly
-                            disabled={locked}
-                            checked={row.isLarge}
-                          />
-                        </div>
+                      <td className="border border-[#14213D]/15 px-2 py-2 text-center text-xs font-extrabold">
+                        {row.disposition === "collect" ? temimaShippingLabel(row.isLarge) : "—"}
                       </td>
                     </tr>
                   ))}

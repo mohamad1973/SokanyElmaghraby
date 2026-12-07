@@ -3,6 +3,8 @@
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
+import { temimaShippingLabel } from "@/lib/cs/temima-shipping-label";
+
 type OutsideRow = {
   confirmationId: number;
   wooOrderNumber: string;
@@ -178,6 +180,7 @@ export function TemimaOutsidersClient({
               <th className="border border-white/20 px-2 py-2">ديبوزت</th>
               <th className="border border-white/20 px-2 py-2">الصافي</th>
               <th className="border border-white/20 px-2 py-2">الحالة</th>
+              <th className="border border-white/20 px-2 py-2">نوع الشحن</th>
               <th className="border border-white/20 px-2 py-2">يوم الشيت الطبيعي</th>
               <th className="border border-white/20 px-2 py-2">سبب الخروج عن الشيت</th>
             </tr>
@@ -185,7 +188,7 @@ export function TemimaOutsidersClient({
           <tbody>
             {!loading && !rows.length ? (
               <tr>
-                <td colSpan={10} className="border border-[#14213D]/15 px-3 py-6 text-center font-bold text-[#14213D]/70">
+                <td colSpan={11} className="border border-[#14213D]/15 px-3 py-6 text-center font-bold text-[#14213D]/70">
                   مفيش أوردرات خارج الشيت الأصلي لهذا المدى.
                 </td>
               </tr>
@@ -204,6 +207,9 @@ export function TemimaOutsidersClient({
                 <td className="border border-[#14213D]/15 px-2 py-2 text-center tabular-nums">{money(row.depositAmount)}</td>
                 <td className="border border-[#14213D]/15 px-2 py-2 text-center tabular-nums">{money(row.cashAmount)}</td>
                 <td className="border border-[#14213D]/15 px-2 py-2 text-center">{dispositionLabel(row)}</td>
+                <td className="border border-[#14213D]/15 px-2 py-2 text-center font-extrabold">
+                  {row.disposition === "collect" ? temimaShippingLabel(row.isLarge) : "—"}
+                </td>
                 <td className="border border-[#14213D]/15 px-2 py-2 text-center">
                   {row.naturalSheetDay ? formatDayAr(row.naturalSheetDay) : "—"}
                 </td>
@@ -225,7 +231,7 @@ export function TemimaOutsidersClient({
                 <td className="border border-white/20 px-2 py-2 text-center font-extrabold tabular-nums">
                   {money(depositTotal)}
                 </td>
-                <td colSpan={4} className="border border-white/20 px-2 py-2" />
+                <td colSpan={5} className="border border-white/20 px-2 py-2" />
               </tr>
             </tfoot>
           ) : null}

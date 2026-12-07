@@ -517,6 +517,7 @@
 | الموضوع | ماذا فُعل | Commit / ملفات |
 |---------|-----------|----------------|
 | إصلاح مطابقة بوسطة في تحليلات المبيعات | بحث الشحنات المسلَّمة بـ stateCodes نصي وتصفح page/limit مع نافذة updatedAt ثم فلتر تاريخ التسليم بتوقيت القاهرة؛ التقرير يعرض أرقام CS أولاً ثم يستبدلها بعد المطابقة؛ لا تُعرض مطابقة CS صفر كأنها نتيجة مكتملة | `bosta-client.ts`, `customer-sales-analytics.ts`, `customer-sales-analytics-client.tsx`, `customer-sales-analytics` API |
+| مصروف شحن تميمة وتأكيد عيد | كشف الشهر يعرض مصروف الشحن؛ عيد يؤكد شحن عادي 75 أو مميز 100؛ سيد تميمة يرى الرصيد والشارة للاطلاع فقط | `temima-balance.ts`, `temima-balance-month.ts`, `mona-client.tsx`, `temima-settlement-client.tsx`, `temima-balance` API |
 | طباعة مدفوعات للعملاء | يوم العرض الواحد يطبع صفوف الجدول الظاهرة؛ اليوم الفاضي يظهر رسالة على الشاشة بدل ورقة عنوان فقط؛ معاينة الطباعة تستنى جاهزية النافذة | `cash-payout-report-client.tsx`, `maintenance-panels.tsx` |
 | صافي تميمة بعد الديبوزت وأجرة التوصيل | الصادر يبقى ظاهرًا؛ الديبوزت والفوري يظهران منفصلين؛ آخر المدة تُحسب من الصافي بعد السداد والمرتجع؛ أجرة توصيل الشيت 75/100 لكل فترة ومجموع الشهر | `temima-balance.ts`, `temima-balance-month.ts`, `temima-balance-client.tsx`, `temima-balance-month-client.tsx` |
 | حذف سداد ومرتجع رصيد تميمة | زر X بجانب كل سداد ومرتجع في الفترة المفتوحة لحذف العملية المضافة بالخطأ، ثم إعادة حساب الرصيد والترحيل | `temima-balance.ts`, `temima-balance-client.tsx`, `temima-balance` API |

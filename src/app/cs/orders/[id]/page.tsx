@@ -1,11 +1,12 @@
 import { notFound, redirect } from "next/navigation";
 
-import { ensureCsTables } from "@/lib/cs/agents";
 import { techNoteForConfirmation } from "@/lib/cs/bosta-return-lifecycle";
 import { getCsConfirmation, parseOrderTotalDelta, resolveCsViewer, serializeDepositAmount } from "@/lib/cs/confirmations";
 import { getPrismaClient } from "@/lib/db";
 import { getCsCarrierByCode } from "@/lib/cs/sokany-waybill";
 import { usesSokanyWaybillPrint } from "@/lib/cs/sokany-waybill-types";
+import { temimaIssueCollectByConfirmation } from "@/lib/cs/temima-balance";
+import { temimaShippingLabel } from "@/lib/cs/temima-shipping-label";
 import { isTemimaConfirmationOnFrozenSheet } from "@/lib/cs/temima-sheet-edits";
 import { requireCsSession } from "@/lib/session-guards";
 
@@ -32,8 +33,7 @@ export default async function CsOrderPage({ params }: Props) {
   const session = await requireCsSession();
   if (!session?.user.csAgentId) redirect("/cs/login");
 
-  await ensureCsTables();
-
+  // Schema bootstrap runs via resolveCsViewer / other CS entrypoints — skip duplicate ensure here.
   const viewer = await resolveCsViewer(session.user.csAgentId);
   const { id } = await params;
   const numericId = Number(id);
@@ -95,6 +95,12 @@ export default async function CsOrderPage({ params }: Props) {
     confirmation.shippingCompany === "sayed_temima"
       ? await isTemimaConfirmationOnFrozenSheet(confirmation.id)
       : { frozen: false, dayYmd: null as string | null };
+  const temimaShip =
+    confirmation.shippingCompany === "sayed_temima"
+      ? (await temimaIssueCollectByConfirmation([confirmation.id])).get(confirmation.id)
+      : null;
+  const orderShippingLabel =
+    confirmation.shippingCompany === "sayed_temima" ? temimaShippingLabel(Boolean(temimaShip?.isLarge)) : null;
 
   if (viewer.isHomeConfirmOnly) {
     return (
@@ -121,6 +127,7 @@ export default async function CsOrderPage({ params }: Props) {
       snapshot={snapshot}
       maintenanceTechNote={maintenanceTechNote}
       shippingCompany={confirmation.shippingCompany}
+      temimaShippingLabel={orderShippingLabel}
       sokanyWaybill={sokanyWaybill}
       trackingNumber={row.trackingNumber || snapshot?.trackingNumber || null}
       bostaStatus={row.bostaStatus || null}

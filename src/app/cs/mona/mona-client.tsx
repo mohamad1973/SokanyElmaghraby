@@ -4,6 +4,7 @@ import Link from "next/link";
 import { Fragment, useCallback, useEffect, useRef, useState } from "react";
 
 import { PartialDeliveryModal } from "@/components/cs/partial-delivery-modal";
+import { temimaShippingLabel } from "@/lib/cs/temima-shipping-label";
 
 type Outcome = "delivered" | "refused" | "postponed";
 
@@ -67,9 +68,21 @@ type DayAccount = {
   remitted: number | null;
 };
 
+type TemimaShippingOrder = {
+  confirmationId: number;
+  wooOrderNumber: string;
+  customerName: string;
+  sheetDay: string;
+  isLarge: boolean;
+  label: string;
+  fee: number;
+};
+
 type Desk = {
   mode: "supervisor" | "courier";
   canEditMoney?: boolean;
+  isEidConfirm?: boolean;
+  temimaShippingOrders?: TemimaShippingOrder[];
   day?: string | null;
   couriers: Array<{ id: number; name: string }>;
   orders: OrderCard[];
@@ -1280,6 +1293,59 @@ export function MonaCourierPanel({
       ) : null}
       {mode === "courier" && desk && !orders.length ? (
         <p className="text-sm font-bold text-[#14213D]/70">مفيش أوردرات في اليوم ده.</p>
+      ) : null}
+      {mode === "courier" && desk?.isEidConfirm ? (
+        <section className="grid gap-2 rounded-2xl bg-[#F5F5F0] p-3">
+          <h3 className="text-sm font-extrabold text-[#14213D]">تأكيد شحن أوردرات سيد تميمة</h3>
+          <p className="text-xs font-bold text-[#14213D]/70">
+            عيد يؤكد شحن عادي 75 أو شحن مميز 100. سيد تميمة يشوف الاختيار ومش بيغيّره.
+          </p>
+          {(desk.temimaShippingOrders || []).length ? (
+            <div className="grid gap-2">
+              {(desk.temimaShippingOrders || []).map((order) => (
+                <div
+                  key={order.confirmationId}
+                  className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-white px-3 py-2"
+                >
+                  <div>
+                    <p className="text-sm font-extrabold text-[#14213D]" dir="ltr">
+                      #{order.wooOrderNumber}
+                    </p>
+                    <p className="text-xs font-bold text-[#14213D]/70">
+                      {order.customerName} · {order.sheetDay || "—"} · {order.label} · {order.fee} ج
+                    </p>
+                  </div>
+                  <div className="flex gap-2">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        void post({ action: "temima-shipping", confirmationId: order.confirmationId, isLarge: false })
+                      }
+                      className={`h-8 rounded-lg px-3 text-xs font-extrabold ${
+                        order.isLarge ? "bg-[#E5E5E5] text-[#14213D]" : "bg-[#14213D] text-white"
+                      }`}
+                    >
+                      {temimaShippingLabel(false)}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        void post({ action: "temima-shipping", confirmationId: order.confirmationId, isLarge: true })
+                      }
+                      className={`h-8 rounded-lg px-3 text-xs font-extrabold ${
+                        order.isLarge ? "bg-[#FCA311] text-black" : "bg-[#E5E5E5] text-[#14213D]"
+                      }`}
+                    >
+                      {temimaShippingLabel(true)}
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          ) : (
+            <p className="text-xs font-bold text-[#14213D]/60">مفيش أوردرات تميمة مسلّمة للتأكيد.</p>
+          )}
+        </section>
       ) : null}
       <PartialDeliveryModal
         open={Boolean(partialTarget)}

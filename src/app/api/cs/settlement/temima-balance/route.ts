@@ -26,7 +26,7 @@ async function accessOf() {
   if (!shipping && !follow && !accounting) return null;
   return {
     agentId: session.user.csAgentId,
-    canEdit: Boolean(viewer.isAdmin || viewer.isAccounting || shipping),
+    canEdit: Boolean(viewer.isAdmin || viewer.isAccounting),
     canClose: Boolean(viewer.isAdmin || viewer.isAccounting),
   };
 }

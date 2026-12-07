@@ -14,6 +14,7 @@ type Week = {
   issuedTotal: number;
   depositTotal: number;
   netIssuedTotal: number;
+  shippingFeeTotal: number;
   cashSettledTotal: number;
   returnedTotal: number;
   closingBalance: number;
@@ -32,6 +33,7 @@ type Issue = {
   netAmount: number;
   returnedAmount: number;
   openAmount: number;
+  shippingLabel: string;
 };
 
 type CashMove = {
@@ -172,6 +174,7 @@ export function TemimaBalanceClient() {
           <h1 className="text-2xl font-extrabold text-[#14213D]">رصيد تميمة</h1>
           <p className="mt-1 text-sm font-bold text-[#14213D]/70">
             حساب عميل أسبوعي موازٍ للتصفية: صافي الصادر بعد الديبوزت والفوري − سداد − مرتجع مستلم = رصيد آخر المدة.
+            {canEdit ? "" : " العرض للاطلاع فقط."}
           </p>
         </div>
         <Link href="/cs/settlement" className="text-sm font-extrabold text-[#14213D] underline">
@@ -248,6 +251,7 @@ export function TemimaBalanceClient() {
             ["بضاعة مصدَّرة", week.issuedTotal],
             ["ديبوزت وفوري", week.depositTotal],
             ["الصافي", week.netIssuedTotal],
+            ["مصروف الشحن", week.shippingFeeTotal],
             ["سداد نقدي", week.cashSettledTotal],
             ["مرتجع مستلم", week.returnedTotal],
             ["رصيد آخر المدة", week.closingBalance],
@@ -271,8 +275,9 @@ export function TemimaBalanceClient() {
 
       <div className="grid gap-4 lg:grid-cols-2">
         <section className="rounded-2xl bg-white p-4 shadow ring-1 ring-[#14213D]/10">
-          <h2 className="text-sm font-extrabold text-[#14213D]">تسجيل سداد</h2>
+          <h2 className="text-sm font-extrabold text-[#14213D]">{canEdit ? "تسجيل سداد" : "السداد"}</h2>
           <p className="mt-1 text-xs font-bold text-[#14213D]/60">نقدي / محفظة / انستا — ينقص من الرصيد.</p>
+          {canEdit ? (
           <div className="mt-3 space-y-2">
             <input
               type="number"
@@ -334,6 +339,7 @@ export function TemimaBalanceClient() {
               حفظ السداد
             </button>
           </div>
+          ) : null}
           <ul className="mt-4 max-h-48 space-y-1 overflow-y-auto text-xs font-bold text-[#14213D]">
             {cashMoves.map((row) => (
               <li key={row.id} className="flex items-center justify-between gap-2 rounded-lg bg-[#F5F5F0] px-2 py-1">
@@ -360,8 +366,9 @@ export function TemimaBalanceClient() {
         </section>
 
         <section className="rounded-2xl bg-white p-4 shadow ring-1 ring-[#14213D]/10">
-          <h2 className="text-sm font-extrabold text-[#14213D]">تسجيل مرتجع مستلم</h2>
+          <h2 className="text-sm font-extrabold text-[#14213D]">{canEdit ? "تسجيل مرتجع مستلم" : "مرتجع مستلم"}</h2>
           <p className="mt-1 text-xs font-bold text-[#14213D]/60">بعد استلام البضاعة فعليًا — ينقص من الرصيد.</p>
+          {canEdit ? (
           <div className="mt-3 space-y-2">
             <input
               type="number"
@@ -415,6 +422,7 @@ export function TemimaBalanceClient() {
               حفظ المرتجع
             </button>
           </div>
+          ) : null}
           <ul className="mt-4 max-h-48 space-y-1 overflow-y-auto text-xs font-bold text-[#14213D]">
             {returnMoves.map((row) => (
               <li key={row.id} className="flex items-center justify-between gap-2 rounded-lg bg-[#F5F5F0] px-2 py-1">
@@ -453,6 +461,7 @@ export function TemimaBalanceClient() {
               <th className="px-3 py-2 text-right">صادر</th>
               <th className="px-3 py-2 text-right">ديبوزت</th>
               <th className="px-3 py-2 text-right">صافي</th>
+              <th className="px-3 py-2 text-right">نوع الشحن</th>
               <th className="px-3 py-2 text-right">مرتجع مربوط</th>
               <th className="px-3 py-2 text-right">متبقي</th>
             </tr>
@@ -473,13 +482,14 @@ export function TemimaBalanceClient() {
                 <td className="px-3 py-2 tabular-nums">{egp(row.amount)}</td>
                 <td className="px-3 py-2 tabular-nums">{egp(row.depositAmount)}</td>
                 <td className="px-3 py-2 tabular-nums">{egp(row.netAmount)}</td>
+                <td className="px-3 py-2">{row.shippingLabel || "شحن عادي"}</td>
                 <td className="px-3 py-2 tabular-nums">{egp(row.returnedAmount)}</td>
                 <td className="px-3 py-2 tabular-nums">{egp(row.openAmount)}</td>
               </tr>
             ))}
             {!issues.length ? (
               <tr>
-                <td colSpan={7} className="px-3 py-6 text-center text-[#14213D]/50">
+                <td colSpan={8} className="px-3 py-6 text-center text-[#14213D]/50">
                   مفيش بضاعة مصدَّرة في الأسبوع — جرّب مزامنة الشيت.
                 </td>
               </tr>

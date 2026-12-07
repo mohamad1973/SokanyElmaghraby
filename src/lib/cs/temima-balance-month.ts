@@ -5,8 +5,7 @@ import {
   refreshTemimaBalanceLedger,
   temimaIssueCollectByConfirmation,
   temimaIssueNet,
-  TEMIMA_SHIPPING_FEE,
-  TEMIMA_SHIPPING_FEE_LARGE,
+  temimaShippingFeeOf,
 } from "@/lib/cs/temima-balance";
 import {
   addTemimaBalanceDays,
@@ -332,13 +331,21 @@ export async function loadTemimaBalanceMonth(monthInput?: string): Promise<Temim
       })
     : [];
   const lineById = new Map<number, { disposition: string; createdAt: Date; isLarge: boolean }>();
+  const collectById = new Map<number, { createdAt: Date; isLarge: boolean }>();
   for (const line of lines) {
-    if (lineById.has(line.confirmationId)) continue;
-    lineById.set(line.confirmationId, {
-      disposition: String(line.disposition || ""),
-      createdAt: line.createdAt,
-      isLarge: Boolean(line.isLarge),
-    });
+    if (!lineById.has(line.confirmationId)) {
+      lineById.set(line.confirmationId, {
+        disposition: String(line.disposition || ""),
+        createdAt: line.createdAt,
+        isLarge: Boolean(line.isLarge),
+      });
+    }
+    if (String(line.disposition || "") === "collect" && !collectById.has(line.confirmationId)) {
+      collectById.set(line.confirmationId, {
+        createdAt: line.createdAt,
+        isLarge: Boolean(line.isLarge),
+      });
+    }
   }
 
   const delayed: TemimaMonthDelayRow[] = [];
@@ -368,13 +375,11 @@ export async function loadTemimaBalanceMonth(monthInput?: string): Promise<Temim
       deliveredCount += 1;
       if (dayRow) {
         dayRow.delivered += 1;
-        dayRow.shippingFee = money(
-          dayRow.shippingFee + (line?.isLarge ? TEMIMA_SHIPPING_FEE_LARGE : TEMIMA_SHIPPING_FEE),
-        );
+        dayRow.shippingFee = money(dayRow.shippingFee + temimaShippingFeeOf(Boolean(collectById.get(id)?.isLarge)));
       }
       const successDay =
         (order.deliveredToCustomerAt ? cairoYmdFromIso(order.deliveredToCustomerAt.toISOString()) : "") ||
-        (line?.disposition === "collect" ? cairoYmdFromIso(line.createdAt.toISOString()) : "");
+        (collectById.get(id) ? cairoYmdFromIso(collectById.get(id)!.createdAt.toISOString()) : "");
       if (!successDay) {
         missingDateCount += 1;
         continue;

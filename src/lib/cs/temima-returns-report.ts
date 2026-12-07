@@ -11,6 +11,8 @@ import {
 } from "@/lib/cs/order-window";
 import { getPrismaClient } from "@/lib/db";
 import { sayedSheetDayMap } from "@/lib/cs/temima-sheet-edits";
+import { temimaIssueCollectByConfirmation } from "@/lib/cs/temima-balance";
+import { temimaShippingLabel } from "@/lib/cs/temima-shipping-label";
 import {
   defaultSettlementWeekStart,
   sundayOnOrBefore,
@@ -37,6 +39,7 @@ export type TemimaReturnsReportRow = {
   unmarkedPrevThuSat: boolean;
   unmarkedCurrSunWed: boolean;
   customerReturnExchange: boolean;
+  shippingLabel: string;
 };
 
 export type TemimaReturnsReportCounts = {
@@ -254,6 +257,7 @@ function pushRow(
     productNames: productNamesOf(order.customerSnapshot),
     amount: amountOf(order),
     caseKind: kind,
+    shippingLabel: temimaShippingLabel(false),
     ...caseFlags(kind),
   });
 }
@@ -374,6 +378,11 @@ export async function getTemimaReturnsReport(weekStartInput?: string) {
       if (!isTemimaFamilyCompany(companyForFilter)) continue;
       pushRow(rows, seen, child, day, "customer_return_exchange", parent?.wooOrderNumber || "");
     }
+  }
+
+  const shipping = await temimaIssueCollectByConfirmation(rows.map((row) => row.confirmationId));
+  for (const row of rows) {
+    row.shippingLabel = temimaShippingLabel(Boolean(shipping.get(row.confirmationId)?.isLarge));
   }
 
   rows.sort((a, b) => {

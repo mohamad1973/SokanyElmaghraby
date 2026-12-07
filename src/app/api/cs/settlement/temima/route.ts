@@ -5,7 +5,6 @@ import { resolveCsViewer } from "@/lib/cs/confirmations";
 import {
   closeTemimaMonth,
   getTemimaWeekSheet,
-  markTemimaLarge,
   previewTemimaMonth,
   saveTemimaWeek,
   searchTemimaSettlementOrders,
@@ -94,9 +93,7 @@ export async function POST(request: Request) {
   }
 
   if (body.action === "large") {
-    const saved = await markTemimaLarge(Number(body.confirmationId), Boolean(body.isLarge));
-    if (!saved.ok) return NextResponse.json({ message: saved.message }, { status: 400 });
-    return NextResponse.json(saved);
+    return NextResponse.json({ message: "تأكيد نوع الشحن من حساب عيد." }, { status: 403 });
   }
 
   if (body.action === "fawry-deposit") {

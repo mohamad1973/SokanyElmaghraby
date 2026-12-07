@@ -14,10 +14,23 @@ import {
 } from "@/lib/cs/temima-balance-period";
 import { sayedSheetDayMap } from "@/lib/cs/temima-sheet-edits";
 import { TEMIMA_COMPANY } from "@/lib/cs/temima-settlement";
+import { temimaShippingLabel } from "@/lib/cs/temima-shipping-label";
 import { getPrismaClient } from "@/lib/db";
 
 export const TEMIMA_SHIPPING_FEE = 75;
 export const TEMIMA_SHIPPING_FEE_LARGE = 100;
+
+export function temimaShippingFeeOf(isLarge: boolean) {
+  return isLarge ? TEMIMA_SHIPPING_FEE_LARGE : TEMIMA_SHIPPING_FEE;
+}
+
+export function temimaShippingKind(isLarge: boolean) {
+  return {
+    isLarge: Boolean(isLarge),
+    fee: temimaShippingFeeOf(Boolean(isLarge)),
+    label: temimaShippingLabel(Boolean(isLarge)),
+  };
+}
 
 export type TemimaBalanceWeekStatus = "open" | "closed";
 export type TemimaBalanceMoveKind = "issue" | "cash" | "return" | "adjust";
@@ -178,15 +191,19 @@ export async function temimaIssueCollectByConfirmation(ids: number[]) {
   ]);
 
   const lineById = new Map<number, (typeof lines)[number]>();
+  const collectLineById = new Map<number, (typeof lines)[number]>();
   for (const line of lines) {
-    if (lineById.has(line.confirmationId)) continue;
-    lineById.set(line.confirmationId, line);
+    if (!lineById.has(line.confirmationId)) lineById.set(line.confirmationId, line);
+    if (String(line.disposition || "") === "collect" && !collectLineById.has(line.confirmationId)) {
+      collectLineById.set(line.confirmationId, line);
+    }
   }
   const orderById = new Map(orders.map((row) => [row.id, row]));
 
   for (const id of safe) {
     const order = orderById.get(id);
-    const line = lineById.get(id);
+    const line = collectLineById.get(id) || lineById.get(id);
+    const collectLine = collectLineById.get(id);
     const live = order
       ? waybillOrSettlementCollectSplit({
           ...order,
@@ -200,8 +217,8 @@ export async function temimaIssueCollectByConfirmation(ids: number[]) {
     const deposit = closed && Number.isFinite(frozen) ? Math.max(0, frozen) : money(live.deposit);
     map.set(id, {
       deposit: money(deposit),
-      isLarge: Boolean(line?.isLarge),
-      disposition: String(line?.disposition || ""),
+      isLarge: Boolean(collectLine?.isLarge),
+      disposition: String(collectLine?.disposition || line?.disposition || ""),
     });
   }
   return map;
@@ -209,6 +226,123 @@ export async function temimaIssueCollectByConfirmation(ids: number[]) {
 
 export function temimaIssueNet(amount: number, deposit: number) {
   return Math.max(0, money(amount) - Math.min(money(amount), Math.max(0, money(deposit))));
+}
+
+async function temimaSheetDayMapForRange(from: string, to: string) {
+  const map = new Map<number, string>();
+  let cursor = from;
+  while (cursor <= to) {
+    const chunkEnd = addTemimaBalanceDays(cursor, 7);
+    const end = chunkEnd < to ? chunkEnd : to;
+    const chunk = await sayedSheetDayMap(cursor, end);
+    for (const [id, day] of chunk) {
+      if (day < from || day > to || map.has(id)) continue;
+      map.set(id, day);
+    }
+    cursor = addTemimaBalanceDays(end, 1);
+  }
+  return map;
+}
+
+export async function temimaShippingFeeForRange(from: string, to: string) {
+  const prisma = getPrismaClient();
+  if (!prisma || !isTemimaBalanceYmd(from) || !isTemimaBalanceYmd(to) || from > to) return 0;
+  const sheetDays = await temimaSheetDayMapForRange(from, to);
+  const ids = [...sheetDays.keys()];
+  if (!ids.length) return 0;
+  const [orders, lines] = await Promise.all([
+    prisma.csOrderConfirmation.findMany({
+      where: { id: { in: ids } },
+      select: { id: true, shippingCompany: true, temimaSupervisorResult: true },
+    }),
+    prisma.csCarrierWeekLine.findMany({
+      where: {
+        confirmationId: { in: ids },
+        resolvesLineId: null,
+        disposition: "collect",
+        week: { carrierCompany: TEMIMA_COMPANY, carryKey: 0 },
+      },
+      select: { confirmationId: true, isLarge: true, id: true },
+      orderBy: { id: "desc" },
+    }),
+  ]);
+  const orderById = new Map(orders.map((row) => [row.id, row]));
+  const collectById = new Map<number, boolean>();
+  for (const line of lines) {
+    if (!collectById.has(line.confirmationId)) collectById.set(line.confirmationId, Boolean(line.isLarge));
+  }
+  let total = 0;
+  for (const id of ids) {
+    const order = orderById.get(id);
+    if (!order || String(order.shippingCompany || "") !== TEMIMA_COMPANY) continue;
+    const collected = collectById.has(id) || String(order.temimaSupervisorResult || "") === "collect";
+    if (!collected) continue;
+    total = money(total + temimaShippingFeeOf(Boolean(collectById.get(id))));
+  }
+  return total;
+}
+
+export type TemimaShippingConfirmRow = {
+  confirmationId: number;
+  wooOrderNumber: string;
+  customerName: string;
+  sheetDay: string;
+  isLarge: boolean;
+  label: string;
+  fee: number;
+};
+
+export async function listTemimaShippingConfirmRows() {
+  const prisma = getPrismaClient();
+  if (!prisma) return { ok: false as const, message: "قاعدة البيانات غير متصلة." };
+  const lines = await prisma.csCarrierWeekLine.findMany({
+    where: {
+      resolvesLineId: null,
+      disposition: "collect",
+      week: { carrierCompany: TEMIMA_COMPANY, carryKey: 0 },
+    },
+    select: {
+      confirmationId: true,
+      wooOrderNumber: true,
+      isLarge: true,
+      sheetDay: true,
+      id: true,
+    },
+    orderBy: { id: "desc" },
+    take: 400,
+  });
+  const seen = new Set<number>();
+  const picked = [];
+  for (const line of lines) {
+    if (seen.has(line.confirmationId)) continue;
+    seen.add(line.confirmationId);
+    picked.push(line);
+  }
+  const ids = picked.map((line) => line.confirmationId);
+  const orders = ids.length
+    ? await prisma.csOrderConfirmation.findMany({
+        where: { id: { in: ids }, shippingCompany: TEMIMA_COMPANY },
+        select: { id: true, wooOrderNumber: true, customerSnapshot: true },
+      })
+    : [];
+  const orderById = new Map(orders.map((row) => [row.id, row]));
+  const rows: TemimaShippingConfirmRow[] = [];
+  for (const line of picked) {
+    const order = orderById.get(line.confirmationId);
+    if (!order) continue;
+    const snap = (order.customerSnapshot || {}) as { customerName?: string; name?: string };
+    const kind = temimaShippingKind(Boolean(line.isLarge));
+    rows.push({
+      confirmationId: line.confirmationId,
+      wooOrderNumber: order.wooOrderNumber || line.wooOrderNumber || "",
+      customerName: String(snap.customerName || snap.name || "").trim() || "—",
+      sheetDay: String(line.sheetDay || ""),
+      isLarge: kind.isLarge,
+      label: kind.label,
+      fee: kind.fee,
+    });
+  }
+  return { ok: true as const, rows };
 }
 
 function goodsValueOf(row: {
@@ -801,6 +935,9 @@ export type TemimaBalanceIssueRow = {
   netAmount: number;
   returnedAmount: number;
   openAmount: number;
+  shippingLabel: string;
+  shippingFee: number;
+  shippingSpecial: boolean;
 };
 
 export async function loadTemimaBalanceWeek(weekStartInput?: string) {
@@ -889,10 +1026,12 @@ export async function loadTemimaBalanceWeek(weekStartInput?: string) {
     .map((m) => {
       const returnedAmount = m.confirmationId ? money(returnsByConf.get(m.confirmationId) || 0) : 0;
       const amount = money(m.amount);
+      const collected = m.confirmationId ? collect.get(m.confirmationId) : undefined;
       const depositAmount = m.confirmationId
-        ? Math.min(amount, Math.max(0, collect.get(m.confirmationId)?.deposit || 0))
+        ? Math.min(amount, Math.max(0, collected?.deposit || 0))
         : 0;
       const netAmount = temimaIssueNet(amount, depositAmount);
+      const shipping = temimaShippingKind(Boolean(collected?.isLarge && collected.disposition === "collect"));
       depositTotal = money(depositTotal + depositAmount);
       return {
         id: m.id,
@@ -904,12 +1043,16 @@ export async function loadTemimaBalanceWeek(weekStartInput?: string) {
         netAmount,
         returnedAmount,
         openAmount: Math.max(0, money(netAmount - returnedAmount)),
+        shippingLabel: shipping.label,
+        shippingFee: collected?.disposition === "collect" ? shipping.fee : 0,
+        shippingSpecial: Boolean(collected?.isLarge && collected.disposition === "collect"),
       };
     })
     .sort((a, b) => (a.sheetDay < b.sheetDay ? 1 : a.sheetDay > b.sheetDay ? -1 : b.id - a.id));
 
   const cashMoves = moves.filter((m) => m.kind === "cash");
   const returnMoves = moves.filter((m) => m.kind === "return");
+  const shippingFeeTotal = await temimaShippingFeeForRange(ymdText(h.sundayYmd), ymdText(h.saturdayYmd));
 
   const iso = (value: Date | string | null | undefined) => {
     if (!value) return null;
@@ -927,6 +1070,7 @@ export async function loadTemimaBalanceWeek(weekStartInput?: string) {
       issuedTotal: money(h.issuedTotal),
       depositTotal,
       netIssuedTotal: money(Math.max(0, money(h.issuedTotal) - depositTotal)),
+      shippingFeeTotal,
       cashSettledTotal: money(h.cashSettledTotal),
       returnedTotal: money(h.returnedTotal),
       closingBalance: money(h.closingBalance),

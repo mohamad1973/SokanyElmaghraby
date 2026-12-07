@@ -207,7 +207,7 @@ export function TemimaBalanceMonthClient() {
               ["سداد", data.summary.cashSettledTotal],
               ["مرتجع مستلم", data.summary.returnedTotal],
               ["رصيد آخر المدة", data.summary.closingBalance],
-              ["أجرة التوصيل", data.summary.shippingFeeTotal],
+              ["مصروف الشحن", data.summary.shippingFeeTotal],
             ].map(([label, value]) => (
               <div key={String(label)} className="rounded-2xl bg-white p-3 shadow ring-1 ring-[#14213D]/10 print:shadow-none">
                 <p className="text-xs font-bold text-[#14213D]/60">{label}</p>
@@ -260,7 +260,7 @@ export function TemimaBalanceMonthClient() {
                   ["السداد", period.cashSettledTotal],
                   ["المرتجع", period.returnedTotal],
                   ["آخر المدة", period.closingBalance],
-                  ["أجرة التوصيل", period.shippingFeeTotal],
+                  ["مصروف الشحن", period.shippingFeeTotal],
                 ].map(([label, value]) => (
                   <div key={String(label)} className="rounded-xl bg-[#F5F5F0] p-2">
                     <p className="text-[11px] font-bold text-[#14213D]/60">{label}</p>

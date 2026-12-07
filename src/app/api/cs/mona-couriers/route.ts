@@ -2,7 +2,9 @@ import { NextResponse } from "next/server";
 
 import { ensureCsTables } from "@/lib/cs/agents";
 import { resolveCsViewer } from "@/lib/cs/confirmations";
-import { assignMonaOrder, loadMonaDesk, markMonaLarge, markMonaOutcome, markMonaSupervisorResult, recordMonaRemit, saveMonaCourierAdjust, saveMonaDayAccount, unassignMonaOrder } from "@/lib/cs/mona-courier";
+import { assignMonaOrder, loadMonaDesk, markMonaLarge, markMonaOutcome, markMonaSupervisorResult, monaCourierBucketFromName, recordMonaRemit, saveMonaCourierAdjust, saveMonaDayAccount, unassignMonaOrder } from "@/lib/cs/mona-courier";
+import { listTemimaShippingConfirmRows } from "@/lib/cs/temima-balance";
+import { markTemimaLarge } from "@/lib/cs/temima-settlement";
 import { applyPartialDelivery, listPartialDeliveryLines } from "@/lib/cs/partial-delivery";
 import { requireCsSession } from "@/lib/session-guards";
 
@@ -28,9 +30,15 @@ export async function GET(request: Request) {
     filterByDay: own,
     dayYmd: dayParam,
   });
+  const isEid =
+    Boolean(access.viewer.isMonaCourier) &&
+    monaCourierBucketFromName(String(access.viewer.agent?.name || "")) === "eid";
+  const temimaShipping = isEid ? await listTemimaShippingConfirmRows() : null;
   return NextResponse.json({
     mode: access.supervisor ? "supervisor" : "courier",
     canEditMoney: Boolean(access.supervisor && access.viewer.isAdmin),
+    isEidConfirm: isEid,
+    temimaShippingOrders: temimaShipping?.ok ? temimaShipping.rows : [],
     ...desk,
   });
 }
@@ -109,6 +117,20 @@ export async function POST(request: Request) {
     if (!access.supervisor) return NextResponse.json({ message: "غير مصرح." }, { status: 403 });
     const saved = await markMonaLarge(Number(body.confirmationId), Boolean(body.isLarge));
     return NextResponse.json(saved, { status: saved.ok ? 200 : 400 });
+  }
+
+  if (body.action === "temima-shipping") {
+    const isEid =
+      Boolean(access.viewer.isMonaCourier) &&
+      monaCourierBucketFromName(String(access.viewer.agent?.name || "")) === "eid";
+    if (!isEid) return NextResponse.json({ message: "تأكيد نوع الشحن لحساب عيد فقط." }, { status: 403 });
+    const saved = await markTemimaLarge(Number(body.confirmationId), Boolean(body.isLarge));
+    if (!saved.ok) return NextResponse.json({ message: saved.message }, { status: 400 });
+    return NextResponse.json({
+      ok: true,
+      isLarge: saved.isLarge,
+      message: saved.isLarge ? "اتأكد شحن مميز." : "اتأكد شحن عادي.",
+    });
   }
 
   if (body.action === "outcome") {
