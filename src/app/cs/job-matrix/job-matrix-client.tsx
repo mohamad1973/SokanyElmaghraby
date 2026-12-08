@@ -534,13 +534,13 @@ export function JobMatrixClient() {
             <table className="min-w-full border-collapse text-right text-[11px] font-bold text-[#14213D] sm:text-xs">
               <thead>
                 <tr className="bg-[#F5F5F0]">
-                  <th className="sticky right-0 z-10 border border-black/10 bg-[#F5F5F0] px-2 py-2 text-right">
+                  <th className="sticky top-0 right-0 z-30 border border-black/10 bg-[#F5F5F0] px-2 py-2 text-right print:static">
                     المهمة
                   </th>
                   {agents.map((agent) => (
                     <th
                       key={agent.id}
-                      className="border border-black/10 px-1 py-2 align-bottom"
+                      className="sticky top-0 z-20 border border-black/10 bg-[#F5F5F0] px-1 py-2 align-bottom print:static"
                       title={agent.department || ""}
                     >
                       <span className="inline-block max-w-[5rem] whitespace-normal leading-tight">
@@ -603,8 +603,8 @@ export function JobMatrixClient() {
                       </td>
                     </tr>
                     {tasks.map((task) => (
-                      <tr key={task.key} className="odd:bg-white even:bg-[#FAFAF7]">
-                        <td className="sticky right-0 z-10 border border-black/10 bg-inherit px-2 py-1.5">
+                      <tr key={task.key} className="group odd:bg-white even:bg-[#FAFAF7]">
+                        <td className="sticky right-0 z-10 border border-black/10 bg-white px-2 py-1.5 group-odd:bg-white group-even:bg-[#FAFAF7] print:static">
                           <div className="flex items-start gap-1">
                             <div className="min-w-0 flex-1">
                               {editingKey === task.key ? (
