@@ -530,7 +530,7 @@ export function JobMatrixClient() {
             </p>
           </div>
 
-          <div className="overflow-auto rounded-3xl border border-black/10 bg-white shadow-sm print:rounded-none print:border-0 print:shadow-none">
+          <div className="max-h-[calc(100dvh-12rem)] overflow-auto rounded-3xl border border-black/10 bg-white shadow-sm print:max-h-none print:overflow-visible print:rounded-none print:border-0 print:shadow-none">
             <table className="min-w-full border-collapse text-right text-[11px] font-bold text-[#14213D] sm:text-xs">
               <thead>
                 <tr className="bg-[#F5F5F0]">
