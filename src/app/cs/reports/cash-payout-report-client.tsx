@@ -103,15 +103,18 @@ function printCashPayoutDay(day: string, rows: ReportRow[]) {
     .join("");
   win.document.write(`<!doctype html><html dir="rtl"><head><title>مدفوعات للعملاء ${escapeHtml(day)}</title>
     <style>
-      body{font-family:Tahoma,Arial,sans-serif;padding:16px;color:#111}
-      h1{font-size:18px;text-align:center;margin:0 0 8px}
-      .meta{text-align:center;font-size:12px;margin-bottom:16px}
-      .block{border:1px solid #333;padding:10px;margin:0 0 10px;page-break-inside:avoid;font-size:13px;line-height:1.6}
-      .paid-badge{display:inline-block;margin-top:4px;padding:2px 8px;border-radius:999px;background:#556B2F;color:#fff;font-weight:700;font-size:12px}
+      @page{size:A5 portrait;margin:6mm}
+      *{box-sizing:border-box}
+      body{font-family:Tahoma,Arial,sans-serif;padding:4mm;color:#111;margin:0}
+      h1{font-size:14px;text-align:center;margin:0 0 4px}
+      .meta{text-align:center;font-size:10px;margin:0 0 8px}
+      .grid{display:grid;grid-template-columns:1fr 1fr;gap:6px;align-items:stretch}
+      .block{border:1px solid #333;padding:6px;margin:0;page-break-inside:avoid;break-inside:avoid;font-size:11px;line-height:1.35;min-width:0}
+      .paid-badge{display:inline-block;margin-top:3px;padding:1px 6px;border-radius:999px;background:#556B2F;color:#fff;font-weight:700;font-size:10px}
     </style></head><body>
     <h1>مدفوعات للعملاء — حسابات الشركة</h1>
     <p class="meta">يوم ${escapeHtml(day)} · عدد: ${rows.length} (مدفوع + بانتظار)</p>
-    ${blocks || `<p class="meta">مفيش صفوف للطباعة.</p>`}
+    ${blocks ? `<div class="grid">${blocks}</div>` : `<p class="meta">مفيش صفوف للطباعة.</p>`}
     </body></html>`);
   win.document.close();
   printOpenedWindow(win);
