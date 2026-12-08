@@ -50,6 +50,7 @@ export type PanelRow = {
   deskTicket?: PanelTicketBadge | null;
   deskTickets?: PanelTicketBadge[];
   review: PanelReview | null;
+  priority?: boolean;
 };
 
 function panelKey(row: PanelRow) {
@@ -1660,13 +1661,13 @@ export function UnsoldStockPanel({
                     <label className="inline-flex cursor-pointer items-center gap-1">
                       <input
                         type="checkbox"
-                        checked={Boolean(row.review?.priority)}
+                        checked={Boolean(row.priority || row.review?.priority)}
                         disabled={priorityBusy === row.trackingNumber}
                         onChange={(event) => onPriorityChange?.(row.trackingNumber, event.target.checked)}
                       />
                       أولوية
                     </label>
-                  ) : row.review?.priority ? (
+                  ) : row.priority || row.review?.priority ? (
                     <span className="rounded-full bg-red-700 px-2 py-0.5 text-white">أولوية</span>
                   ) : null}
                   <span className="rounded-full bg-[#FCA311] px-2 py-0.5 text-black">

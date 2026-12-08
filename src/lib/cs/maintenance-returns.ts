@@ -11,7 +11,11 @@ import {
   type StoredBostaReturn,
 } from "@/lib/cs/bosta-return-capture";
 import { linkedProductLabel, listBostaReturnProducts, type LinkedReturnProduct } from "@/lib/cs/bosta-return-product";
-import { listBostaReturnReviews, type BostaReturnReview } from "@/lib/cs/bosta-return-review";
+import {
+  listBostaReturnPriorityFlags,
+  listBostaReturnReviews,
+  type BostaReturnReview,
+} from "@/lib/cs/bosta-return-review";
 import { ensureMaintenanceLifecycleColumns, listCaptureExtras } from "@/lib/cs/bosta-return-lifecycle";
 import type { ReturnCaptureKind } from "@/lib/cs/bosta-return-capture";
 import { attachDeskTicketsToReturns, type DeskTicketBadge } from "@/lib/cs/sc-return-tickets";
@@ -43,6 +47,8 @@ export type MaintenanceBostaRow = {
   note: string;
   openedAt: string | null;
   review: BostaReturnReview | null;
+  /** True when review/product/stub priority is set (works before inspection). */
+  priority: boolean;
   searchText: string;
   source: ReturnCaptureSource;
   origin: MaintenanceOrigin;
@@ -193,9 +199,10 @@ const KIND_LABEL: Record<ReturnCaptureKind, string> = {
 
 async function hydrateCapturedReturnRows(stored: StoredBostaReturn[]): Promise<MaintenanceBostaRow[]> {
   const trackings = stored.map((row) => row.trackingNumber);
-  const [matched, reviews, linkedProducts, extras] = await Promise.all([
+  const [matched, reviews, priorityFlags, linkedProducts, extras] = await Promise.all([
     matchLocalOrders(stored),
     listBostaReturnReviews(trackings),
+    listBostaReturnPriorityFlags(trackings),
     listBostaReturnProducts(trackings),
     listCaptureExtras(trackings),
   ]);
@@ -212,6 +219,10 @@ async function hydrateCapturedReturnRows(stored: StoredBostaReturn[]): Promise<M
     const phone = snap.phone || row.phone;
     const extra = extras.get(row.trackingNumber);
     const review = reviews.get(row.trackingNumber) || null;
+    const priority =
+      Boolean(review?.priority) ||
+      Boolean(priorityFlags.get(row.trackingNumber)) ||
+      linked.some((item) => item.priority);
     return {
       trackingNumber: row.trackingNumber,
       confirmationId: local?.id ?? row.confirmationId,
@@ -230,6 +241,7 @@ async function hydrateCapturedReturnRows(stored: StoredBostaReturn[]): Promise<M
       note: extra?.note || "",
       openedAt: extra?.openedAt || null,
       review,
+      priority,
       source: row.source,
       origin: originFromCaptureSource(row.source),
       searchText: searchBlob([

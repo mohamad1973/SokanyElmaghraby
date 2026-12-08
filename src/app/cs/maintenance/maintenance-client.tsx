@@ -113,6 +113,7 @@ function ticketHasPriority(row: { deskTicket?: DeskTicketBadge | null; deskTicke
 }
 
 function rowHasPriority(row: {
+  priority?: boolean;
   review?: Review | null;
   linkedProducts?: LinkedProduct[];
   deskTicket?: DeskTicketBadge | null;
@@ -121,6 +122,7 @@ function rowHasPriority(row: {
   origin?: string;
   kind?: string;
 }) {
+  if (row.priority) return true;
   if (row.review?.priority) return true;
   if ((row.linkedProducts || []).some((product) => product.priority)) return true;
   const unsold = row.origin === "unsold_stock" || row.source === "unsold_stock" || row.kind === "unsold";
@@ -263,6 +265,7 @@ type BostaRow = {
   note: string;
   openedAt: string | null;
   review: Review | null;
+  priority?: boolean;
   orderProduct: string;
   orderItems?: OrderItem[];
   linkedProducts: LinkedProduct[];
@@ -1488,6 +1491,7 @@ export function MaintenanceClient({
       const next = Boolean(body.priority);
       patchCapturedRow(trackingNumber, (row) => ({
         ...row,
+        priority: next,
         review: row.review ? { ...row.review, priority: next } : row.review,
         linkedProducts: (row.linkedProducts || []).map((product) => ({ ...product, priority: next })),
       }));

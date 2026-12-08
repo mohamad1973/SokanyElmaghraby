@@ -273,6 +273,26 @@ export async function listBostaReturnReviews(trackingNumbers: string[]) {
   return found;
 }
 
+/** Priority flag even when review is a stub (empty condition/destination → packReview null). */
+export async function listBostaReturnPriorityFlags(trackingNumbers: string[]) {
+  const found = new Map<string, boolean>();
+  const prisma = getPrismaClient();
+  const trackings = [...new Set(trackingNumbers.map((value) => value.trim()).filter(Boolean))];
+  if (!prisma || !trackings.length) return found;
+  await ensureBostaReturnReviewTable();
+  const marks = trackings.map(() => "?").join(", ");
+  const rows = await prisma.$queryRawUnsafe<
+    Array<{ trackingNumber: string; priority: number | bigint | boolean | null }>
+  >(
+    `SELECT trackingNumber, priority FROM CsBostaReturnReview WHERE trackingNumber IN (${marks})`,
+    ...trackings,
+  );
+  for (const row of rows) {
+    found.set(String(row.trackingNumber), Number(row.priority) === 1 || row.priority === true);
+  }
+  return found;
+}
+
 function decidedReview(kind: BostaHeadingKind, condition: ReviewCondition, defects: ReviewDefect[]) {
   if (kind === "refused" && condition === "sound") {
     return { condition, defects: [] as ReviewDefect[], destination: "online_warehouse" as const, bostaClaim: false };
@@ -667,9 +687,20 @@ export async function saveReturnPriority(trackingNumberRaw: string, priority: bo
       flag,
       trackingNumber,
     );
-    if (!Number(reviewChanged) && !Number(productChanged)) {
-      return { ok: false as const, message: "افحص الأوردر أو سجّل القطعة قبل تعليم الأولوية." };
+    // No inspection/product row yet: keep a priority-only stub (empty condition/destination so packReview stays null).
+    if (!Number(reviewChanged)) {
+      await prisma.$executeRawUnsafe(
+        `INSERT INTO \`CsBostaReturnReview\`
+          (\`trackingNumber\`, \`condition\`, \`defects\`, \`destination\`, \`bostaClaim\`, \`priority\`, \`updatedAt\`)
+         VALUES (?, '', '', '', 0, ?, CURRENT_TIMESTAMP(3))
+         ON DUPLICATE KEY UPDATE
+           \`priority\` = VALUES(\`priority\`),
+           \`updatedAt\` = CURRENT_TIMESTAMP(3)`,
+        trackingNumber,
+        flag,
+      );
     }
+    void productChanged;
     return { ok: true as const, priority: Boolean(flag) };
   } catch (error) {
     const mapped = maintenanceDbErrorMessage(error);
