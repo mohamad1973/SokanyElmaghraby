@@ -1812,8 +1812,8 @@ export function MaintenanceClient({
   const deskReturn = tab !== "bosta";
 
   return (
-    <div dir="rtl">
-      <div className="no-print space-y-4">
+    <div className="min-w-0" dir="rtl">
+      <div className="no-print min-w-0 space-y-4">
       <div className="flex flex-wrap gap-2">
         {hubTabs
           .filter((item) => item.show)
@@ -1889,7 +1889,7 @@ export function MaintenanceClient({
       </form>
       {error ? <p className="rounded-xl bg-red-50 px-3 py-2 text-sm font-bold text-red-700">{error}</p> : null}
       {notice ? <p className="rounded-xl bg-emerald-50 px-3 py-2 text-sm font-bold text-emerald-800">{notice}</p> : null}
-      <section className="rounded-2xl bg-white shadow-sm ring-1 ring-black/10">
+      <section className="min-w-0 overflow-hidden rounded-2xl bg-white shadow-sm ring-1 ring-black/10">
         {hubTab === "unsold_stock" && canInspect ? (
           <UnsoldStockPanel
             rows={unsoldPanelRows}
@@ -2026,28 +2026,28 @@ export function MaintenanceClient({
             </header>
             {tabError ? <p className="px-4 py-3 text-sm font-bold text-red-700">{tabError}</p> : null}
             {tabMissing ? <p className="px-4 py-3 text-sm font-bold text-[#14213D]/60">{tabMissing}</p> : null}
-            <div className="w-full overflow-x-auto lg:overflow-x-visible">
-              <table className="w-full border-collapse text-right text-sm">
-                <thead className="bg-[#F5F5F0] text-xs font-extrabold text-[#14213D]">
+            <div className="min-w-0 w-full overflow-x-auto md:overflow-x-clip">
+              <table className="w-full table-fixed border-collapse text-right text-[11px] leading-snug">
+                <thead className="bg-[#F5F5F0] text-[10px] font-extrabold text-[#14213D]">
                   <tr>
-                    <th className="border border-black/20 px-2 py-2">مسلسل</th>
-                    <th className="border border-black/20 px-2 py-2">اليوم</th>
-                    <th className="border border-black/20 px-2 py-2">البوليصة</th>
-                    <th className="border border-black/20 px-2 py-2">المسار</th>
-                    <th className="border border-black/20 px-2 py-2">الأوردر</th>
-                    <th className="border border-black/20 px-2 py-2">العميل</th>
-                    <th className="border border-black/20 px-2 py-2">الموبايل</th>
-                    <th className="border border-black/20 px-2 py-2">المنتج</th>
-                    <th className="border border-black/20 px-2 py-2">
+                    <th className="w-8 border border-black/20 px-1 py-1">مسلسل</th>
+                    <th className="w-[5.5rem] border border-black/20 px-1 py-1">اليوم</th>
+                    <th className="w-[7rem] border border-black/20 px-1 py-1">البوليصة</th>
+                    <th className="w-12 border border-black/20 px-1 py-1">المسار</th>
+                    <th className="w-[6.5rem] border border-black/20 px-1 py-1">الأوردر</th>
+                    <th className="border border-black/20 px-1 py-1">العميل</th>
+                    <th className="w-[6.5rem] border border-black/20 px-1 py-1">الموبايل</th>
+                    <th className="border border-black/20 px-1 py-1">المنتج</th>
+                    <th className="w-[5.5rem] border border-black/20 px-1 py-1">
                       <button type="button" onClick={() => setGrouped((value) => !value)} className="font-extrabold">
                         التصنيف{grouped ? " (مجمّع)" : ""}
                       </button>
                     </th>
-                    <th className="border border-black/20 px-2 py-2">الفتح</th>
-                    <th className="border border-black/20 px-2 py-2">التسليم</th>
-                    <th className="border border-black/20 px-2 py-2">ملاحظة</th>
-                    <th className="border border-black/20 px-2 py-2">أولوية</th>
-                    <th className="border border-black/20 px-2 py-2">الفحص</th>
+                    <th className="w-[5.5rem] border border-black/20 px-1 py-1">الفتح</th>
+                    <th className="w-[5.5rem] border border-black/20 px-1 py-1">التسليم</th>
+                    <th className="w-[4.5rem] border border-black/20 px-1 py-1">ملاحظة</th>
+                    <th className="w-[4.5rem] border border-black/20 px-1 py-1">أولوية</th>
+                    <th className="w-[4.5rem] border border-black/20 px-1 py-1">الفحص</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -2058,18 +2058,18 @@ export function MaintenanceClient({
                         onClick={() => void openReview(row)}
                         className="cursor-pointer hover:bg-[#F5F5F0]"
                       >
-                        <td className="border border-black/20 px-2 py-2 text-center font-extrabold">{index + 1}</td>
-                        <td className="border border-black/20 px-2 py-2">{row.day || "—"}</td>
-                        <td className="border border-black/20 px-2 py-2 font-bold" dir="ltr">
+                        <td className="border border-black/20 px-1 py-1 text-center font-extrabold">{index + 1}</td>
+                        <td className="border border-black/20 px-1 py-1 whitespace-nowrap">{row.day || "—"}</td>
+                        <td className="border border-black/20 px-1 py-1 font-bold break-all" dir="ltr">
                           {row.trackingNumber}
                         </td>
-                        <td className="border border-black/20 px-2 py-2" onClick={(event) => event.stopPropagation()}>
+                        <td className="border border-black/20 px-1 py-1" onClick={(event) => event.stopPropagation()}>
                           <ReturnTrackDrawer
                             trackingNumber={row.trackingNumber}
                             confirmationId={row.confirmationId}
                           />
                         </td>
-                        <td className="border border-black/20 px-2 py-2 font-extrabold">
+                        <td className="border border-black/20 px-1 py-1 font-extrabold">
                           <span className="inline-flex flex-wrap items-center gap-1">
                             {row.deskTicket ? (
                               <button
@@ -2080,33 +2080,33 @@ export function MaintenanceClient({
                                   setTicketRow(row);
                                   setTicketBadges(null);
                                 }}
-                                className="rounded-full bg-red-600 px-2 py-0.5 text-[11px] font-extrabold text-white"
+                                className="rounded-full bg-red-600 px-1.5 py-0.5 text-[10px] font-extrabold text-white"
                               >
                                 تكت
                               </button>
                             ) : null}
-                            <span>{row.wooOrderNumber || "—"}</span>
+                            <span className="break-all">{row.wooOrderNumber || "—"}</span>
                           </span>
                         </td>
-                        <td className="border border-black/20 px-2 py-2">{row.customerName || "—"}</td>
-                        <td className="border border-black/20 px-2 py-2" dir="ltr">
+                        <td className="border border-black/20 px-1 py-1 break-words">{row.customerName || "—"}</td>
+                        <td className="border border-black/20 px-1 py-1 break-all" dir="ltr">
                           {row.phone || "—"}
                         </td>
-                        <td className="border border-black/20 px-2 py-2" onClick={(event) => event.stopPropagation()}>
-                          <div className="flex flex-wrap items-center gap-1">
+                        <td className="border border-black/20 px-1 py-1" onClick={(event) => event.stopPropagation()}>
+                          <div className="flex flex-wrap items-center gap-0.5">
                             {row.linkedProducts.length
                               ? row.linkedProducts.map((item) => (
                                   <span
                                     key={item.productId}
-                                    className="inline-flex max-w-full items-center gap-1 rounded-full bg-[#F5F5F0] px-2 py-1 text-xs font-bold text-[#14213D]"
+                                    className="inline-flex max-w-full items-center gap-0.5 rounded-full bg-[#F5F5F0] px-1.5 py-0.5 text-[10px] font-bold text-[#14213D]"
                                   >
-                                    <span className="truncate">{productText(item)}</span>
+                                    <span className="max-w-[9rem] truncate">{productText(item)}</span>
                                     {item.destination ? (
-                                      <span className="rounded-full bg-white px-1.5 py-0.5 text-[10px] font-extrabold ring-1 ring-black/10">
+                                      <span className="rounded-full bg-white px-1 py-0.5 text-[9px] font-extrabold ring-1 ring-black/10">
                                         {DEST_BADGE[item.destination]}
                                       </span>
                                     ) : (
-                                      <span className="rounded-full bg-amber-50 px-1.5 py-0.5 text-[10px] font-extrabold text-amber-900 ring-1 ring-amber-200">
+                                      <span className="rounded-full bg-amber-50 px-1 py-0.5 text-[9px] font-extrabold text-amber-900 ring-1 ring-amber-200">
                                         —
                                       </span>
                                     )}
@@ -2114,44 +2114,44 @@ export function MaintenanceClient({
                                       type="button"
                                       aria-label="شيل المنتج"
                                       onClick={() => void removeProduct(row.trackingNumber, item.productId)}
-                                      className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-white text-sm font-extrabold text-red-700 ring-1 ring-red-200"
+                                      className="flex h-4 w-4 shrink-0 items-center justify-center rounded-full bg-white text-xs font-extrabold text-red-700 ring-1 ring-red-200"
                                     >
                                       −
                                     </button>
                                   </span>
                                 ))
                               : row.orderProduct
-                                ? <span className="text-sm font-bold text-[#14213D]">{row.orderProduct}</span>
+                                ? <span className="break-words text-[11px] font-bold text-[#14213D]">{row.orderProduct}</span>
                                 : null}
                             <button
                               type="button"
                               aria-label="إضافة منتج"
                               onClick={() => setLinking(row)}
-                              className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-[#14213D] text-base font-extrabold text-white"
+                              className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-[#14213D] text-sm font-extrabold text-white"
                             >
                               +
                             </button>
                           </div>
                         </td>
-                        <td className="border border-black/20 px-2 py-2">{row.statusLabel}</td>
-                        <td className="border border-black/20 px-2 py-2 text-xs">
+                        <td className="border border-black/20 px-1 py-1 break-words">{row.statusLabel}</td>
+                        <td className="border border-black/20 px-1 py-1 text-[10px] leading-tight">
                           {formatCairoOrderDateTime(row.openedAt).absolute}
                         </td>
-                        <td className="border border-black/20 px-2 py-2 text-xs">
+                        <td className="border border-black/20 px-1 py-1 text-[10px] leading-tight">
                           {formatCairoOrderDateTime(row.review?.deliveredToMaintenanceAt).absolute}
                         </td>
-                        <td className="border border-black/20 px-2 py-2" onClick={(event) => event.stopPropagation()}>
+                        <td className="border border-black/20 px-1 py-1" onClick={(event) => event.stopPropagation()}>
                           <button
                             type="button"
                             onClick={() => setNoteRow(row)}
-                            className="rounded-full bg-[#F5F5F0] px-2 py-1 text-xs font-extrabold text-[#14213D] ring-1 ring-black/10"
+                            className="rounded-full bg-[#F5F5F0] px-1.5 py-0.5 text-[10px] font-extrabold text-[#14213D] ring-1 ring-black/10"
                             title={row.note || "اضغط لكتابة ملاحظة"}
                           >
                             {row.note ? "ملاحظة ✓" : "ملاحظة"}
                           </button>
                         </td>
-                        <td className="border border-black/20 px-2 py-2 text-center" onClick={(event) => event.stopPropagation()}>
-                          <label className="inline-flex cursor-pointer items-center justify-center gap-1 text-xs font-extrabold text-[#14213D]">
+                        <td className="border border-black/20 px-1 py-1 text-center" onClick={(event) => event.stopPropagation()}>
+                          <label className="inline-flex cursor-pointer items-center justify-center gap-0.5 text-[10px] font-extrabold text-[#14213D]">
                             <input
                               type="checkbox"
                               checked={rowHasPriority(row)}
@@ -2161,7 +2161,7 @@ export function MaintenanceClient({
                             أولوية
                           </label>
                         </td>
-                        <td className="border border-black/20 px-2 py-2">{row.review?.label || "—"}</td>
+                        <td className="border border-black/20 px-1 py-1 break-words">{row.review?.label || "—"}</td>
                       </tr>
                     ))
                   ) : (
