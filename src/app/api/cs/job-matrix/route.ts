@@ -4,12 +4,13 @@ import { resolveCsViewer } from "@/lib/cs/confirmations";
 import { cairoTodayYmd } from "@/lib/cs/order-window";
 import {
   TASK_CATALOG,
-  TASK_STAGES,
   ensureTaskMatrixTables,
   listMatrixAgents,
   listMatrixAssignments,
   listTaskCatalog,
+  listTaskStages,
   renameTaskCatalogItem,
+  renameTaskStage,
   saveMatrixAssignments,
   type AssignmentRole,
   type MatrixAssignment,
@@ -39,10 +40,11 @@ export async function GET(request: Request) {
   const tab = url.searchParams.get("tab") || "matrix";
   const date = (url.searchParams.get("date") || cairoTodayYmd()).slice(0, 10);
 
-  const [agents, assignments, catalog] = await Promise.all([
+  const [agents, assignments, catalog, stages] = await Promise.all([
     listMatrixAgents(),
     listMatrixAssignments(),
     listTaskCatalog(),
+    listTaskStages(),
   ]);
 
   if (tab === "kpi") {
@@ -106,7 +108,7 @@ export async function GET(request: Request) {
       ok: true,
       today: cairoTodayYmd(),
       date,
-      stages: TASK_STAGES,
+      stages,
       catalog,
       agents,
       assignments,
@@ -117,7 +119,7 @@ export async function GET(request: Request) {
   return NextResponse.json({
     ok: true,
     today: cairoTodayYmd(),
-    stages: TASK_STAGES,
+    stages,
     catalog,
     agents,
     assignments,
@@ -146,10 +148,11 @@ export async function PUT(request: Request) {
     return NextResponse.json({ message: result.message }, { status: 400 });
   }
 
-  const [agents, saved, catalog] = await Promise.all([
+  const [agents, saved, catalog, stages] = await Promise.all([
     listMatrixAgents(),
     listMatrixAssignments(),
     listTaskCatalog(),
+    listTaskStages(),
   ]);
   return NextResponse.json({
     ok: true,
@@ -157,7 +160,7 @@ export async function PUT(request: Request) {
     agents,
     assignments: saved,
     catalog,
-    stages: TASK_STAGES,
+    stages,
   });
 }
 
@@ -165,11 +168,26 @@ export async function PATCH(request: Request) {
   const auth = await requireMatrixAdmin();
   if ("error" in auth && auth.error) return auth.error;
 
-  let body: { catalogKey?: string; name?: string } = {};
+  let body: { catalogKey?: string; name?: string; stageId?: number; label?: string } = {};
   try {
     body = (await request.json()) as typeof body;
   } catch {
     return NextResponse.json({ message: "طلب غير صالح." }, { status: 400 });
+  }
+
+  if (body.stageId != null || body.label != null) {
+    const result = await renameTaskStage(Number(body.stageId), String(body.label || ""));
+    if (!result.ok) {
+      return NextResponse.json({ message: result.message }, { status: 400 });
+    }
+    const [catalog, stages] = await Promise.all([listTaskCatalog(), listTaskStages()]);
+    return NextResponse.json({
+      ok: true,
+      stageId: result.stageId,
+      label: result.label,
+      catalog,
+      stages,
+    });
   }
 
   const result = await renameTaskCatalogItem(String(body.catalogKey || ""), String(body.name || ""));
@@ -177,12 +195,12 @@ export async function PATCH(request: Request) {
     return NextResponse.json({ message: result.message }, { status: 400 });
   }
 
-  const catalog = await listTaskCatalog();
+  const [catalog, stages] = await Promise.all([listTaskCatalog(), listTaskStages()]);
   return NextResponse.json({
     ok: true,
     catalogKey: result.catalogKey,
     name: result.name,
     catalog,
-    stages: TASK_STAGES,
+    stages,
   });
 }

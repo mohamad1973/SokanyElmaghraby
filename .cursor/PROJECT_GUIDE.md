@@ -518,6 +518,7 @@
 
 | الموضوع | ماذا فُعل | Commit / ملفات |
 |---------|-----------|----------------|
+| تعديل عناوين مراحل المصفوفة | ضغطتين على عنوان المرحلة يفتح تعديل ويُحفظ في `CsTaskStage`؛ الـ seed مش بيكتب فوق العناوين المخصصة | `task-catalog.ts`, `job-matrix/route.ts`, `job-matrix-client.tsx` |
 | تعديل اسم مستخدم CS | ضغطتين على الاسم في قائمة المستخدمين يفتح تعديل inline ويُحفظ عبر PATCH الموجود | `users-client.tsx` |
 | تعديل مسمّى مصفوفة المهام | ضغطتين على اسم المهمة يفتح تعديل inline ويُحفظ في `CsTaskCatalog`؛ الـ seed مش بيكتب فوق الأسماء المخصصة | `task-catalog.ts`, `job-matrix/route.ts`, `job-matrix-client.tsx` |
 | مسار المرتجع في بوباب | زر «مسار» يفتح الـ timeline في overlay ثابت من غير توسيع الجدول؛ نفس الزر/البوباب في الصيانة والكول شيت | `return-track-line.tsx`, `maintenance-client.tsx`, `maintenance-panels.tsx`, `call-sheet.tsx` |

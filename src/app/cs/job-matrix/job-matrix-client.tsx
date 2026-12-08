@@ -57,6 +57,8 @@ export function JobMatrixClient() {
   const [message, setMessage] = useState("");
   const [editingKey, setEditingKey] = useState<string | null>(null);
   const [editingName, setEditingName] = useState("");
+  const [editingStageId, setEditingStageId] = useState<number | null>(null);
+  const [editingStageLabel, setEditingStageLabel] = useState("");
   const [renaming, setRenaming] = useState(false);
 
   const applyAssignments = useCallback((list: Assignment[]) => {
@@ -171,12 +173,14 @@ export function JobMatrixClient() {
       const data = (await res.json()) as {
         assignments?: Assignment[];
         catalog?: CatalogItem[];
+        stages?: Stage[];
         message?: string;
         count?: number;
       };
       if (!res.ok) throw new Error(data.message || "تعذر الحفظ");
       applyAssignments(data.assignments || assignments);
       if (data.catalog) setCatalog(data.catalog);
+      if (data.stages) setStages(data.stages);
       setMessage(`تم حفظ المصفوفة (${data.count ?? assignments.length} تعيين).`);
     } catch (err) {
       setError(err instanceof Error ? err.message : "تعذر الحفظ");
@@ -187,6 +191,8 @@ export function JobMatrixClient() {
 
   function beginRename(task: CatalogItem) {
     if (renaming) return;
+    setEditingStageId(null);
+    setEditingStageLabel("");
     setEditingKey(task.key);
     setEditingName(task.name);
     setError("");
@@ -196,6 +202,23 @@ export function JobMatrixClient() {
   function cancelRename() {
     setEditingKey(null);
     setEditingName("");
+  }
+
+  function beginStageRename(stageId: number) {
+    if (renaming) return;
+    const current = stages.find((stage) => stage.id === stageId);
+    if (!current) return;
+    setEditingKey(null);
+    setEditingName("");
+    setEditingStageId(stageId);
+    setEditingStageLabel(current.label);
+    setError("");
+    setMessage("");
+  }
+
+  function cancelStageRename() {
+    setEditingStageId(null);
+    setEditingStageLabel("");
   }
 
   async function commitRename(catalogKey: string) {
@@ -223,7 +246,12 @@ export function JobMatrixClient() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ catalogKey, name: nextName }),
       });
-      const data = (await res.json()) as { catalog?: CatalogItem[]; name?: string; message?: string };
+      const data = (await res.json()) as {
+        catalog?: CatalogItem[];
+        stages?: Stage[];
+        name?: string;
+        message?: string;
+      };
       if (!res.ok) throw new Error(data.message || "تعذر حفظ المسمّى");
       if (data.catalog) {
         setCatalog(data.catalog);
@@ -232,10 +260,60 @@ export function JobMatrixClient() {
           prev.map((item) => (item.key === catalogKey ? { ...item, name: data.name || nextName } : item)),
         );
       }
+      if (data.stages) setStages(data.stages);
       setMessage("تم حفظ المسمّى الوظيفي.");
       cancelRename();
     } catch (err) {
       setError(err instanceof Error ? err.message : "تعذر حفظ المسمّى");
+    } finally {
+      setRenaming(false);
+    }
+  }
+
+  async function commitStageRename(stageId: number) {
+    const current = stages.find((stage) => stage.id === stageId);
+    const nextLabel = editingStageLabel.trim();
+    if (!current) {
+      cancelStageRename();
+      return;
+    }
+    if (nextLabel === current.label.trim()) {
+      cancelStageRename();
+      return;
+    }
+    if (nextLabel.length < 2) {
+      setError("عنوان المرحلة قصير.");
+      return;
+    }
+
+    setRenaming(true);
+    setError("");
+    setMessage("");
+    try {
+      const res = await fetch("/api/cs/job-matrix", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ stageId, label: nextLabel }),
+      });
+      const data = (await res.json()) as {
+        stages?: Stage[];
+        catalog?: CatalogItem[];
+        label?: string;
+        message?: string;
+      };
+      if (!res.ok) throw new Error(data.message || "تعذر حفظ عنوان المرحلة");
+      if (data.stages) {
+        setStages(data.stages);
+      } else {
+        setStages((prev) =>
+          prev.map((stage) => (stage.id === stageId ? { ...stage, label: data.label || nextLabel } : stage)),
+        );
+      }
+      if (data.catalog) setCatalog(data.catalog);
+      setMessage("تم حفظ عنوان المرحلة.");
+      cancelStageRename();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "تعذر حفظ عنوان المرحلة");
     } finally {
       setRenaming(false);
     }
@@ -254,7 +332,7 @@ export function JobMatrixClient() {
         <h1 className="mt-1 text-2xl font-extrabold text-[#14213D]">مصفوفة توزيع المهام</h1>
         <p className="mt-2 text-sm font-bold text-[#14213D]/70">
           اضغط الخلية للتبديل: فارغ → P أساسي → B احتياطي. احفظ ثم اطبع PDF للمراجعة وإعادة التخطيط.
-          ضغطتين على اسم المهمة لتعديل المسمّى.
+          ضغطتين على عنوان المرحلة أو اسم المهمة للتعديل.
         </p>
 
         <div className="mt-4 grid grid-cols-2 gap-2 rounded-2xl bg-[#F5F5F0] p-1">
@@ -405,7 +483,36 @@ export function JobMatrixClient() {
                             colSpan={agents.length + 1}
                             className="border border-black/10 px-2 py-1.5 text-xs font-extrabold"
                           >
-                            {stageLabel(task.stageId)}
+                            {editingStageId === task.stageId ? (
+                              <input
+                                autoFocus
+                                dir="rtl"
+                                value={editingStageLabel}
+                                disabled={renaming}
+                                onChange={(e) => setEditingStageLabel(e.target.value)}
+                                onBlur={() => void commitStageRename(task.stageId)}
+                                onKeyDown={(e) => {
+                                  if (e.key === "Enter") {
+                                    e.preventDefault();
+                                    void commitStageRename(task.stageId);
+                                  } else if (e.key === "Escape") {
+                                    e.preventDefault();
+                                    cancelStageRename();
+                                  }
+                                }}
+                                className="no-print w-full max-w-xl rounded-lg border border-[#14213D]/25 bg-white px-2 py-1 text-xs font-extrabold text-[#14213D]"
+                                aria-label="تعديل عنوان المرحلة"
+                              />
+                            ) : (
+                              <button
+                                type="button"
+                                onDoubleClick={() => beginStageRename(task.stageId)}
+                                className="block w-full text-right font-extrabold"
+                                title="ضغطتين لتعديل عنوان المرحلة"
+                              >
+                                {stageLabel(task.stageId)}
+                              </button>
+                            )}
                           </td>
                         </tr>
                       ) : null}

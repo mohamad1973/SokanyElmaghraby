@@ -86,6 +86,7 @@ export const TASK_CATALOG: TaskCatalogItem[] = [
 ];
 
 const catalogByKey = new Map(TASK_CATALOG.map((item) => [item.key, item]));
+const stageById = new Map(TASK_STAGES.map((stage) => [stage.id, stage]));
 
 export function getCatalogItem(key: string) {
   return catalogByKey.get(key) || null;
@@ -106,6 +107,18 @@ export async function ensureTaskMatrixTables() {
 async function runEnsureTaskMatrixTables() {
   const prisma = getPrismaClient();
   if (!prisma) return;
+
+  await prisma.$executeRawUnsafe(`
+    CREATE TABLE IF NOT EXISTS \`CsTaskStage\` (
+      \`stageId\` INT NOT NULL,
+      \`stageKey\` VARCHAR(32) NOT NULL,
+      \`label\` VARCHAR(255) NOT NULL,
+      \`createdAt\` DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+      \`updatedAt\` DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3) ON UPDATE CURRENT_TIMESTAMP(3),
+      PRIMARY KEY (\`stageId\`),
+      UNIQUE KEY \`CsTaskStage_stageKey_key\` (\`stageKey\`)
+    ) DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
+  `);
 
   await prisma.$executeRawUnsafe(`
     CREATE TABLE IF NOT EXISTS \`CsTaskCatalog\` (
@@ -157,6 +170,25 @@ async function runEnsureTaskMatrixTables() {
     }
   }
 
+  for (const stage of TASK_STAGES) {
+    try {
+      await prisma.$executeRawUnsafe(
+        `INSERT INTO \`CsTaskStage\`
+          (\`stageId\`, \`stageKey\`, \`label\`, \`createdAt\`, \`updatedAt\`)
+         VALUES (?, ?, ?, NOW(3), NOW(3))
+         ON DUPLICATE KEY UPDATE
+           \`stageKey\` = VALUES(\`stageKey\`),
+           \`updatedAt\` = NOW(3)`,
+        stage.id,
+        stage.key,
+        stage.label,
+      );
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      console.warn("[cs] seed task stages:", message.slice(0, 200));
+    }
+  }
+
   for (const item of TASK_CATALOG) {
     try {
       await prisma.$executeRawUnsafe(
@@ -182,6 +214,65 @@ async function runEnsureTaskMatrixTables() {
       console.warn("[cs] seed task catalog:", message.slice(0, 200));
     }
   }
+}
+
+export async function listTaskStages(): Promise<TaskStage[]> {
+  const prisma = getPrismaClient();
+  if (!prisma) return TASK_STAGES.map((stage) => ({ ...stage }));
+  await ensureTaskMatrixTables();
+
+  const rows = await prisma.$queryRawUnsafe<
+    Array<{ stageId: number; stageKey: string; label: string }>
+  >(
+    `SELECT \`stageId\`, \`stageKey\`, \`label\`
+     FROM \`CsTaskStage\`
+     ORDER BY \`stageId\` ASC`,
+  );
+
+  if (!rows.length) return TASK_STAGES.map((stage) => ({ ...stage }));
+
+  return rows.map((row) => {
+    const fallback = stageById.get(Number(row.stageId));
+    return {
+      id: Number(row.stageId),
+      key: String(row.stageKey || fallback?.key || `stage_${row.stageId}`),
+      label: String(row.label || fallback?.label || `مرحلة ${row.stageId}`).trim() || `مرحلة ${row.stageId}`,
+    };
+  });
+}
+
+export async function renameTaskStage(stageId: number, label: string) {
+  const prisma = getPrismaClient();
+  if (!prisma) return { ok: false as const, message: "قاعدة البيانات غير متصلة." };
+
+  const id = Number(stageId);
+  const nextLabel = String(label || "").trim();
+  if (!Number.isFinite(id) || !stageById.has(id)) {
+    return { ok: false as const, message: "المرحلة غير موجودة." };
+  }
+  if (nextLabel.length < 2) {
+    return { ok: false as const, message: "عنوان المرحلة قصير." };
+  }
+  if (nextLabel.length > 255) {
+    return { ok: false as const, message: "عنوان المرحلة طويل جدًا." };
+  }
+
+  await ensureTaskMatrixTables();
+  try {
+    await prisma.$executeRawUnsafe(
+      `UPDATE \`CsTaskStage\`
+       SET \`label\` = ?, \`updatedAt\` = NOW(3)
+       WHERE \`stageId\` = ?`,
+      nextLabel,
+      id,
+    );
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    console.warn("[cs] renameTaskStage:", message.slice(0, 240));
+    return { ok: false as const, message: "تعذر حفظ عنوان المرحلة." };
+  }
+
+  return { ok: true as const, stageId: id, label: nextLabel };
 }
 
 export async function listTaskCatalog(): Promise<TaskCatalogItem[]> {
