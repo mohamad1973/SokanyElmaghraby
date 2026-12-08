@@ -134,10 +134,13 @@ export function JobMatrixClient() {
     if (tab === "kpi") void loadKpi(kpiDate);
   }, [tab]); // eslint-disable-line react-hooks/exhaustive-deps -- load when switching tab
 
-  const visibleCatalog = useMemo(() => {
-    if (stageFilter === "all") return catalog;
-    return catalog.filter((item) => item.stageId === stageFilter);
-  }, [catalog, stageFilter]);
+  const visibleStages = useMemo(() => {
+    const list = stageFilter === "all" ? stages : stages.filter((stage) => stage.id === stageFilter);
+    return list.map((stage) => ({
+      stage,
+      tasks: catalog.filter((item) => item.stageId === stage.id),
+    }));
+  }, [stages, catalog, stageFilter]);
 
   function toggleCell(agentId: number, catalogKey: string) {
     const key = cellKey(agentId, catalogKey);
@@ -270,6 +273,82 @@ export function JobMatrixClient() {
     }
   }
 
+  async function addTask(stageId: number) {
+    if (renaming || saving) return;
+    setRenaming(true);
+    setError("");
+    setMessage("");
+    try {
+      const res = await fetch("/api/cs/job-matrix", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "addTask", stageId, name: "مهمة جديدة" }),
+      });
+      const data = (await res.json()) as {
+        catalog?: CatalogItem[];
+        stages?: Stage[];
+        item?: CatalogItem;
+        message?: string;
+      };
+      if (!res.ok) throw new Error(data.message || "تعذر إضافة المهمة");
+      if (data.catalog) setCatalog(data.catalog);
+      if (data.stages) setStages(data.stages);
+      if (data.item) {
+        setEditingStageId(null);
+        setEditingStageLabel("");
+        setEditingKey(data.item.key);
+        setEditingName(data.item.name);
+      }
+      setMessage("تمت إضافة المهمة.");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "تعذر إضافة المهمة");
+    } finally {
+      setRenaming(false);
+    }
+  }
+
+  async function removeTask(task: CatalogItem) {
+    if (renaming || saving) return;
+    if (!window.confirm(`إلغاء المهمة «${task.name}» من المصفوفة؟`)) return;
+    setRenaming(true);
+    setError("");
+    setMessage("");
+    try {
+      const res = await fetch("/api/cs/job-matrix", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "removeTask", catalogKey: task.key }),
+      });
+      const data = (await res.json()) as {
+        catalog?: CatalogItem[];
+        stages?: Stage[];
+        assignments?: Assignment[];
+        message?: string;
+      };
+      if (!res.ok) throw new Error(data.message || "تعذر إلغاء المهمة");
+      if (data.catalog) setCatalog(data.catalog);
+      if (data.stages) setStages(data.stages);
+      if (data.assignments) {
+        applyAssignments(data.assignments);
+      } else {
+        setCells((prev) => {
+          const next = { ...prev };
+          for (const key of Object.keys(next)) {
+            if (key.endsWith(`:${task.key}`)) delete next[key];
+          }
+          return next;
+        });
+        setDirty(true);
+      }
+      if (editingKey === task.key) cancelRename();
+      setMessage("تم إلغاء المهمة.");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "تعذر إلغاء المهمة");
+    } finally {
+      setRenaming(false);
+    }
+  }
+
   async function commitStageRename(stageId: number) {
     const current = stages.find((stage) => stage.id === stageId);
     const nextLabel = editingStageLabel.trim();
@@ -332,7 +411,7 @@ export function JobMatrixClient() {
         <h1 className="mt-1 text-2xl font-extrabold text-[#14213D]">مصفوفة توزيع المهام</h1>
         <p className="mt-2 text-sm font-bold text-[#14213D]/70">
           اضغط الخلية للتبديل: فارغ → P أساسي → B احتياطي. احفظ ثم اطبع PDF للمراجعة وإعادة التخطيط.
-          ضغطتين على عنوان المرحلة أو اسم المهمة للتعديل.
+          ضغطتين على عنوان المرحلة أو اسم المهمة للتعديل. + لإضافة وظيفة و − لإلغائها.
         </p>
 
         <div className="mt-4 grid grid-cols-2 gap-2 rounded-2xl bg-[#F5F5F0] p-1">
@@ -472,85 +551,107 @@ export function JobMatrixClient() {
                 </tr>
               </thead>
               <tbody>
-                {visibleCatalog.map((task, idx) => {
-                  const showStage =
-                    idx === 0 || visibleCatalog[idx - 1]?.stageId !== task.stageId;
-                  return (
-                    <Fragment key={task.key}>
-                      {showStage ? (
-                        <tr className="bg-[#deba83]/35">
-                          <td
-                            colSpan={agents.length + 1}
-                            className="border border-black/10 px-2 py-1.5 text-xs font-extrabold"
-                          >
-                            {editingStageId === task.stageId ? (
-                              <input
-                                autoFocus
-                                dir="rtl"
-                                value={editingStageLabel}
-                                disabled={renaming}
-                                onChange={(e) => setEditingStageLabel(e.target.value)}
-                                onBlur={() => void commitStageRename(task.stageId)}
-                                onKeyDown={(e) => {
-                                  if (e.key === "Enter") {
-                                    e.preventDefault();
-                                    void commitStageRename(task.stageId);
-                                  } else if (e.key === "Escape") {
-                                    e.preventDefault();
-                                    cancelStageRename();
-                                  }
-                                }}
-                                className="no-print w-full max-w-xl rounded-lg border border-[#14213D]/25 bg-white px-2 py-1 text-xs font-extrabold text-[#14213D]"
-                                aria-label="تعديل عنوان المرحلة"
-                              />
-                            ) : (
-                              <button
-                                type="button"
-                                onDoubleClick={() => beginStageRename(task.stageId)}
-                                className="block w-full text-right font-extrabold"
-                                title="ضغطتين لتعديل عنوان المرحلة"
-                              >
-                                {stageLabel(task.stageId)}
-                              </button>
-                            )}
-                          </td>
-                        </tr>
-                      ) : null}
-                      <tr className="odd:bg-white even:bg-[#FAFAF7]">
-                        <td className="sticky right-0 z-10 border border-black/10 bg-inherit px-2 py-1.5">
-                          {editingKey === task.key ? (
+                {visibleStages.map(({ stage, tasks }) => (
+                  <Fragment key={stage.id}>
+                    <tr className="bg-[#deba83]/35">
+                      <td
+                        colSpan={agents.length + 1}
+                        className="border border-black/10 px-2 py-1.5 text-xs font-extrabold"
+                      >
+                        <div className="flex flex-wrap items-center gap-2">
+                          {editingStageId === stage.id ? (
                             <input
                               autoFocus
                               dir="rtl"
-                              value={editingName}
+                              value={editingStageLabel}
                               disabled={renaming}
-                              onChange={(e) => setEditingName(e.target.value)}
-                              onBlur={() => void commitRename(task.key)}
+                              onChange={(e) => setEditingStageLabel(e.target.value)}
+                              onBlur={() => void commitStageRename(stage.id)}
                               onKeyDown={(e) => {
                                 if (e.key === "Enter") {
                                   e.preventDefault();
-                                  void commitRename(task.key);
+                                  void commitStageRename(stage.id);
                                 } else if (e.key === "Escape") {
                                   e.preventDefault();
-                                  cancelRename();
+                                  cancelStageRename();
                                 }
                               }}
-                              className="no-print w-full min-w-[10rem] rounded-lg border border-[#deba83] bg-white px-2 py-1 text-xs font-extrabold text-[#14213D]"
-                              aria-label="تعديل المسمّى الوظيفي"
+                              className="no-print w-full max-w-xl rounded-lg border border-[#14213D]/25 bg-white px-2 py-1 text-xs font-extrabold text-[#14213D]"
+                              aria-label="تعديل عنوان المرحلة"
                             />
                           ) : (
                             <button
                               type="button"
-                              onDoubleClick={() => beginRename(task)}
-                              className="block w-full text-right font-extrabold"
-                              title="ضغطتين لتعديل المسمّى"
+                              onDoubleClick={() => beginStageRename(stage.id)}
+                              className="min-w-0 flex-1 text-right font-extrabold"
+                              title="ضغطتين لتعديل عنوان المرحلة"
                             >
-                              {task.name}
+                              {stage.label || stageLabel(stage.id)}
                             </button>
                           )}
-                          <span className="mt-0.5 block text-[10px] font-bold text-[#826544]">
-                            KPI: {task.kpiLabel}
-                          </span>
+                          <button
+                            type="button"
+                            disabled={renaming || saving}
+                            onClick={() => void addTask(stage.id)}
+                            className="no-print grid size-7 shrink-0 place-items-center rounded-lg bg-emerald-600 text-sm font-extrabold text-white disabled:opacity-50"
+                            title="إضافة وظيفة"
+                            aria-label="إضافة وظيفة"
+                          >
+                            +
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                    {tasks.map((task) => (
+                      <tr key={task.key} className="odd:bg-white even:bg-[#FAFAF7]">
+                        <td className="sticky right-0 z-10 border border-black/10 bg-inherit px-2 py-1.5">
+                          <div className="flex items-start gap-1">
+                            <div className="min-w-0 flex-1">
+                              {editingKey === task.key ? (
+                                <input
+                                  autoFocus
+                                  dir="rtl"
+                                  value={editingName}
+                                  disabled={renaming}
+                                  onChange={(e) => setEditingName(e.target.value)}
+                                  onBlur={() => void commitRename(task.key)}
+                                  onKeyDown={(e) => {
+                                    if (e.key === "Enter") {
+                                      e.preventDefault();
+                                      void commitRename(task.key);
+                                    } else if (e.key === "Escape") {
+                                      e.preventDefault();
+                                      cancelRename();
+                                    }
+                                  }}
+                                  className="no-print w-full min-w-[10rem] rounded-lg border border-[#deba83] bg-white px-2 py-1 text-xs font-extrabold text-[#14213D]"
+                                  aria-label="تعديل المسمّى الوظيفي"
+                                />
+                              ) : (
+                                <button
+                                  type="button"
+                                  onDoubleClick={() => beginRename(task)}
+                                  className="block w-full text-right font-extrabold"
+                                  title="ضغطتين لتعديل المسمّى"
+                                >
+                                  {task.name}
+                                </button>
+                              )}
+                              <span className="mt-0.5 block text-[10px] font-bold text-[#826544]">
+                                KPI: {task.kpiLabel}
+                              </span>
+                            </div>
+                            <button
+                              type="button"
+                              disabled={renaming || saving}
+                              onClick={() => void removeTask(task)}
+                              className="no-print grid size-7 shrink-0 place-items-center rounded-lg bg-red-600 text-sm font-extrabold text-white disabled:opacity-50"
+                              title="إلغاء الوظيفة"
+                              aria-label="إلغاء الوظيفة"
+                            >
+                              −
+                            </button>
+                          </div>
                         </td>
                         {agents.map((agent) => {
                           const role = cells[cellKey(agent.id, task.key)] || "";
@@ -577,9 +678,9 @@ export function JobMatrixClient() {
                           );
                         })}
                       </tr>
-                    </Fragment>
-                  );
-                })}
+                    ))}
+                  </Fragment>
+                ))}
               </tbody>
             </table>
           </div>

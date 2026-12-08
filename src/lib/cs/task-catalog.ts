@@ -200,7 +200,6 @@ async function runEnsureTaskMatrixTables() {
            \`sortOrder\` = VALUES(\`sortOrder\`),
            \`kpiKey\` = VALUES(\`kpiKey\`),
            \`kpiLabel\` = VALUES(\`kpiLabel\`),
-           \`active\` = 1,
            \`updatedAt\` = NOW(3)`,
         item.key,
         item.stageId,
@@ -317,7 +316,7 @@ export async function renameTaskCatalogItem(catalogKey: string, name: string) {
 
   const key = String(catalogKey || "").trim();
   const nextName = String(name || "").trim();
-  if (!key || !catalogByKey.has(key)) {
+  if (!key) {
     return { ok: false as const, message: "المهمة غير موجودة." };
   }
   if (nextName.length < 2) {
@@ -329,10 +328,17 @@ export async function renameTaskCatalogItem(catalogKey: string, name: string) {
 
   await ensureTaskMatrixTables();
   try {
+    const existing = await prisma.$queryRawUnsafe<Array<{ catalogKey: string }>>(
+      `SELECT \`catalogKey\` FROM \`CsTaskCatalog\` WHERE \`catalogKey\` = ? AND \`active\` = 1 LIMIT 1`,
+      key,
+    );
+    if (!existing.length) {
+      return { ok: false as const, message: "المهمة غير موجودة." };
+    }
     await prisma.$executeRawUnsafe(
       `UPDATE \`CsTaskCatalog\`
        SET \`name\` = ?, \`updatedAt\` = NOW(3)
-       WHERE \`catalogKey\` = ?`,
+       WHERE \`catalogKey\` = ? AND \`active\` = 1`,
       nextName,
       key,
     );
@@ -343,6 +349,102 @@ export async function renameTaskCatalogItem(catalogKey: string, name: string) {
   }
 
   return { ok: true as const, catalogKey: key, name: nextName };
+}
+
+export async function addTaskCatalogItem(stageId: number, name?: string) {
+  const prisma = getPrismaClient();
+  if (!prisma) return { ok: false as const, message: "قاعدة البيانات غير متصلة." };
+
+  const id = Number(stageId);
+  if (!Number.isFinite(id) || !stageById.has(id)) {
+    return { ok: false as const, message: "المرحلة غير موجودة." };
+  }
+
+  const nextName = String(name || "مهمة جديدة").trim() || "مهمة جديدة";
+  if (nextName.length < 2) {
+    return { ok: false as const, message: "المسمّى الوظيفي قصير." };
+  }
+  if (nextName.length > 255) {
+    return { ok: false as const, message: "المسمّى الوظيفي طويل جدًا." };
+  }
+
+  await ensureTaskMatrixTables();
+
+  const maxRows = await prisma.$queryRawUnsafe<Array<{ maxSort: number | null }>>(
+    `SELECT MAX(\`sortOrder\`) AS \`maxSort\`
+     FROM \`CsTaskCatalog\`
+     WHERE \`stageId\` = ? AND \`active\` = 1`,
+    id,
+  );
+  const sortOrder = Number(maxRows[0]?.maxSort || 0) + 1;
+  const catalogKey = `custom_${id}_${Date.now().toString(36)}`.slice(0, 64);
+  const kpiKey = `kpi_${catalogKey}`.slice(0, 64);
+  const kpiLabel = nextName.slice(0, 128);
+
+  try {
+    await prisma.$executeRawUnsafe(
+      `INSERT INTO \`CsTaskCatalog\`
+        (\`catalogKey\`, \`stageId\`, \`sortOrder\`, \`name\`, \`kpiKey\`, \`kpiLabel\`, \`active\`, \`createdAt\`, \`updatedAt\`)
+       VALUES (?, ?, ?, ?, ?, ?, 1, NOW(3), NOW(3))`,
+      catalogKey,
+      id,
+      sortOrder,
+      nextName,
+      kpiKey,
+      kpiLabel,
+    );
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    console.warn("[cs] addTaskCatalogItem:", message.slice(0, 240));
+    return { ok: false as const, message: "تعذر إضافة المهمة." };
+  }
+
+  return {
+    ok: true as const,
+    item: {
+      key: catalogKey,
+      stageId: id,
+      sortOrder,
+      name: nextName,
+      kpiKey,
+      kpiLabel,
+    } satisfies TaskCatalogItem,
+  };
+}
+
+export async function deactivateTaskCatalogItem(catalogKey: string) {
+  const prisma = getPrismaClient();
+  if (!prisma) return { ok: false as const, message: "قاعدة البيانات غير متصلة." };
+
+  const key = String(catalogKey || "").trim();
+  if (!key) return { ok: false as const, message: "المهمة غير موجودة." };
+
+  await ensureTaskMatrixTables();
+  try {
+    const existing = await prisma.$queryRawUnsafe<Array<{ catalogKey: string }>>(
+      `SELECT \`catalogKey\` FROM \`CsTaskCatalog\` WHERE \`catalogKey\` = ? AND \`active\` = 1 LIMIT 1`,
+      key,
+    );
+    if (!existing.length) {
+      return { ok: false as const, message: "المهمة غير موجودة." };
+    }
+    await prisma.$executeRawUnsafe(
+      `UPDATE \`CsTaskCatalog\`
+       SET \`active\` = 0, \`updatedAt\` = NOW(3)
+       WHERE \`catalogKey\` = ?`,
+      key,
+    );
+    await prisma.$executeRawUnsafe(
+      `DELETE FROM \`CsEmployeeTask\` WHERE \`taskName\` = ?`,
+      key,
+    );
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    console.warn("[cs] deactivateTaskCatalogItem:", message.slice(0, 240));
+    return { ok: false as const, message: "تعذر إلغاء المهمة." };
+  }
+
+  return { ok: true as const, catalogKey: key };
 }
 
 export async function listMatrixAgents() {
@@ -380,6 +482,9 @@ export async function listMatrixAssignments(): Promise<MatrixAssignment[]> {
   if (!prisma) return [];
   await ensureTaskMatrixTables();
 
+  const catalog = await listTaskCatalog();
+  const activeKeys = new Set(catalog.map((item) => item.key));
+
   const rows = await prisma.$queryRawUnsafe<
     Array<{ agentId: number; taskName: string; taskType: string }>
   >(
@@ -389,7 +494,7 @@ export async function listMatrixAssignments(): Promise<MatrixAssignment[]> {
   );
 
   return rows
-    .filter((row) => catalogByKey.has(row.taskName))
+    .filter((row) => activeKeys.has(row.taskName))
     .map((row) => ({
       agentId: Number(row.agentId),
       catalogKey: row.taskName,
@@ -402,6 +507,9 @@ export async function saveMatrixAssignments(assignments: MatrixAssignment[]) {
   if (!prisma) return { ok: false as const, message: "قاعدة البيانات غير متصلة." };
   await ensureTaskMatrixTables();
 
+  const catalog = await listTaskCatalog();
+  const catalogMap = new Map(catalog.map((item) => [item.key, item]));
+
   const cleaned: MatrixAssignment[] = [];
   const seen = new Set<string>();
   for (const row of assignments) {
@@ -409,7 +517,7 @@ export async function saveMatrixAssignments(assignments: MatrixAssignment[]) {
     const catalogKey = String(row.catalogKey || "").trim();
     const role = row.role === "backup" ? "backup" : "primary";
     if (!Number.isFinite(agentId) || agentId <= 0) continue;
-    if (!catalogByKey.has(catalogKey)) continue;
+    if (!catalogMap.has(catalogKey)) continue;
     const dedupe = `${agentId}:${catalogKey}`;
     if (seen.has(dedupe)) continue;
     seen.add(dedupe);
@@ -417,8 +525,11 @@ export async function saveMatrixAssignments(assignments: MatrixAssignment[]) {
   }
 
   try {
-    // Replace matrix-managed rows only (catalog keys).
-    const keys = TASK_CATALOG.map((item) => item.key);
+    // Replace matrix-managed rows for all known catalog keys (active + inactive).
+    const allKeys = await prisma.$queryRawUnsafe<Array<{ catalogKey: string }>>(
+      `SELECT \`catalogKey\` FROM \`CsTaskCatalog\``,
+    );
+    const keys = allKeys.map((row) => row.catalogKey);
     if (keys.length) {
       const placeholders = keys.map(() => "?").join(",");
       await prisma.$executeRawUnsafe(
@@ -428,7 +539,7 @@ export async function saveMatrixAssignments(assignments: MatrixAssignment[]) {
     }
 
     for (const row of cleaned) {
-      const item = catalogByKey.get(row.catalogKey)!;
+      const item = catalogMap.get(row.catalogKey)!;
       await prisma.$executeRawUnsafe(
         `INSERT INTO \`CsEmployeeTask\`
           (\`agentId\`, \`sortOrder\`, \`taskType\`, \`taskName\`, \`frequency\`, \`approxDailyCount\`, \`approxTime\`, \`toolUsed\`, \`qualityCheck\`, \`skillLevel\`, \`createdAt\`, \`updatedAt\`)
@@ -455,6 +566,9 @@ export async function listAssignmentsForAgent(agentId: number) {
   if (!prisma) return [] as Array<TaskCatalogItem & { role: AssignmentRole }>;
   await ensureTaskMatrixTables();
 
+  const catalog = await listTaskCatalog();
+  const catalogMap = new Map(catalog.map((item) => [item.key, item]));
+
   const rows = await prisma.$queryRawUnsafe<
     Array<{ taskName: string; taskType: string }>
   >(
@@ -467,7 +581,7 @@ export async function listAssignmentsForAgent(agentId: number) {
 
   return rows
     .map((row) => {
-      const item = catalogByKey.get(row.taskName);
+      const item = catalogMap.get(row.taskName);
       if (!item) return null;
       return {
         ...item,

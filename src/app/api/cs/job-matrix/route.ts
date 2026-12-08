@@ -3,7 +3,8 @@ import { NextResponse } from "next/server";
 import { resolveCsViewer } from "@/lib/cs/confirmations";
 import { cairoTodayYmd } from "@/lib/cs/order-window";
 import {
-  TASK_CATALOG,
+  addTaskCatalogItem,
+  deactivateTaskCatalogItem,
   ensureTaskMatrixTables,
   listMatrixAgents,
   listMatrixAssignments,
@@ -87,7 +88,7 @@ export async function GET(request: Request) {
       }
       const primaryKeys = primaryByAgent.get(agent.id) || [];
       const missingPrimary = primaryKeys.filter((key) => {
-        const item = TASK_CATALOG.find((t) => t.key === key);
+        const item = catalog.find((t) => t.key === key);
         if (!item) return false;
         const val = kpi[item.kpiKey];
         return val == null || !Number.isFinite(Number(val));
@@ -168,11 +169,55 @@ export async function PATCH(request: Request) {
   const auth = await requireMatrixAdmin();
   if ("error" in auth && auth.error) return auth.error;
 
-  let body: { catalogKey?: string; name?: string; stageId?: number; label?: string } = {};
+  let body: {
+    action?: string;
+    catalogKey?: string;
+    name?: string;
+    stageId?: number;
+    label?: string;
+  } = {};
   try {
     body = (await request.json()) as typeof body;
   } catch {
     return NextResponse.json({ message: "طلب غير صالح." }, { status: 400 });
+  }
+
+  if (body.action === "addTask") {
+    const result = await addTaskCatalogItem(Number(body.stageId), body.name);
+    if (!result.ok) {
+      return NextResponse.json({ message: result.message }, { status: 400 });
+    }
+    const [catalog, stages, assignments] = await Promise.all([
+      listTaskCatalog(),
+      listTaskStages(),
+      listMatrixAssignments(),
+    ]);
+    return NextResponse.json({
+      ok: true,
+      item: result.item,
+      catalog,
+      stages,
+      assignments,
+    });
+  }
+
+  if (body.action === "removeTask") {
+    const result = await deactivateTaskCatalogItem(String(body.catalogKey || ""));
+    if (!result.ok) {
+      return NextResponse.json({ message: result.message }, { status: 400 });
+    }
+    const [catalog, stages, assignments] = await Promise.all([
+      listTaskCatalog(),
+      listTaskStages(),
+      listMatrixAssignments(),
+    ]);
+    return NextResponse.json({
+      ok: true,
+      catalogKey: result.catalogKey,
+      catalog,
+      stages,
+      assignments,
+    });
   }
 
   if (body.stageId != null || body.label != null) {
