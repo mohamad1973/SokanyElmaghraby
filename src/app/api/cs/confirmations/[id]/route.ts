@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 
 import {
   getCsConfirmation,
+  parseOrderTotalDelta,
   saveCsConfirmation,
   setCsHandedToCarrier,
   setCsInvoiceNumber,
@@ -76,6 +77,8 @@ export async function GET(_request: Request, context: Context) {
     depositPaid?: boolean | null;
     depositAmount?: unknown;
     depositApprovalStatus?: string | null;
+    discountApprovalStatus?: string | null;
+    orderTotalDelta?: unknown;
   };
   const text = (key: string) =>
     String(confirmation.answers.find((answer) => answer.itemKey === key)?.value || "").trim();
@@ -91,6 +94,8 @@ export async function GET(_request: Request, context: Context) {
     : snap;
   const depositApprovalStatus = String(row.depositApprovalStatus || "").trim().toLowerCase() || null;
   const depositAmountRaw = row.depositAmount == null ? null : Number(row.depositAmount);
+  const discountApprovalStatus = String(row.discountApprovalStatus || "").trim().toLowerCase() || null;
+  const orderTotalDelta = parseOrderTotalDelta(row.orderTotalDelta);
   return NextResponse.json({
     ok: true,
     confirmationId: confirmation.id,
@@ -109,6 +114,13 @@ export async function GET(_request: Request, context: Context) {
           : "none",
     depositPaid: Boolean(row.depositPaid),
     depositAmount: depositAmountRaw != null && Number.isFinite(depositAmountRaw) ? depositAmountRaw : null,
+    discountApprovalStatus:
+      discountApprovalStatus === "pending" ||
+      discountApprovalStatus === "approved" ||
+      discountApprovalStatus === "rejected"
+        ? discountApprovalStatus
+        : "none",
+    orderTotalDelta,
     snapshot,
   });
 }

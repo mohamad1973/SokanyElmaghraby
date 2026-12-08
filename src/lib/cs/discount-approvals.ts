@@ -64,6 +64,14 @@ export async function requestDiscountApproval(input: {
     return { ok: false as const, message: "الخصم أكبر من إجمالي الأوردر." };
   }
 
+  // Same approved amount: keep approved so the open sheet does not bounce back to pending.
+  if (current === "approved") {
+    const approvedAmount = discountAmountOf((row as { orderTotalDelta?: unknown }).orderTotalDelta);
+    if (approvedAmount != null && Math.abs(approvedAmount - raw) < 0.001) {
+      return { ok: true as const, status: "approved" as const, discountAmount: raw };
+    }
+  }
+
   const now = new Date();
   await prisma.csOrderConfirmation.update({
     where: { id: input.id },

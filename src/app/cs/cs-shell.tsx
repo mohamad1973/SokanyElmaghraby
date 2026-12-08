@@ -65,6 +65,12 @@ type NotifPayload = {
     decision: "approved" | "rejected";
     depositAmount?: number | null;
   }>;
+  discountDecisions?: Array<{
+    id: number;
+    wooOrderNumber: string;
+    decision: "approved" | "rejected";
+    discountAmount?: number | null;
+  }>;
   pendingDeposits?: PendingDeposit[];
   pendingDiscounts?: PendingDiscount[];
   pendingItemAdds?: Array<{
@@ -120,6 +126,7 @@ type NotifPayload = {
     confirmDelivery: number;
     followUpDue: number;
     depositDecisions?: number;
+    discountDecisions?: number;
     pendingDeposits?: number;
     pendingDiscounts?: number;
     pendingItemAdds?: number;
@@ -187,6 +194,7 @@ function CsNotificationsBell() {
   const [decideBusy, setDecideBusy] = useState(false);
   const [decideMessage, setDecideMessage] = useState("");
   const seenDepositIdsRef = useRef<Set<number>>(new Set());
+  const seenDiscountIdsRef = useRef<Set<number>>(new Set());
   const knownPendingRef = useRef<Set<number>>(new Set());
   const knownPendingDiscountsRef = useRef<Set<number>>(new Set());
   const knownMaintenanceReceivedRef = useRef<Set<number>>(new Set());
@@ -214,6 +222,29 @@ function CsNotificationsBell() {
                   confirmationId: d.id,
                   decision: d.decision,
                   depositAmount: d.depositAmount ?? null,
+                },
+              }),
+            );
+          } catch {
+            // ignore
+          }
+        }
+      }
+
+      // Agent: sound on discount decisions + push status into any open call-sheet.
+      const discountDecisions = json.discountDecisions || [];
+      const freshDiscountDecisions = discountDecisions.filter((d) => !seenDiscountIdsRef.current.has(d.id));
+      if (freshDiscountDecisions.length > 0) {
+        playLoudDepositAlert();
+        for (const d of freshDiscountDecisions) {
+          seenDiscountIdsRef.current.add(d.id);
+          try {
+            window.dispatchEvent(
+              new CustomEvent("cs:discount-decision", {
+                detail: {
+                  confirmationId: d.id,
+                  decision: d.decision,
+                  discountAmount: d.discountAmount ?? null,
                 },
               }),
             );
@@ -354,6 +385,7 @@ function CsNotificationsBell() {
 
   const total = data?.totals.all || 0;
   const depositDecisions = data?.depositDecisions || [];
+  const discountDecisions = data?.discountDecisions || [];
   const pendingDeposits = data?.pendingDeposits || [];
   const pendingDiscounts = data?.pendingDiscounts || [];
   const pendingItemAdds = data?.pendingItemAdds || [];
@@ -372,6 +404,7 @@ function CsNotificationsBell() {
     customerReturnWaybills.length +
     pendingMaintenance.length +
     depositDecisions.length +
+    discountDecisions.length +
     handedToCarrier.length +
     confirmDelivery.length +
     followUpDue.length;
@@ -381,7 +414,7 @@ function CsNotificationsBell() {
       pendingItemAdds.length > 0 ||
       pendingMaintenanceReceived.length > 0 ||
       scInbox.length > 0
-    : depositDecisions.length > 0 || total > 0 || scInbox.length > 0;
+    : depositDecisions.length > 0 || discountDecisions.length > 0 || total > 0 || scInbox.length > 0;
 
   function broadcastDepositDecision(row: {
     id: number;
@@ -395,6 +428,26 @@ function CsNotificationsBell() {
             confirmationId: row.id,
             decision: row.decision,
             depositAmount: row.depositAmount ?? null,
+          },
+        }),
+      );
+    } catch {
+      // ignore
+    }
+  }
+
+  function broadcastDiscountDecision(row: {
+    id: number;
+    decision: "approved" | "rejected";
+    discountAmount?: number | null;
+  }) {
+    try {
+      window.dispatchEvent(
+        new CustomEvent("cs:discount-decision", {
+          detail: {
+            confirmationId: row.id,
+            decision: row.decision,
+            discountAmount: row.discountAmount ?? null,
           },
         }),
       );
@@ -426,6 +479,29 @@ function CsNotificationsBell() {
     }
   }
 
+  async function markDiscountSeenIds(ids: number[]) {
+    const unique = [...new Set(ids.map((id) => Number(id)).filter((id) => Number.isInteger(id) && id > 0))];
+    if (!unique.length) return;
+    try {
+      await fetch("/api/cs/notifications/discount-seen", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ ids: unique }),
+      });
+      setData((prev) => {
+        if (!prev) return prev;
+        const discountDecisions = (prev.discountDecisions || []).filter((row) => !unique.includes(row.id));
+        return {
+          ...prev,
+          discountDecisions,
+          totals: bumpTotals(prev, { discountDecisions: discountDecisions.length }),
+        };
+      });
+    } catch {
+      // ignore
+    }
+  }
+
   function openPanel() {
     setOpen(true);
     // Do not mark deposit decisions seen on open — that hid first approve from the agent.
@@ -438,7 +514,7 @@ function CsNotificationsBell() {
     const next = { ...prev.totals, ...patch };
     const all = Math.max(
       0,
-      (next.pendingDeposits || 0) +
+        (next.pendingDeposits || 0) +
         (next.pendingDiscounts || 0) +
         (next.pendingItemAdds || 0) +
         (next.pendingMaintenanceReceived || 0) +
@@ -446,6 +522,7 @@ function CsNotificationsBell() {
         (next.customerReturnWaybills || 0) +
         (next.pendingMaintenance || 0) +
         (next.depositDecisions || 0) +
+        (next.discountDecisions || 0) +
         (next.stockAlerts || 0) +
         (next.handedToCarrier || 0) +
         (next.confirmDelivery || 0) +
@@ -525,6 +602,14 @@ function CsNotificationsBell() {
           ...prev,
           depositDecisions,
           totals: bumpTotals(prev, { depositDecisions: depositDecisions.length }),
+        };
+      }
+      if (kind === "discount_decision") {
+        const discountDecisions = (prev.discountDecisions || []).filter((row) => String(row.id) !== refKey);
+        return {
+          ...prev,
+          discountDecisions,
+          totals: bumpTotals(prev, { discountDecisions: discountDecisions.length }),
         };
       }
       if (kind === "stock_alert") {
@@ -634,6 +719,11 @@ function CsNotificationsBell() {
         };
       });
       knownPendingDiscountsRef.current.delete(selectedDiscount.id);
+      broadcastDiscountDecision({
+        id: selectedDiscount.id,
+        decision,
+        discountAmount: selectedDiscount.discountAmount ?? null,
+      });
       setDecideMessage(decision === "approved" ? "تمت الموافقة على الخصم." : "تم رفض الخصم.");
       setDecideBusy(false);
       window.setTimeout(() => {
@@ -1017,6 +1107,35 @@ function CsNotificationsBell() {
                               broadcastDepositDecision(o);
                               void markDepositSeenIds([o.id]);
                               void dismissNotif("deposit_decision", String(o.id));
+                            }}
+                          />
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                ) : null}
+                {discountDecisions.length ? (
+                  <div>
+                    <p className="font-bold text-amber-700">قرارات الخصم ({discountDecisions.length})</p>
+                    <ul className="mt-1 space-y-1">
+                      {discountDecisions.slice(0, 8).map((o) => (
+                        <li key={`disc-${o.id}`} className="flex items-stretch gap-1">
+                          <Link
+                            href={`/cs/orders/${o.id}`}
+                            className="min-w-0 flex-1 block rounded-lg bg-amber-50 px-2 py-1.5 font-bold underline"
+                            onClick={() => {
+                              broadcastDiscountDecision(o);
+                              void markDiscountSeenIds([o.id]);
+                              setOpen(false);
+                            }}
+                          >
+                            {o.decision === "approved" ? "تمت الموافقة" : "تم الرفض"} على خصم #{o.wooOrderNumber}
+                          </Link>
+                          <NotifDismissButton
+                            onDismiss={() => {
+                              broadcastDiscountDecision(o);
+                              void markDiscountSeenIds([o.id]);
+                              void dismissNotif("discount_decision", String(o.id));
                             }}
                           />
                         </li>

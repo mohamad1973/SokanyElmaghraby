@@ -641,6 +641,102 @@ export function CsCallSheet({
     if (s === "pending" || s === "approved" || s === "rejected") return s;
     return initialDelta.sign === "minus" && initialDelta.amount ? "approved" : "none";
   });
+  const [liveApprovedDiscountAmount, setLiveApprovedDiscountAmount] = useState(() => {
+    if (initialDelta.sign === "minus" && initialDelta.amount) {
+      const n = Number(initialDelta.amount);
+      return Number.isFinite(n) && n > 0 ? n : null;
+    }
+    return null;
+  });
+  const discountDecisionLockRef = useRef<"approved" | "rejected" | null>(
+    String(initialDiscountApprovalStatus || "").trim().toLowerCase() === "approved" ||
+      (initialDelta.sign === "minus" && Boolean(initialDelta.amount))
+      ? "approved"
+      : String(initialDiscountApprovalStatus || "").trim().toLowerCase() === "rejected"
+        ? "rejected"
+        : null,
+  );
+  // Live sync: first admin approve must update the open sheet without remount/second request.
+  useEffect(() => {
+    function applyDiscountDecision(status: string, orderTotalDelta?: number | null) {
+      const next = String(status || "").trim().toLowerCase();
+      if (next !== "pending" && next !== "approved" && next !== "rejected" && next !== "none") return;
+      if ((next === "pending" || next === "none") && discountDecisionLockRef.current) return;
+      if (next === "approved" || next === "rejected") discountDecisionLockRef.current = next;
+      setDiscountApprovalStatus((prev) => {
+        if (prev !== next && next === "approved") setMessage("تمت الموافقة على الخصم.");
+        if (prev !== next && next === "rejected") setMessage("تم رفض الخصم.");
+        return next;
+      });
+      if (orderTotalDelta != null && Number.isFinite(Number(orderTotalDelta))) {
+        const delta = Number(orderTotalDelta);
+        if (delta < 0) {
+          const amount = Math.abs(delta);
+          setLiveApprovedDiscountAmount(amount);
+          setDiscountAmount(String(amount));
+        }
+      }
+    }
+
+    function onDiscountDecision(event: Event) {
+      const detail = (
+        event as CustomEvent<{
+          confirmationId?: number;
+          decision?: string;
+          discountAmount?: number | null;
+          orderTotalDelta?: number | null;
+        }>
+      ).detail;
+      if (!detail || Number(detail.confirmationId) !== Number(confirmationId)) return;
+      const decision = String(detail.decision || "").trim().toLowerCase();
+      if (decision !== "approved" && decision !== "rejected") return;
+      const deltaFromAmount =
+        detail.discountAmount != null && Number.isFinite(Number(detail.discountAmount))
+          ? -Math.abs(Number(detail.discountAmount))
+          : detail.orderTotalDelta;
+      applyDiscountDecision(decision, deltaFromAmount);
+    }
+
+    async function pullDiscountStatus() {
+      if (!confirmationId) return;
+      try {
+        const res = await fetch(`/api/cs/confirmations/${confirmationId}`, { cache: "no-store" });
+        if (!res.ok) return;
+        const data = (await res.json()) as {
+          discountApprovalStatus?: string | null;
+          orderTotalDelta?: number | null;
+        };
+        const status = String(data.discountApprovalStatus || "").trim().toLowerCase();
+        if (status === "approved" || status === "rejected") {
+          applyDiscountDecision(status, data.orderTotalDelta);
+        } else if ((status === "pending" || status === "none") && !discountDecisionLockRef.current) {
+          setDiscountApprovalStatus(status);
+        }
+      } catch {
+        // ignore transient poll errors
+      }
+    }
+
+    window.addEventListener("cs:discount-decision", onDiscountDecision);
+    const onVisible = () => {
+      if (document.visibilityState === "visible") void pullDiscountStatus();
+    };
+    window.addEventListener("focus", onVisible);
+    document.addEventListener("visibilitychange", onVisible);
+
+    let timer: ReturnType<typeof setInterval> | null = null;
+    if (discountApprovalStatus === "pending" && !discountDecisionLockRef.current) {
+      void pullDiscountStatus();
+      timer = setInterval(() => void pullDiscountStatus(), 4_000);
+    }
+
+    return () => {
+      window.removeEventListener("cs:discount-decision", onDiscountDecision);
+      window.removeEventListener("focus", onVisible);
+      document.removeEventListener("visibilitychange", onVisible);
+      if (timer) clearInterval(timer);
+    };
+  }, [confirmationId, discountApprovalStatus]);
   const [requestingDiscountApproval, setRequestingDiscountApproval] = useState(false);
   const [extraPhoneOpen, setExtraPhoneOpen] = useState(() => {
     const extra = initialAnswers.find((a) => a.itemKey === "extra_phone");
@@ -837,6 +933,7 @@ export function CsCallSheet({
 
     let liveDepositStatus = depositApprovalStatus;
     let liveDepositAmount = Number(depositAmount.replace(/,/g, "").trim());
+    let liveDiscountStatus = discountApprovalStatus;
     if (finalize && !failContact && !cancelOrder && !showFollowUp) {
       try {
         const liveRes = await fetch(`/api/cs/confirmations/${confirmationId}`, { cache: "no-store" });
@@ -884,19 +981,64 @@ export function CsCallSheet({
           return;
         }
       }
+      let liveDiscountAmount =
+        liveApprovedDiscountAmount != null && Number.isFinite(liveApprovedDiscountAmount)
+          ? liveApprovedDiscountAmount
+          : null;
+      try {
+        const liveDiscRes = await fetch(`/api/cs/confirmations/${confirmationId}`, { cache: "no-store" });
+        if (liveDiscRes.ok) {
+          const live = (await liveDiscRes.json()) as {
+            discountApprovalStatus?: string | null;
+            orderTotalDelta?: number | null;
+          };
+          const liveStatus = String(live.discountApprovalStatus || "").trim().toLowerCase();
+          if (
+            liveStatus === "approved" ||
+            liveStatus === "rejected" ||
+            liveStatus === "pending" ||
+            liveStatus === "none"
+          ) {
+            liveDiscountStatus = liveStatus;
+            if (liveStatus === "approved" || liveStatus === "rejected") {
+              discountDecisionLockRef.current = liveStatus;
+            }
+            setDiscountApprovalStatus(liveStatus);
+          }
+          if (live.orderTotalDelta != null && Number.isFinite(Number(live.orderTotalDelta))) {
+            const delta = Number(live.orderTotalDelta);
+            if (delta < 0) {
+              liveDiscountAmount = Math.abs(delta);
+              setLiveApprovedDiscountAmount(liveDiscountAmount);
+              if (discountAmount.trim() === "") setDiscountAmount(String(liveDiscountAmount));
+            }
+          }
+        }
+      } catch {
+        // Keep the local decision if the live read fails; the server still checks approval.
+      }
       const typedDiscount = Number(discountAmount.replace(/,/g, "").trim());
-      const hasDiscount = discountAmount.trim() !== "" && Number.isFinite(typedDiscount) && typedDiscount > 0;
+      const hasDiscount =
+        (discountAmount.trim() !== "" && Number.isFinite(typedDiscount) && typedDiscount > 0) ||
+        (liveDiscountStatus === "approved" &&
+          liveDiscountAmount != null &&
+          Number.isFinite(liveDiscountAmount) &&
+          liveDiscountAmount > 0);
       if (hasDiscount) {
-        const approvedDiscount = Math.abs(Number(initialOrderTotalDelta));
+        const typedForMatch =
+          discountAmount.trim() !== "" && Number.isFinite(typedDiscount) && typedDiscount > 0
+            ? typedDiscount
+            : liveDiscountAmount ?? 0;
         const matchesApproved =
-          discountApprovalStatus === "approved" &&
-          Number.isFinite(approvedDiscount) &&
-          approvedDiscount > 0 &&
-          Math.abs(approvedDiscount - typedDiscount) < 0.001;
+          liveDiscountStatus === "approved" &&
+          liveDiscountAmount != null &&
+          Number.isFinite(liveDiscountAmount) &&
+          liveDiscountAmount > 0 &&
+          Math.abs(liveDiscountAmount - typedForMatch) < 0.001;
         if (!matchesApproved) {
           setSaving(false);
           setMessage(
-            discountApprovalStatus === "approved"
+            liveDiscountStatus === "approved"
               ? "اطلب الموافقة على قيمة الخصم الجديدة."
               : "لا يُحفظ الأوردر قبل موافقة الخصم.",
           );
@@ -928,7 +1070,7 @@ export function CsCallSheet({
         depositToPhone: to.phone || null,
         depositToMethod: to.method || null,
         orderTotalDelta:
-          discountApprovalStatus === "approved" && signedDelta < 0
+          liveDiscountStatus === "approved" && signedDelta < 0
             ? signedDelta
             : discountAmount.trim() === ""
               ? null
@@ -1340,12 +1482,29 @@ export function CsCallSheet({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ discountAmount: discountAmount.trim() }),
       });
-      const data = (await res.json()) as { message?: string };
+      const data = (await res.json()) as {
+        message?: string;
+        status?: string;
+        discountAmount?: number;
+      };
       setRequestingDiscountApproval(false);
       if (!res.ok) {
         setMessage(data.message || "تعذر إرسال طلب الخصم.");
         return;
       }
+      const status = String(data.status || "").trim().toLowerCase();
+      if (status === "approved") {
+        discountDecisionLockRef.current = "approved";
+        setDiscountApprovalStatus("approved");
+        const amount = Number(data.discountAmount);
+        if (Number.isFinite(amount) && amount > 0) {
+          setLiveApprovedDiscountAmount(amount);
+          setDiscountAmount(String(amount));
+        }
+        setMessage("الخصم معتمد بنفس القيمة.");
+        return;
+      }
+      discountDecisionLockRef.current = null;
       setDiscountApprovalStatus("pending");
       setMessage("تم إرسال طلب الخصم للأدمن.");
     }
@@ -1364,6 +1523,8 @@ export function CsCallSheet({
         setMessage(data.message || "تعذر إلغاء طلب الخصم.");
         return;
       }
+      discountDecisionLockRef.current = null;
+      setLiveApprovedDiscountAmount(null);
       setDiscountApprovalStatus("none");
       setDiscountAmount("");
       setMessage("اتلغى طلب الخصم. تقدر تحفظ من غير خصم.");
@@ -1382,6 +1543,8 @@ export function CsCallSheet({
             onChange={(e) => {
               setDiscountAmount(e.target.value.replace(/[^\d.]/g, ""));
               if (discountApprovalStatus === "approved" || discountApprovalStatus === "rejected") {
+                discountDecisionLockRef.current = null;
+                setLiveApprovedDiscountAmount(null);
                 setDiscountApprovalStatus("none");
               }
             }}

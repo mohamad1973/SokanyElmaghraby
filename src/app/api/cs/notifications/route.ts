@@ -2,7 +2,10 @@ import { NextResponse } from "next/server";
 
 import { isTransfersRole } from "@/lib/cs/agents";
 import { listPendingDepositApprovals } from "@/lib/cs/deposit-approvals";
-import { listPendingDiscountApprovals } from "@/lib/cs/discount-approvals";
+import {
+  listPendingDiscountApprovals,
+  listUnseenDiscountDecisionsForAgent,
+} from "@/lib/cs/discount-approvals";
 import { listPendingOrderItemAdds } from "@/lib/cs/order-item-adds";
 import {
   listCustomerReturnWaybillNotices,
@@ -52,6 +55,7 @@ export async function GET() {
       confirmDelivery: [],
       followUpDue: [],
       depositDecisions: [],
+      discountDecisions: [],
       pendingDeposits,
       pendingDiscounts,
       pendingItemAdds,
@@ -62,6 +66,7 @@ export async function GET() {
         confirmDelivery: 0,
         followUpDue: 0,
         depositDecisions: 0,
+        discountDecisions: 0,
         pendingDeposits: pendingDeposits.length,
         pendingDiscounts: pendingDiscounts.length,
         pendingItemAdds: pendingItemAdds.length,
@@ -78,6 +83,7 @@ export async function GET() {
       confirmDelivery: [],
       followUpDue: [],
       depositDecisions: [],
+      discountDecisions: [],
       pendingDeposits: [],
       scInbox,
       stockAlerts: emptyStock,
@@ -86,6 +92,7 @@ export async function GET() {
         confirmDelivery: 0,
         followUpDue: 0,
         depositDecisions: 0,
+        discountDecisions: 0,
         pendingDeposits: 0,
         scInbox: scInbox.length,
         stockAlerts: 0,
@@ -94,10 +101,16 @@ export async function GET() {
     });
   }
 
-  const data = await getCsNotificationsForAgent({
-    agentId: session.user.csAgentId,
-    isSupervisor,
-  });
+  const [data, discountDecisions] = await Promise.all([
+    getCsNotificationsForAgent({
+      agentId: session.user.csAgentId,
+      isSupervisor,
+    }),
+    listUnseenDiscountDecisionsForAgent({
+      agentId: session.user.csAgentId,
+      isSupervisor,
+    }),
+  ]);
 
   const customerReturnWaybills =
     viewer.isShipping || viewer.isAdmin ? await listCustomerReturnWaybillNotices() : [];
@@ -105,10 +118,14 @@ export async function GET() {
     viewer.isMaintenanceTech || viewer.isAdmin ? await listPendingMaintenanceForTech() : [];
 
   const extra =
-    customerReturnWaybills.length + pendingMaintenance.length + scInbox.length;
+    customerReturnWaybills.length +
+    pendingMaintenance.length +
+    scInbox.length +
+    discountDecisions.length;
 
   return NextResponse.json({
     ...data,
+    discountDecisions,
     pendingDeposits: [],
     customerReturnWaybills,
     pendingMaintenance,
@@ -116,6 +133,7 @@ export async function GET() {
     stockAlerts: emptyStock,
     totals: {
       ...data.totals,
+      discountDecisions: discountDecisions.length,
       pendingDeposits: 0,
       customerReturnWaybills: customerReturnWaybills.length,
       pendingMaintenance: pendingMaintenance.length,
