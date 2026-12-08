@@ -10,6 +10,7 @@ import { CustomerSalesAnalyticsClient } from "./customer-sales-analytics-client"
 import { HomeConfirmReportClient } from "./home-confirm-report-client";
 import { MissingInvoiceReportClient } from "./missing-invoice-report-client";
 import { ReportsOverview } from "./reports-overview";
+import { ScIntakeReportClient } from "./sc-intake-report-client";
 
 export function ReportsHub({
   tab,
@@ -22,7 +23,8 @@ export function ReportsHub({
     | "missing-invoice"
     | "cash-payouts"
     | "customer-returns"
-    | "customer-sales";
+    | "customer-sales"
+    | "sc-intake";
   overview: {
     byStatus: Array<{ status: string; count: number }>;
     byAgent: Array<{ name: string; count: number; confirmed: number }>;
@@ -36,6 +38,7 @@ export function ReportsHub({
   const canCashPayouts = flags.isSupervisor || flags.isAdmin || flags.isAccounting;
   const canCustomerReturns = flags.isSupervisor || flags.isAdmin || flags.isAccounting;
   const canCustomerSales = flags.isSupervisor || flags.isAdmin || flags.isAccounting;
+  const canScIntake = flags.isSupervisor || flags.isAdmin || Boolean(flags.isScManager);
 
   return (
     <div className="space-y-4" dir="rtl">
@@ -89,6 +92,16 @@ export function ReportsHub({
             بدون فاتورة
           </Link>
         ) : null}
+        {canScIntake ? (
+          <Link
+            href="/cs/reports?tab=sc-intake"
+            className={`h-9 rounded-lg px-3 text-xs font-extrabold leading-9 ${
+              tab === "sc-intake" ? "bg-[#14213D] text-white" : "bg-[#E5E5E5] text-[#14213D]"
+            }`}
+          >
+            تكت استقبال
+          </Link>
+        ) : null}
         {canCustomerReturns ? (
           <Link
             href="/cs/reports?tab=customer-returns"
@@ -124,6 +137,8 @@ export function ReportsHub({
         <HomeConfirmReportClient />
       ) : tab === "missing-invoice" && canMissingInvoice ? (
         <MissingInvoiceReportClient />
+      ) : tab === "sc-intake" && canScIntake ? (
+        <ScIntakeReportClient />
       ) : tab === "customer-returns" && canCustomerReturns ? (
         <CustomerReturnsReportClient />
       ) : tab === "customer-sales" && canCustomerSales ? (
@@ -132,6 +147,8 @@ export function ReportsHub({
         <CashPayoutReportClient />
       ) : canLeadTabs ? (
         <ReportsOverview {...overview} />
+      ) : canScIntake ? (
+        <ScIntakeReportClient />
       ) : canCashPayouts ? (
         <CashPayoutReportClient />
       ) : canMissingInvoice ? (

@@ -1554,11 +1554,19 @@ function CsHeader() {
   const canBosta = isAdmin || (isSupervisor && !isCourierSupervisor);
   const canMonaAccounts = (isSupervisor || isAdmin) && !isCourierSupervisor;
   const canReportsMenu =
-    isSupervisor || isAdmin || isAccounting || canSettlement || canTransfers || canMaintenanceHub || isMonaCourier;
+    isSupervisor ||
+    isAdmin ||
+    isAccounting ||
+    isScManager ||
+    canSettlement ||
+    canTransfers ||
+    canMaintenanceHub ||
+    isMonaCourier;
   const reportLinks = csReportCatalog({
     isSupervisor,
     isAdmin,
     isAccounting,
+    isScManager,
     canSettlement,
     canTransfers,
     canMaintenanceHub,

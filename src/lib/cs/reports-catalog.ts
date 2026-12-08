@@ -11,6 +11,7 @@ export type CsReportFlags = {
   isSupervisor: boolean;
   isAdmin: boolean;
   isAccounting: boolean;
+  isScManager?: boolean;
   canSettlement: boolean;
   canTransfers: boolean;
   canMaintenanceHub: boolean;
@@ -43,6 +44,13 @@ export function csReportCatalog(flags: CsReportFlags): CsReportLink[] {
       href: "/cs/reports?tab=missing-invoice",
       description: "أوردرات محفوظة من غير رقم فاتورة",
       show: flags.isSupervisor || flags.isAdmin || flags.isAccounting,
+    },
+    {
+      id: "sc-intake",
+      label: "تقرير تكت استقبال",
+      href: "/cs/reports?tab=sc-intake",
+      description: "كل تكتات الاستقبال والمشاكل من تاريخ إلى تاريخ",
+      show: flags.isSupervisor || flags.isAdmin || Boolean(flags.isScManager),
     },
     {
       id: "customer-returns",

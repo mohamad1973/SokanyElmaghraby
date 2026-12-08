@@ -1,5 +1,9 @@
 import { NextResponse } from "next/server";
 
+import {
+  listOpenAdminNotifications,
+  type MaintenanceReceivedCountNotificationBody,
+} from "@/lib/admin-notifications";
 import { isTransfersRole } from "@/lib/cs/agents";
 import { listPendingDepositApprovals } from "@/lib/cs/deposit-approvals";
 import {
@@ -11,8 +15,12 @@ import {
   listCustomerReturnWaybillNotices,
   listPendingMaintenanceForTech,
 } from "@/lib/cs/maintenance-notices";
-import { getCsNotificationsForAgent } from "@/lib/cs/notifications";
 import { resolveCsViewer } from "@/lib/cs/confirmations";
+import {
+  isDismissed,
+  listDismissedKeys,
+  scInboxDismissKind,
+} from "@/lib/cs/notification-dismiss";
 import { listScManagerInbox } from "@/lib/cs/sc-intake";
 import { requireCsSession } from "@/lib/session-guards";
 
@@ -22,12 +30,56 @@ export async function GET() {
     return NextResponse.json({ message: "غير مصرح." }, { status: 401 });
   }
 
-  const viewer = await resolveCsViewer(session.user.csAgentId);
-  const isSupervisor = viewer.isSupervisor || Boolean(session.user.csIsSupervisor);
+  const agentId = session.user.csAgentId;
+  const viewer = await resolveCsViewer(agentId);
   const isCsAdmin =
     Boolean(session.user.csIsAdmin) || viewer.role === "admin" || session.user.csRole === "admin";
   const transfersOnly = isTransfersRole(viewer.role) || Boolean(session.user.csIsTransfers);
-  const scInbox =
+  const emptyStock = [] as const;
+  const emptyTotals = {
+    handedToCarrier: 0,
+    confirmDelivery: 0,
+    followUpDue: 0,
+    depositDecisions: 0,
+    discountDecisions: 0,
+    pendingDeposits: 0,
+    customerReturnWaybills: 0,
+    pendingMaintenance: 0,
+    pendingMaintenanceReceived: 0,
+    scInbox: 0,
+    stockAlerts: 0,
+    all: 0,
+  };
+
+  // CS desk agents (خدمة العملاء): only lightweight unseen discount decisions for open call sheets.
+  const isOpsRole = isCsAdmin || viewer.isShipping || viewer.isMaintenanceTech || viewer.isScManager;
+  if (!isOpsRole && !transfersOnly) {
+    const discountDecisions = await listUnseenDiscountDecisionsForAgent({
+      agentId,
+      isSupervisor: viewer.isSupervisor,
+    });
+    return NextResponse.json({
+      handedToCarrier: [],
+      confirmDelivery: [],
+      followUpDue: [],
+      depositDecisions: [],
+      discountDecisions,
+      pendingDeposits: [],
+      customerReturnWaybills: [],
+      pendingMaintenance: [],
+      scInbox: [],
+      stockAlerts: emptyStock,
+      totals: {
+        ...emptyTotals,
+        discountDecisions: discountDecisions.length,
+        all: discountDecisions.length,
+      },
+    });
+  }
+
+  const dismissed = await listDismissedKeys(agentId);
+
+  let scInbox =
     viewer.isScManager || viewer.isAdmin
       ? (await listScManagerInbox()).map((item) => ({
           id: item.id,
@@ -40,39 +92,74 @@ export async function GET() {
         }))
       : [];
 
-  // Stock threshold is report-only — never surface in the CS notification bell.
-  const emptyStock = [] as const;
+  // Reception intake belongs in the report, not the bell; keep return/exchange pending.
+  scInbox = scInbox.filter((item) => item.kind !== "intake");
+
+  scInbox = scInbox.filter(
+    (item) => !isDismissed(dismissed, scInboxDismissKind(item.kind), String(item.id)),
+  );
 
   // CS store admin: pending deposit/discount approvals + item adds (no agent follow-ups)
   if (isCsAdmin) {
-    const [pendingDeposits, pendingDiscounts, pendingItemAdds] = await Promise.all([
-      listPendingDepositApprovals(),
-      listPendingDiscountApprovals(),
-      listPendingOrderItemAdds(),
-    ]);
+    const [pendingDepositsRaw, pendingDiscountsRaw, pendingItemAddsRaw, openAdminNotifs] =
+      await Promise.all([
+        listPendingDepositApprovals(),
+        listPendingDiscountApprovals(),
+        listPendingOrderItemAdds(),
+        listOpenAdminNotifications({ limit: 50 }),
+      ]);
+    const pendingDeposits = pendingDepositsRaw.filter(
+      (row) => !isDismissed(dismissed, "deposit", String(row.id)),
+    );
+    const pendingDiscounts = pendingDiscountsRaw.filter(
+      (row) => !isDismissed(dismissed, "discount", String(row.id)),
+    );
+    const pendingItemAdds = pendingItemAddsRaw.filter(
+      (row) => !isDismissed(dismissed, "item_add", String(row.id)),
+    );
+    const pendingMaintenanceReceived = openAdminNotifs
+      .filter((row) => row.type === "maintenance_received_count")
+      .filter((row) => !isDismissed(dismissed, "maintenance_received", String(row.id)))
+      .map((row) => {
+        const body = (row.body || {}) as Partial<MaintenanceReceivedCountNotificationBody>;
+        return {
+          id: row.id,
+          title: row.title,
+          day: String(body.day || ""),
+          actualCount: Number(body.actualCount) || 0,
+          systemCount:
+            body.systemCount == null || !Number.isFinite(Number(body.systemCount))
+              ? null
+              : Number(body.systemCount),
+          agentId: Number(body.agentId) || 0,
+          agentName: body.agentName ? String(body.agentName) : null,
+          createdAt: row.createdAt,
+        };
+      });
     return NextResponse.json({
       handedToCarrier: [],
       confirmDelivery: [],
       followUpDue: [],
       depositDecisions: [],
-      discountDecisions: [],
       pendingDeposits,
       pendingDiscounts,
       pendingItemAdds,
+      pendingMaintenanceReceived,
       scInbox,
       stockAlerts: emptyStock,
       totals: {
-        handedToCarrier: 0,
-        confirmDelivery: 0,
-        followUpDue: 0,
-        depositDecisions: 0,
-        discountDecisions: 0,
+        ...emptyTotals,
         pendingDeposits: pendingDeposits.length,
         pendingDiscounts: pendingDiscounts.length,
         pendingItemAdds: pendingItemAdds.length,
+        pendingMaintenanceReceived: pendingMaintenanceReceived.length,
         scInbox: scInbox.length,
-        stockAlerts: 0,
-        all: pendingDeposits.length + pendingDiscounts.length + pendingItemAdds.length + scInbox.length,
+        all:
+          pendingDeposits.length +
+          pendingDiscounts.length +
+          pendingItemAdds.length +
+          pendingMaintenanceReceived.length +
+          scInbox.length,
       },
     });
   }
@@ -83,63 +170,49 @@ export async function GET() {
       confirmDelivery: [],
       followUpDue: [],
       depositDecisions: [],
-      discountDecisions: [],
       pendingDeposits: [],
       scInbox,
       stockAlerts: emptyStock,
       totals: {
-        handedToCarrier: 0,
-        confirmDelivery: 0,
-        followUpDue: 0,
-        depositDecisions: 0,
-        discountDecisions: 0,
-        pendingDeposits: 0,
+        ...emptyTotals,
         scInbox: scInbox.length,
-        stockAlerts: 0,
         all: scInbox.length,
       },
     });
   }
 
-  const [data, discountDecisions] = await Promise.all([
-    getCsNotificationsForAgent({
-      agentId: session.user.csAgentId,
-      isSupervisor,
-    }),
-    listUnseenDiscountDecisionsForAgent({
-      agentId: session.user.csAgentId,
-      isSupervisor,
-    }),
-  ]);
-
-  const customerReturnWaybills =
-    viewer.isShipping || viewer.isAdmin ? await listCustomerReturnWaybillNotices() : [];
-  const pendingMaintenance =
-    viewer.isMaintenanceTech || viewer.isAdmin ? await listPendingMaintenanceForTech() : [];
-
-  const extra =
-    customerReturnWaybills.length +
-    pendingMaintenance.length +
-    scInbox.length +
-    discountDecisions.length;
+  // Shipping / maintenance / SC manager: operational notices only.
+  const customerReturnWaybillsRaw = viewer.isShipping ? await listCustomerReturnWaybillNotices() : [];
+  const pendingMaintenanceRaw = viewer.isMaintenanceTech ? await listPendingMaintenanceForTech() : [];
+  const customerReturnWaybills = customerReturnWaybillsRaw.filter(
+    (row) => !isDismissed(dismissed, "customer_return_waybill", String(row.trackingNumber)),
+  );
+  const pendingMaintenance = pendingMaintenanceRaw.filter(
+    (row) =>
+      !isDismissed(
+        dismissed,
+        "maintenance",
+        `${row.trackingNumber}:${row.productId ?? "r"}`,
+      ),
+  );
+  const operational = customerReturnWaybills.length + pendingMaintenance.length + scInbox.length;
 
   return NextResponse.json({
-    ...data,
-    discountDecisions,
+    handedToCarrier: [],
+    confirmDelivery: [],
+    followUpDue: [],
+    depositDecisions: [],
     pendingDeposits: [],
     customerReturnWaybills,
     pendingMaintenance,
     scInbox,
     stockAlerts: emptyStock,
     totals: {
-      ...data.totals,
-      discountDecisions: discountDecisions.length,
-      pendingDeposits: 0,
+      ...emptyTotals,
       customerReturnWaybills: customerReturnWaybills.length,
       pendingMaintenance: pendingMaintenance.length,
       scInbox: scInbox.length,
-      stockAlerts: 0,
-      all: data.totals.all + extra,
+      all: operational,
     },
   });
 }

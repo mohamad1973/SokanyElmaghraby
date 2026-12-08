@@ -20,7 +20,8 @@ export default async function CsReportsPage({
   const isSupervisor = viewer.isSupervisor || Boolean(session.user.csIsSupervisor);
   const isAdmin = viewer.isAdmin || Boolean(session.user.csIsAdmin);
   const isAccounting = Boolean(viewer.isAccounting);
-  const allowed = isSupervisor || isAdmin || isAccounting;
+  const isScManager = Boolean(viewer.isScManager) || isAdmin;
+  const allowed = isSupervisor || isAdmin || isAccounting || isScManager;
   if (!allowed) redirect("/cs");
 
   const params = (await searchParams) || {};
@@ -31,7 +32,8 @@ export default async function CsReportsPage({
     | "missing-invoice"
     | "cash-payouts"
     | "customer-returns"
-    | "customer-sales" =
+    | "customer-sales"
+    | "sc-intake" =
     requested === "home-confirm"
       ? "home-confirm"
       : requested === "missing-invoice"
@@ -42,15 +44,21 @@ export default async function CsReportsPage({
             ? "customer-returns"
             : requested === "customer-sales"
               ? "customer-sales"
-              : "overview";
-  if (
-    !(isSupervisor || isAdmin) &&
-    tab !== "missing-invoice" &&
-    tab !== "cash-payouts" &&
-    tab !== "customer-returns" &&
-    tab !== "customer-sales"
-  ) {
-    tab = "cash-payouts";
+              : requested === "sc-intake"
+                ? "sc-intake"
+                : "overview";
+  if (!(isSupervisor || isAdmin)) {
+    const allowedTabs = new Set<string>();
+    if (isAccounting) {
+      allowedTabs.add("missing-invoice");
+      allowedTabs.add("cash-payouts");
+      allowedTabs.add("customer-returns");
+      allowedTabs.add("customer-sales");
+    }
+    if (isScManager) allowedTabs.add("sc-intake");
+    if (!allowedTabs.has(tab)) {
+      tab = isScManager ? "sc-intake" : "cash-payouts";
+    }
   }
 
   let overview = {
@@ -102,6 +110,7 @@ export default async function CsReportsPage({
         isSupervisor,
         isAdmin,
         isAccounting,
+        isScManager,
         canSettlement: Boolean(viewer.isShipping || isSupervisor || isAdmin),
         canTransfers: Boolean(viewer.canAccessTransfers || viewer.isTransfers || isSupervisor || isAdmin),
         canMaintenanceHub: Boolean(
