@@ -518,6 +518,14 @@ function optionalMoney(value: unknown) {
   return Math.round(amount * 100) / 100;
 }
 
+/** التوريد may be negative when the company pays the courier (prepaid days). */
+function optionalSignedMoney(value: unknown) {
+  if (value == null || value === "") return null;
+  const amount = Number(value);
+  if (!Number.isFinite(amount)) return undefined;
+  return Math.round(amount * 100) / 100;
+}
+
 export async function saveMonaDayAccount(
   courierId: number,
   dayYmd: string,
@@ -532,7 +540,7 @@ export async function saveMonaDayAccount(
   }
   const collected = optionalMoney(input.collected);
   const shipping = optionalMoney(input.shipping);
-  const remitted = optionalMoney(input.remitted);
+  const remitted = optionalSignedMoney(input.remitted);
   if (collected === undefined || shipping === undefined || remitted === undefined) {
     return { ok: false as const, message: "اكتب المبالغ بشكل صحيح." };
   }

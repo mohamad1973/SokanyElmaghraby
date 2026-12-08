@@ -943,6 +943,8 @@ export function MonaCourierPanel({
 }) {
   const [desk, setDesk] = useState<Desk | null>(null);
   const [message, setMessage] = useState("");
+  const [messageOk, setMessageOk] = useState(true);
+  const messageRef = useRef<HTMLParagraphElement | null>(null);
   const [loading, setLoading] = useState(true);
   const [orderNumber, setOrderNumber] = useState("");
   const [tab, setTab] = useState<"sheet" | "report">(initialTab === "report" ? "report" : "sheet");
@@ -969,6 +971,7 @@ export function MonaCourierPanel({
     const data = (await res.json()) as Desk | { message?: string };
     setLoading(false);
     if (!res.ok || !("orders" in data)) {
+      setMessageOk(false);
       setMessage(("message" in data && data.message) || "تعذر تحميل مناديب المشرفة.");
       return;
     }
@@ -984,6 +987,7 @@ export function MonaCourierPanel({
       return next;
     });
     setMessage("");
+    setMessageOk(true);
   }, [mode, focusCourierId, courierDay]);
 
   useEffect(() => {
@@ -997,8 +1001,20 @@ export function MonaCourierPanel({
       body: JSON.stringify(body),
     });
     const data = (await res.json().catch(() => null)) as { message?: string } | null;
-    setMessage(data?.message || (res.ok ? "تم." : "تعذر التنفيذ."));
-    if (res.ok) await load();
+    const text = data?.message || (res.ok ? "تم." : "تعذر التنفيذ.");
+    setMessageOk(res.ok);
+    setMessage(text);
+    if (res.ok) {
+      await load();
+      // load() clears the banner; keep day-save confirmation visible after reload.
+      if (body.action === "day") {
+        setMessageOk(true);
+        setMessage(data?.message || "اتحفظ حساب اليوم.");
+      }
+    }
+    requestAnimationFrame(() => {
+      messageRef.current?.scrollIntoView({ behavior: "smooth", block: "nearest" });
+    });
     return res.ok;
   }
 
@@ -1105,7 +1121,15 @@ export function MonaCourierPanel({
           </button>
         </div>
       ) : null}
-      {message ? <p className="text-sm font-extrabold text-[#14213D]">{message}</p> : null}
+      {message ? (
+        <p
+          ref={messageRef}
+          className={`text-sm font-extrabold ${messageOk ? "text-emerald-700" : "text-red-700"}`}
+          role={messageOk ? "status" : "alert"}
+        >
+          {message}
+        </p>
+      ) : null}
       {loading && !desk ? <p className="text-sm font-bold text-[#14213D]/70">جاري التحميل</p> : null}
       {mode === "supervisor" && desk && !focused ? (
         <p className="text-sm font-bold text-[#14213D]/70">المندوب مش موجود.</p>
