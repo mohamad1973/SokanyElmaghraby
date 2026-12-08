@@ -14,6 +14,7 @@ type AgentRow = {
 };
 
 const PERMISSIONS = [
+  { id: "staff", label: "موظف تشغيل (مهام + تقرير)" },
   { id: "agent", label: "خدمة عملاء" },
   { id: "home_confirm", label: "تأكيدات منزل" },
   { id: "supervisor", label: "مشرف توزيع" },
@@ -75,6 +76,8 @@ export function CsUsersClient() {
   const [agents, setAgents] = useState<AgentRow[]>([]);
   const [message, setMessage] = useState("");
   const [loading, setLoading] = useState(false);
+  const [editingId, setEditingId] = useState<number | null>(null);
+  const [editingName, setEditingName] = useState("");
   const [form, setForm] = useState({
     name: "",
     username: "",
@@ -123,7 +126,7 @@ export function CsUsersClient() {
 
   async function patch(
     id: number,
-    patchBody: Partial<{ roles: string[]; isActive: boolean; password: string; phone: string }>,
+    patchBody: Partial<{ roles: string[]; isActive: boolean; password: string; phone: string; name: string }>,
   ) {
     setLoading(true);
     setMessage("");
@@ -136,10 +139,39 @@ export function CsUsersClient() {
     setLoading(false);
     if (!res.ok) {
       setMessage(data.message || "تعذر التحديث.");
+      return false;
+    }
+    const nameOnly =
+      Object.keys(patchBody).length === 1 && typeof patchBody.name === "string";
+    setMessage(nameOnly ? "تم تحديث الاسم." : "تم التحديث. الموظف يحتاج تسجيل دخول من جديد.");
+    await load();
+    return true;
+  }
+
+  function beginRename(agent: AgentRow) {
+    if (loading) return;
+    setEditingId(agent.id);
+    setEditingName(agent.name);
+    setMessage("");
+  }
+
+  function cancelRename() {
+    setEditingId(null);
+    setEditingName("");
+  }
+
+  async function commitRename(agent: AgentRow) {
+    const nextName = editingName.trim();
+    if (nextName === agent.name.trim()) {
+      cancelRename();
       return;
     }
-    setMessage("تم التحديث. الموظف يحتاج تسجيل دخول من جديد.");
-    await load();
+    if (nextName.length < 2) {
+      setMessage("الاسم قصير جداً.");
+      return;
+    }
+    const ok = await patch(agent.id, { name: nextName });
+    if (ok) cancelRename();
   }
 
   async function remove(id: number) {
@@ -161,6 +193,7 @@ export function CsUsersClient() {
         <h1 className="text-2xl font-extrabold text-[#14213D]">إدارة مستخدمي خدمة العملاء</h1>
         <p className="mt-1 text-sm font-bold text-[#14213D]/70">
           يمكنك إنشاء أدمن CS إضافي (مثل mm). دور التحويلات يحتاج رقم واتساب للتنبيهات. حساب mm محمي.
+          ضغطتين على الاسم لتعديله.
         </p>
       </div>
 
@@ -244,7 +277,38 @@ export function CsUsersClient() {
           <tbody>
             {agents.map((a) => (
               <tr key={a.id} className="border-t border-[#E5E5E5]">
-                <td className="px-3 py-2 font-bold">{a.name}</td>
+                <td className="px-3 py-2 font-bold">
+                  {editingId === a.id ? (
+                    <input
+                      autoFocus
+                      dir="rtl"
+                      value={editingName}
+                      disabled={loading}
+                      onChange={(e) => setEditingName(e.target.value)}
+                      onBlur={() => void commitRename(a)}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter") {
+                          e.preventDefault();
+                          void commitRename(a);
+                        } else if (e.key === "Escape") {
+                          e.preventDefault();
+                          cancelRename();
+                        }
+                      }}
+                      className="h-8 w-full min-w-[8rem] rounded-lg border border-[#FCA311] bg-white px-2 text-sm font-extrabold text-[#14213D]"
+                      aria-label="تعديل الاسم"
+                    />
+                  ) : (
+                    <button
+                      type="button"
+                      onDoubleClick={() => beginRename(a)}
+                      className="block w-full text-right font-extrabold"
+                      title="ضغطتين لتعديل الاسم"
+                    >
+                      {a.name}
+                    </button>
+                  )}
+                </td>
                 <td className="px-3 py-2" dir="ltr">
                   {a.username}
                 </td>
