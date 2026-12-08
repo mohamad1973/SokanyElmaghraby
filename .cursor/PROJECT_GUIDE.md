@@ -518,6 +518,7 @@
 
 | الموضوع | ماذا فُعل | Commit / ملفات |
 |---------|-----------|----------------|
+| تعديل مسمّى مصفوفة المهام | ضغطتين على اسم المهمة يفتح تعديل inline ويُحفظ في `CsTaskCatalog`؛ الـ seed مش بيكتب فوق الأسماء المخصصة | `task-catalog.ts`, `job-matrix/route.ts`, `job-matrix-client.tsx` |
 | مسار المرتجع في بوباب | زر «مسار» يفتح الـ timeline في overlay ثابت من غير توسيع الجدول؛ نفس الزر/البوباب في الصيانة والكول شيت | `return-track-line.tsx`, `maintenance-client.tsx`, `maintenance-panels.tsx`, `call-sheet.tsx` |
 | إطار جدول فحص المرتجع | جدول الصيانة يتكّف على اللاب/الكمبيوتر بخط وحشو أصغر من غير سكرول أفقي؛ السكرول الأفقي للموبايل فقط | `maintenance-client.tsx` |
 | أولوية صيانة بلا فحص | تعليم أولوية مرتجع الصيانة في أي وقت من غير فحص/تسجيل قطعة؛ stub يحفظ العلم والأوردر يفضل محتاج فحص | `bosta-return-review.ts`, `maintenance-returns.ts`, `maintenance-client.tsx` |
