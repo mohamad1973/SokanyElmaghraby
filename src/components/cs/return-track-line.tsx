@@ -147,32 +147,109 @@ export function ReturnTrackLine({
   );
 }
 
-/** Compact toggle used in maintenance tables. */
+/** Button that opens return track timeline in a fixed popup (tables stay compact). */
 export function ReturnTrackDrawer({
   trackingNumber,
   confirmationId,
+  forceShow,
+  className = "",
 }: {
-  trackingNumber: string;
+  trackingNumber?: string | null;
   confirmationId?: number | null;
+  forceShow?: boolean;
+  className?: string;
 }) {
+  const tracking = String(trackingNumber || "").trim();
+  const confId = confirmationId && confirmationId > 0 ? confirmationId : 0;
   const [open, setOpen] = useState(false);
+  const [applicable, setApplicable] = useState<boolean | null>(forceShow === true ? true : forceShow === false ? false : null);
+
+  useEffect(() => {
+    if (forceShow === true) {
+      setApplicable(true);
+      return;
+    }
+    if (forceShow === false) {
+      setApplicable(false);
+      return;
+    }
+    if (!tracking && !confId) {
+      setApplicable(false);
+      return;
+    }
+    let cancelled = false;
+    const params = new URLSearchParams();
+    if (tracking) params.set("trackingNumber", tracking);
+    if (confId) params.set("confirmationId", String(confId));
+    void fetch(`/api/cs/returns/track?${params}`)
+      .then(async (response) => {
+        const body = (await response.json()) as TrackPayload;
+        if (!cancelled) setApplicable(body.applicable !== false);
+      })
+      .catch(() => {
+        if (!cancelled) setApplicable(true);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [tracking, confId, forceShow]);
+
+  useEffect(() => {
+    if (!open) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setOpen(false);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [open]);
+
+  if (forceShow === false) return null;
+  if (!tracking && !confId) return null;
+  if (applicable === false) return null;
+  if (applicable === null) return null;
+
   return (
-    <div className="space-y-2">
+    <>
       <button
         type="button"
-        onClick={() => setOpen((v) => !v)}
-        className="rounded-full bg-[#F5F5F0] px-2.5 py-1 text-[10px] font-extrabold text-[#14213D] ring-1 ring-black/10"
+        onClick={(event) => {
+          event.preventDefault();
+          event.stopPropagation();
+          setOpen(true);
+        }}
+        className={`rounded-full bg-[#F5F5F0] px-2.5 py-1 text-[10px] font-extrabold text-[#14213D] ring-1 ring-black/10 ${className}`}
       >
-        {open ? "إخفاء المسار" : "مسار"}
+        مسار
       </button>
       {open ? (
-        <ReturnTrackLine
-          trackingNumber={trackingNumber}
-          confirmationId={confirmationId}
-          compact
-          forceShow
-        />
+        <div
+          className="fixed inset-0 z-[80] flex items-center justify-center bg-black/45 p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-label="مسار المرتجع"
+          onClick={() => setOpen(false)}
+        >
+          <div
+            className="relative max-h-[90vh] w-full max-w-2xl overflow-x-auto overflow-y-auto rounded-2xl bg-white p-4 shadow-xl"
+            dir="rtl"
+            onClick={(event) => event.stopPropagation()}
+          >
+            <button
+              type="button"
+              className="absolute left-3 top-3 z-10 rounded-lg bg-[#E5E5E5] px-2.5 py-1 text-xs font-extrabold text-[#14213D]"
+              onClick={() => setOpen(false)}
+            >
+              إغلاق
+            </button>
+            <ReturnTrackLine
+              trackingNumber={trackingNumber}
+              confirmationId={confirmationId}
+              forceShow
+              className="shadow-none ring-0"
+            />
+          </div>
+        </div>
       ) : null}
-    </div>
+    </>
   );
 }

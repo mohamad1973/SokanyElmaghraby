@@ -28,7 +28,7 @@ import {
   initialNumberedNotes,
   shouldActivateNumberedNote,
 } from "@/components/cs/numbered-notes-field";
-import { ReturnTrackLine } from "@/components/cs/return-track-line";
+import { ReturnTrackDrawer } from "@/components/cs/return-track-line";
 import {
   BOSTA_TRACK_STAGES,
   bostaTrackMarker,
@@ -1902,7 +1902,7 @@ export function CsCallSheet({
         // Always ask the API for return-like orders and parents with return children;
         // for other cards let API hide via applicable:false (covers Bosta warehouse captures).
         return (
-          <ReturnTrackLine
+          <ReturnTrackDrawer
             confirmationId={confirmationId}
             trackingNumber={trackingNumber || snapshot?.trackingNumber || null}
             forceShow={isReturnLike ? true : undefined}

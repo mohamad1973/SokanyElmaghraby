@@ -5,7 +5,7 @@ import { FormEvent, useCallback, useEffect, useRef, useState } from "react";
 
 import { OrderSalahiaChip } from "@/components/cs/order-salahia";
 import { PhotoLightbox } from "@/components/cs/photo-lightbox";
-import { ReturnTrackDrawer, ReturnTrackLine } from "@/components/cs/return-track-line";
+import { ReturnTrackDrawer } from "@/components/cs/return-track-line";
 import { customReturnProductId } from "@/lib/cs/custom-return-product-id";
 import {
   cashPayoutPathLabel,
@@ -960,7 +960,7 @@ function ReviewCards({
             <OrderSalahiaChip confirmationId={row.confirmationId} />
           </div>
         ) : null}
-        <ReturnTrackLine
+        <ReturnTrackDrawer
           trackingNumber={row.trackingNumber}
           confirmationId={row.confirmationId}
           forceShow
@@ -2067,6 +2067,7 @@ export function MaintenanceClient({
                           <ReturnTrackDrawer
                             trackingNumber={row.trackingNumber}
                             confirmationId={row.confirmationId}
+                            forceShow
                           />
                         </td>
                         <td className="border border-black/20 px-1 py-1 font-extrabold">

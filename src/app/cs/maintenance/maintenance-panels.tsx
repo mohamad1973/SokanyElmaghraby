@@ -402,7 +402,7 @@ export function TechPanel({
                     ) : null}
                     <div className="flex flex-wrap items-center gap-2 text-xs font-bold text-[#14213D]/70">
                       <span dir="ltr">{row.trackingNumber}</span>
-                      <ReturnTrackDrawer trackingNumber={row.trackingNumber} />
+                      <ReturnTrackDrawer trackingNumber={row.trackingNumber} forceShow />
                       <span>
                         استلام: {formatCairoOrderDateTime(row.review?.deliveredToMaintenanceAt).absolute}
                       </span>
@@ -653,7 +653,7 @@ export function ReceiveAndShelfPanel({
                         {row.trackingNumber}
                       </td>
                       <td className="px-2 py-2">
-                        <ReturnTrackDrawer trackingNumber={row.trackingNumber} />
+                        <ReturnTrackDrawer trackingNumber={row.trackingNumber} forceShow />
                       </td>
                       <td className="px-2 py-2">{row.wooOrderNumber || "—"}</td>
                       <td className="px-2 py-2">{row.product || "—"}</td>
