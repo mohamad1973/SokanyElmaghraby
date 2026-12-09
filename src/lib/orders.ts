@@ -1,8 +1,14 @@
 import "server-only";
 
-import { resolveFulfillmentMode } from "@/lib/shipping/bosta-zones";
-import type { OrderShippingInfo } from "@/lib/shipping/shipments";
 import { extractLocationFromWooBilling } from "@/lib/cs/resolve-location";
+import { getPrismaClient } from "@/lib/db";
+import { resolveFulfillmentMode } from "@/lib/shipping/bosta-zones";
+import {
+  getShipmentByOrderId,
+  getShipmentsByOrderIds,
+  shipmentToOrderShipping,
+  type OrderShippingInfo,
+} from "@/lib/shipping/shipments";
 
 const siteUrl = process.env.WOOCOMMERCE_STORE_URL || "https://sokany-eg.com";
 const consumerKey = process.env.WOOCOMMERCE_CONSUMER_KEY;
@@ -28,6 +34,7 @@ export type WooOrder = {
     state?: string;
   };
   shipping?: {
+    phone?: string;
     address_1?: string;
     address_2?: string;
     city?: string;
@@ -50,6 +57,8 @@ export type AdminOrder = {
   number: string;
   customerName: string;
   phone: string;
+  /** Optional checkout secondary phone (Woo meta / shipping). Empty string when none. */
+  phone2: string;
   address: string;
   governorate: string;
   area: string;
@@ -85,7 +94,12 @@ export type OrdersQuery = {
 export type AdminOrdersResult = {
   orders: AdminOrder[];
   error?: string;
-  source?: "woocommerce";
+  source?: "woocommerce" | "cs-db";
+};
+
+type AdminWooOrdersResult = {
+  orders: AdminOrder[];
+  error?: string;
 };
 
 type WooFetchSuccess<T> = {
@@ -210,15 +224,88 @@ export function bostaTrackingFromWooOrder(order: WooOrder) {
   return "";
 }
 
+function phoneDigitsOnly(value: unknown) {
+  return String(value || "").replace(/\D/g, "");
+}
+
+function normalizePhoneCandidate(value: unknown) {
+  const text = String(value || "").trim();
+  if (!text || text === "غير محدد") return "";
+  const digits = phoneDigitsOnly(text);
+  if (digits.length < 7) return "";
+  return text;
+}
+
+const ADDITIONAL_PHONE_META_KEYS = new Set([
+  "billing_phone_2",
+  "_billing_phone_2",
+  "billing_phone2",
+  "_billing_phone2",
+  "additional_phone",
+  "_additional_phone",
+  "additional_phone_number",
+  "_additional_phone_number",
+  "phone_2",
+  "_phone_2",
+  "phone2",
+  "_phone2",
+  "extra_phone",
+  "_extra_phone",
+  "alt_phone",
+  "_alt_phone",
+  "secondary_phone",
+  "_secondary_phone",
+  "billing_additional_phone",
+  "_billing_additional_phone",
+]);
+
+function metaLooksLikeAdditionalPhone(keyRaw: string) {
+  const key = keyRaw.toLowerCase().replace(/^_/, "");
+  if (ADDITIONAL_PHONE_META_KEYS.has(key) || ADDITIONAL_PHONE_META_KEYS.has(`_${key}`)) return true;
+  if (key === "billing_phone" || key === "phone" || key === "shipping_phone") return false;
+  const hay = key.replace(/[_-]+/g, " ");
+  if (hay.includes("additional phone") || hay.includes("extra phone") || hay.includes("alt phone")) return true;
+  if (hay.includes("phone 2") || hay.includes("phone2") || hay.includes("second phone")) return true;
+  if (keyRaw.includes("تليفون اخر") || keyRaw.includes("رقم تليفون اخر") || keyRaw.includes("هاتف إضافي")) return true;
+  return false;
+}
+
+/** Secondary checkout phone from Woo meta / shipping when different from billing.phone. */
+export function extractAdditionalPhoneFromWooOrder(order: WooOrder, primaryPhone?: string) {
+  const primaryDigits = phoneDigitsOnly(primaryPhone || order.billing.phone).slice(-10);
+  const accept = (raw: unknown) => {
+    const text = normalizePhoneCandidate(raw);
+    if (!text) return "";
+    const digits = phoneDigitsOnly(text).slice(-10);
+    if (primaryDigits && digits && digits === primaryDigits) return "";
+    return text;
+  };
+
+  for (const entry of order.meta_data || []) {
+    const key = String(entry.key || "");
+    if (!metaLooksLikeAdditionalPhone(key)) continue;
+    const found = accept(entry.value);
+    if (found) return found;
+  }
+
+  const shippingPhone = accept((order.shipping as { phone?: string } | undefined)?.phone);
+  if (shippingPhone) return shippingPhone;
+
+  return "";
+}
+
 export function mapOrder(order: WooOrder, shipping?: OrderShippingInfo): AdminOrder {
   const customerName = `${order.billing.first_name || ""} ${order.billing.last_name || ""}`.trim();
   const loc = extractLocationFromWooBilling(order);
+  const phone = order.billing.phone || "غير محدد";
+  const phone2 = extractAdditionalPhoneFromWooOrder(order, phone);
 
   return {
     id: order.id,
     number: order.number,
     customerName: customerName || "غير محدد",
-    phone: order.billing.phone || "غير محدد",
+    phone,
+    phone2,
     address: loc.address,
     governorate: loc.governorate,
     area: loc.area,
@@ -259,9 +346,146 @@ function formatOrderDateBoundary(value: string | undefined, boundary: "start" | 
   return dateValue.toISOString();
 }
 
-import { getShipmentsByOrderIds, shipmentToOrderShipping } from "@/lib/shipping/shipments";
+type CsOrderRow = {
+  wooOrderId: number;
+  wooOrderNumber: string;
+  status: string;
+  trackingNumber: string | null;
+  customerSnapshot: unknown;
+  createdAt: Date;
+};
+
+function parseCsSnapshot(raw: unknown): Record<string, unknown> {
+  if (!raw) return {};
+  if (typeof raw === "string") {
+    try {
+      return (JSON.parse(raw) as Record<string, unknown>) || {};
+    } catch {
+      return {};
+    }
+  }
+  if (typeof raw === "object") return raw as Record<string, unknown>;
+  return {};
+}
+
+function mapAdminOrderFromCsRow(row: CsOrderRow, shipping?: OrderShippingInfo): AdminOrder {
+  const snap = parseCsSnapshot(row.customerSnapshot);
+  const governorate = String(snap.governorate || "").trim();
+  const area = String(snap.area || "").trim();
+  const itemsRaw = Array.isArray(snap.items) ? snap.items : [];
+  const items = itemsRaw.map((item, index) => {
+    const rowItem = (item && typeof item === "object" ? item : {}) as Record<string, unknown>;
+    const quantity = Number(rowItem.quantity) || 1;
+    const total = String(rowItem.total ?? "");
+    const price = Number(rowItem.price);
+    return {
+      id: Number(rowItem.id) || index + 1,
+      name: String(rowItem.name || "صنف"),
+      sku: String(rowItem.sku || ""),
+      quantity,
+      total: total || String(quantity * (Number.isFinite(price) ? price : 0)),
+      price: Number.isFinite(price) ? price : 0,
+    };
+  });
+
+  const wooStatus = String(snap.wooStatus || snap.status || row.status || "").trim() || "unknown";
+  const dateCreated =
+    String(snap.dateCreated || "").trim() ||
+    (row.createdAt instanceof Date ? row.createdAt.toISOString() : new Date(row.createdAt).toISOString());
+
+  return {
+    id: Number(row.wooOrderId),
+    number: String(row.wooOrderNumber || snap.number || row.wooOrderId),
+    customerName: String(snap.customerName || "").trim() || "غير محدد",
+    phone: String(snap.phone || "").trim() || "غير محدد",
+    phone2: String(snap.phone2 || "").trim(),
+    address: String(snap.addressFull || snap.address || "").trim() || "غير محدد",
+    governorate: governorate || "غير محدد",
+    area: area || "غير محدد",
+    status: wooStatus,
+    paymentMethod: String(snap.paymentMethod || "").trim() || "غير محدد",
+    paymentMethodId: snap.paymentMethodId ? String(snap.paymentMethodId) : undefined,
+    datePaid: snap.datePaid ? String(snap.datePaid) : null,
+    total: String(snap.waybillTotal || snap.wooTotal || snap.total || "0"),
+    currency: String(snap.currency || "EGP"),
+    dateCreated,
+    fulfillmentMode: resolveFulfillmentMode(governorate),
+    bostaTrackingNumber:
+      String(row.trackingNumber || snap.trackingNumber || "").trim() || null,
+    shipping,
+    items,
+  };
+}
 
 export async function getAdminOrders(query: OrdersQuery = {}): Promise<AdminOrdersResult> {
+  const prisma = getPrismaClient();
+  if (!prisma) {
+    return { orders: [], error: "قاعدة البيانات غير متصلة.", source: "cs-db" };
+  }
+
+  const perPage = Math.min(Math.max(Number(query.perPage) || 50, 1), 100);
+  const page = Math.max(Number(query.page) || 1, 1);
+  const offset = (page - 1) * perPage;
+  const status = String(query.status || "all").trim().toLowerCase();
+  const search = String(query.search || "").trim();
+  const after = formatOrderDateBoundary(query.after, "start");
+  const before = formatOrderDateBoundary(query.before, "end");
+
+  const where: string[] = ["1=1"];
+  const params: Array<string | number> = [];
+
+  if (status && status !== "all") {
+    where.push(
+      `(LOWER(COALESCE(JSON_UNQUOTE(JSON_EXTRACT(\`customerSnapshot\`, '$.wooStatus')), '')) = ? OR LOWER(\`status\`) = ?)`,
+    );
+    params.push(status, status);
+  }
+
+  if (search) {
+    const like = `%${search}%`;
+    where.push(
+      `(\`wooOrderNumber\` LIKE ? OR CAST(\`wooOrderId\` AS CHAR) LIKE ? OR COALESCE(JSON_UNQUOTE(JSON_EXTRACT(\`customerSnapshot\`, '$.phone')), '') LIKE ? OR COALESCE(JSON_UNQUOTE(JSON_EXTRACT(\`customerSnapshot\`, '$.phone2')), '') LIKE ? OR COALESCE(JSON_UNQUOTE(JSON_EXTRACT(\`customerSnapshot\`, '$.customerName')), '') LIKE ?)`,
+    );
+    params.push(like, like, like, like, like);
+  }
+
+  if (after) {
+    where.push("`createdAt` >= ?");
+    params.push(after.slice(0, 19).replace("T", " "));
+  }
+  if (before) {
+    where.push("`createdAt` <= ?");
+    params.push(before.slice(0, 19).replace("T", " "));
+  }
+
+  params.push(perPage, offset);
+
+  try {
+    const rows = await prisma.$queryRawUnsafe<CsOrderRow[]>(
+      `SELECT \`wooOrderId\`, \`wooOrderNumber\`, \`status\`, \`trackingNumber\`, \`customerSnapshot\`, \`createdAt\`
+       FROM \`CsOrderConfirmation\`
+       WHERE ${where.join(" AND ")}
+       ORDER BY \`createdAt\` DESC, \`wooOrderId\` DESC
+       LIMIT ? OFFSET ?`,
+      ...params,
+    );
+
+    const shipmentMap = await getShipmentsByOrderIds(rows.map((row) => Number(row.wooOrderId)));
+    return {
+      orders: rows.map((row) => {
+        const shipment = shipmentMap.get(Number(row.wooOrderId));
+        return mapAdminOrderFromCsRow(row, shipment ? shipmentToOrderShipping(shipment) : undefined);
+      }),
+      source: "cs-db",
+    };
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    console.warn("[admin] getAdminOrders cs-db:", message.slice(0, 240));
+    return { orders: [], error: "تعذر قراءة الطلبات من السجل المحلي.", source: "cs-db" };
+  }
+}
+
+export async function getWooAdminOrders(query: OrdersQuery = {}): Promise<AdminWooOrdersResult> {
   const params = new URLSearchParams({
     per_page: query.perPage || "50",
     page: query.page || "1",
@@ -291,7 +515,7 @@ export async function getAdminOrders(query: OrdersQuery = {}): Promise<AdminOrde
   const result = await wooOrdersFetch<WooOrder[]>(`orders?${params.toString()}`);
 
   if (!result.ok) {
-    return { orders: [], error: result.message, source: "woocommerce" };
+    return { orders: [], error: result.message };
   }
 
   const shipmentMap = await getShipmentsByOrderIds(result.data.map((order) => order.id));
@@ -301,7 +525,6 @@ export async function getAdminOrders(query: OrdersQuery = {}): Promise<AdminOrde
       const shipment = shipmentMap.get(order.id);
       return mapOrder(order, shipment ? shipmentToOrderShipping(shipment) : undefined);
     }),
-    source: "woocommerce",
   };
 }
 
@@ -313,13 +536,15 @@ export async function listWooOrdersByPhone(phone: string) {
   const merged = new Map<number, AdminOrder>();
   const remember = (orders: AdminOrder[], requirePhone: boolean) => {
     for (const order of orders) {
-      const orderTail = String(order.phone || "").replace(/\D/g, "").slice(-10);
-      if (requirePhone && orderTail !== tail) continue;
-      if (orderTail && orderTail !== tail) continue;
+      const primaryTail = String(order.phone || "").replace(/\D/g, "").slice(-10);
+      const altTail = String(order.phone2 || "").replace(/\D/g, "").slice(-10);
+      const matches = primaryTail === tail || altTail === tail;
+      if (requirePhone && !matches) continue;
+      if (!matches && (primaryTail || altTail)) continue;
       merged.set(order.id, order);
     }
   };
-  const searched = await getAdminOrders({ search: local, perPage: "30" });
+  const searched = await getWooAdminOrders({ search: local, perPage: "30" });
   remember(searched.orders, true);
   const customers = await wooOrdersFetch<Array<{ id: number }>>(`customers?search=${encodeURIComponent(local)}&per_page=20`);
   if (customers.ok) {
@@ -339,14 +564,27 @@ export async function listWooOrdersByPhone(phone: string) {
 }
 
 export async function getAdminOrder(id: string) {
-  const order = await wooOrdersFetch<WooOrder>(`orders/${id}`);
+  const prisma = getPrismaClient();
+  if (!prisma) return null;
 
-  if (!order.ok) {
+  const wooOrderId = Number(id);
+  if (!Number.isFinite(wooOrderId) || wooOrderId <= 0) return null;
+
+  try {
+    const rows = await prisma.$queryRawUnsafe<CsOrderRow[]>(
+      `SELECT \`wooOrderId\`, \`wooOrderNumber\`, \`status\`, \`trackingNumber\`, \`customerSnapshot\`, \`createdAt\`
+       FROM \`CsOrderConfirmation\`
+       WHERE \`wooOrderId\` = ?
+       LIMIT 1`,
+      wooOrderId,
+    );
+    const row = rows[0];
+    if (!row) return null;
+    const shipment = await getShipmentByOrderId(wooOrderId);
+    return mapAdminOrderFromCsRow(row, shipment ? shipmentToOrderShipping(shipment) : undefined);
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    console.warn("[admin] getAdminOrder cs-db:", message.slice(0, 240));
     return null;
   }
-
-  const { getShipmentByOrderId } = await import("@/lib/shipping/shipments");
-  const shipment = await getShipmentByOrderId(order.data.id);
-
-  return mapOrder(order.data, shipment ? shipmentToOrderShipping(shipment) : undefined);
 }

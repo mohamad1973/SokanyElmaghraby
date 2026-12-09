@@ -46,6 +46,8 @@ import { usesSokanyWaybillPrint } from "@/lib/cs/sokany-waybill-types";
 export type CsQueueSnapshot = {
   customerName?: string;
   phone?: string;
+  /** Secondary checkout / optional phone from Woo. */
+  phone2?: string;
   address?: string;
   addressFull?: string;
   governorate?: string;
@@ -95,6 +97,7 @@ function snapshotFromOrder(order: AdminOrder, trackingNumber?: string | null) {
     number: order.number,
     customerName: order.customerName,
     phone: order.phone,
+    phone2: String(order.phone2 || "").trim() || undefined,
     address: order.address,
     governorate: order.governorate,
     area: order.area,
@@ -651,6 +654,7 @@ function sheetQueueItemMatches(
       item.fulfillmentKind === "exchange" ? "استبدال" : item.fulfillmentKind === "return" ? "استرجاع" : "",
       snap?.customerName,
       snap?.phone,
+      snap?.phone2,
       snap?.address,
       snap?.addressFull,
       snap?.area,
@@ -1157,6 +1161,7 @@ export function serializeCsQueueItem(row: {
       ? {
           customerName: raw.customerName,
           phone: raw.phone,
+          phone2: String(raw.phone2 || "").trim() || undefined,
           address: addressOnly,
           // Empty when unresolved codes (EG / 25 / …) so UI can hide the columns
           area: areaOk ? loc.area : "",

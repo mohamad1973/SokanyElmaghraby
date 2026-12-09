@@ -48,6 +48,7 @@ type DepositMethod = "wallet" | "instapay" | "";
 type Snapshot = {
   customerName?: string;
   phone?: string;
+  phone2?: string;
   address?: string;
   governorate?: string;
   area?: string;
@@ -742,15 +743,19 @@ export function CsCallSheet({
     const extra = initialAnswers.find((a) => a.itemKey === "extra_phone");
     if (String(extra?.value || "").trim()) return true;
     const legacy = initialAnswers.find((a) => a.itemKey === "alt_phone");
-    return Boolean(legacy && legacy.value !== "no" && String(legacy.note || "").trim());
+    if (legacy && legacy.value !== "no" && String(legacy.note || "").trim()) return true;
+    return Boolean(String(snapshot?.phone2 || "").trim());
   });
   const [extraPhone, setExtraPhone] = useState(() => {
     const extra = initialAnswers.find((a) => a.itemKey === "extra_phone");
     const fromExtra = String(extra?.value || "").trim();
     if (fromExtra) return fromExtra;
     const legacy = initialAnswers.find((a) => a.itemKey === "alt_phone");
-    if (legacy && legacy.value !== "no") return String(legacy.note || "").trim();
-    return "";
+    if (legacy && legacy.value !== "no") {
+      const fromLegacy = String(legacy.note || "").trim();
+      if (fromLegacy) return fromLegacy;
+    }
+    return String(snapshot?.phone2 || "").trim();
   });
   const [missing, setMissing] = useState<string[]>([]);
   const [message, setMessage] = useState("");

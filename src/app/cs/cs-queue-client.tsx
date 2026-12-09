@@ -66,6 +66,7 @@ export type CsQueueItem = {
   customerSnapshot?: {
     customerName?: string;
     phone?: string;
+    phone2?: string;
     address?: string;
     area?: string;
     governorate?: string;
@@ -481,8 +482,11 @@ function searchableText(item: CsQueueItem) {
   const snap = item.customerSnapshot;
   const products = (snap?.items || []).map((i) => i.name).join(" ");
   const phone = snap?.phone || "";
+  const phone2 = snap?.phone2 || "";
   const digits = phoneDigits(phone);
+  const digits2 = phoneDigits(phone2);
   const last10 = digits.length >= 10 ? digits.slice(-10) : digits;
+  const last10b = digits2.length >= 10 ? digits2.slice(-10) : digits2;
   return [
     item.wooOrderNumber,
     String(item.wooOrderId),
@@ -495,8 +499,11 @@ function searchableText(item: CsQueueItem) {
     snap?.parentWooOrderNumber,
     snap?.customerName,
     phone,
+    phone2,
     digits,
+    digits2,
     last10,
+    last10b,
     snap?.address,
     snap?.addressFull,
     snap?.area,
@@ -520,7 +527,9 @@ function matchesOneSearchToken(item: CsQueueItem, rawToken: string) {
   const qDigits = phoneDigits(q);
   if (qDigits.length >= 4) {
     const phone = phoneDigits(item.customerSnapshot?.phone);
+    const phone2 = phoneDigits(item.customerSnapshot?.phone2);
     if (phone.includes(qDigits) || phone.slice(-10).includes(qDigits.slice(-10))) return true;
+    if (phone2.includes(qDigits) || phone2.slice(-10).includes(qDigits.slice(-10))) return true;
     if (String(item.wooOrderNumber).includes(qDigits) || String(item.wooOrderId).includes(qDigits)) return true;
   }
   return false;
@@ -2830,7 +2839,10 @@ export function CsQueueClient({
                   <div className="flex flex-col gap-0.5">
                     <span>{item.customerSnapshot?.customerName || "—"}</span>
                     <span className="flex flex-wrap items-center gap-1 text-xs" dir="ltr">
-                      {item.customerSnapshot?.phone || ""}
+                      {[item.customerSnapshot?.phone, item.customerSnapshot?.phone2]
+                        .map((p) => String(p || "").trim())
+                        .filter(Boolean)
+                        .join(" · ")}
                       {dup ? (
                         <span className="rounded bg-[#14213D] px-1.5 py-0.5 text-[10px] font-extrabold text-[#FCA311]" dir="rtl">
                           ×{dup.count} مكرر
@@ -3177,7 +3189,10 @@ export function CsQueueClient({
                     <td className="border border-black px-1 py-1">#{item.wooOrderNumber}</td>
                     <td className="border border-black px-1 py-1">{item.customerSnapshot?.customerName}</td>
                     <td className="border border-black px-1 py-1" dir="ltr">
-                      {item.customerSnapshot?.phone}
+                      {[item.customerSnapshot?.phone, item.customerSnapshot?.phone2]
+                        .map((p) => String(p || "").trim())
+                        .filter(Boolean)
+                        .join(" · ")}
                       {dup ? ` (×${dup.count})` : ""}
                     </td>
                     <td className="border border-black px-1 py-1">
@@ -3234,7 +3249,10 @@ export function CsQueueClient({
                     <td className="border border-black px-1 py-1">#{item.wooOrderNumber}</td>
                     <td className="border border-black px-1 py-1">{item.customerSnapshot?.customerName}</td>
                     <td className="border border-black px-1 py-1" dir="ltr">
-                      {item.customerSnapshot?.phone}
+                      {[item.customerSnapshot?.phone, item.customerSnapshot?.phone2]
+                        .map((p) => String(p || "").trim())
+                        .filter(Boolean)
+                        .join(" · ")}
                       {dup ? ` (×${dup.count})` : ""}
                     </td>
                     <td className="border border-black px-1 py-1">
