@@ -123,8 +123,8 @@ type NotifPayload = {
   }>;
   dutyBriefing?: {
     date: string;
-    primary: Array<{ catalogKey: string; name: string; expectedMinutes: number }>;
-    backup: Array<{ catalogKey: string; name: string; expectedMinutes: number }>;
+    primary: Array<{ catalogKey: string; name: string }>;
+    backup: Array<{ catalogKey: string; name: string }>;
     href: string;
   } | null;
   totals: {

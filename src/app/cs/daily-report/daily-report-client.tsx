@@ -28,8 +28,6 @@ type AssignedTask = {
   kpiKey: string;
   kpiLabel: string;
   role: "primary" | "backup";
-  expectedMinutes?: number;
-  weight?: number;
 };
 
 const DEPARTMENTS = [
@@ -254,10 +252,7 @@ export function DailyReportClient({
               <div className="flex flex-wrap items-baseline justify-between gap-2">
                 <p className="text-xs font-extrabold text-[#14213D]">
                   {task.name}
-                  <span className="mr-1 text-[#826544]">
-                    · {task.role === "primary" ? "P" : "B"}
-                    {task.expectedMinutes ? ` · ${task.expectedMinutes}د` : ""}
-                  </span>
+                  <span className="mr-1 text-[#826544]">· {task.role === "primary" ? "P" : "B"}</span>
                 </p>
               </div>
               <div className="mt-2 flex flex-wrap gap-2">

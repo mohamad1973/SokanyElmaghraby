@@ -33,8 +33,15 @@ export async function GET(request: Request) {
     return NextResponse.json({ ok: true, periodYm, rows });
   }
 
-  const rows = await listDailyPerformanceBoard(date);
-  return NextResponse.json({ ok: true, date, rows });
+  const board = await listDailyPerformanceBoard(date);
+  return NextResponse.json({
+    ok: true,
+    date,
+    dayOrderCount: board.dayOrderCount,
+    loadBand: board.loadBand,
+    loadLabel: board.loadLabel,
+    rows: board.rows,
+  });
 }
 
 export async function POST(request: Request) {

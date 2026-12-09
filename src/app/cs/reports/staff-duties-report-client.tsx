@@ -6,8 +6,7 @@ type DutyTask = {
   catalogKey: string;
   name: string;
   role: "primary" | "backup";
-  expectedMinutes: number;
-  weight: number;
+  kpiLabel?: string;
 };
 
 type DutyRow = {
@@ -16,9 +15,6 @@ type DutyRow = {
   department: string | null;
   primary: DutyTask[];
   backup: DutyTask[];
-  primaryMinutes: number;
-  backupMinutes: number;
-  totalMinutes: number;
 };
 
 export function StaffDutiesReportClient() {
@@ -50,7 +46,7 @@ export function StaffDutiesReportClient() {
       <div className="rounded-2xl bg-white p-4 shadow ring-1 ring-black/10">
         <h2 className="text-lg font-extrabold text-[#14213D]">توزيع مهام الموظفين</h2>
         <p className="mt-1 text-xs font-bold text-[#14213D]/70">
-          من مصفوفة المهام: أساسي (P) وفرعي (B) مع الوقت المتوقع بالدقائق.
+          من مصفوفة المهام: أساسي (P) وفرعي (B) — التقييم مربوط بحمل الأوردرات اليومي مش بوقت ثابت.
         </p>
         <button
           type="button"
@@ -68,18 +64,17 @@ export function StaffDutiesReportClient() {
           <article key={row.agentId} className="rounded-2xl border border-black/10 bg-white p-4 shadow-sm">
             <div className="flex flex-wrap items-baseline justify-between gap-2">
               <h3 className="text-base font-extrabold text-[#14213D]">{row.agentName}</h3>
-              <p className="text-xs font-bold text-[#14213D]/60">
-                {row.department || "بدون قسم"} · إجمالي متوقع {row.totalMinutes} دقيقة
-              </p>
+              <p className="text-xs font-bold text-[#14213D]/60">{row.department || "بدون قسم"}</p>
             </div>
             <div className="mt-3 grid gap-3 md:grid-cols-2">
               <div>
-                <p className="text-xs font-extrabold text-emerald-800">أساسي ({row.primary.length}) · {row.primaryMinutes} د</p>
+                <p className="text-xs font-extrabold text-emerald-800">أساسي ({row.primary.length})</p>
                 <ul className="mt-1 space-y-1">
                   {row.primary.length ? (
                     row.primary.map((task) => (
                       <li key={task.catalogKey} className="rounded-lg bg-emerald-50 px-2 py-1 text-xs font-bold text-[#14213D]">
-                        {task.name} · {task.expectedMinutes}د · وزن {task.weight}
+                        {task.name}
+                        {task.kpiLabel ? <span className="text-[#826544]"> · {task.kpiLabel}</span> : null}
                       </li>
                     ))
                   ) : (
@@ -88,12 +83,13 @@ export function StaffDutiesReportClient() {
                 </ul>
               </div>
               <div>
-                <p className="text-xs font-extrabold text-amber-800">فرعي ({row.backup.length}) · {row.backupMinutes} د</p>
+                <p className="text-xs font-extrabold text-amber-800">فرعي ({row.backup.length})</p>
                 <ul className="mt-1 space-y-1">
                   {row.backup.length ? (
                     row.backup.map((task) => (
                       <li key={task.catalogKey} className="rounded-lg bg-amber-50 px-2 py-1 text-xs font-bold text-[#14213D]">
-                        {task.name} · {task.expectedMinutes}د · وزن {task.weight}
+                        {task.name}
+                        {task.kpiLabel ? <span className="text-[#826544]"> · {task.kpiLabel}</span> : null}
                       </li>
                     ))
                   ) : (

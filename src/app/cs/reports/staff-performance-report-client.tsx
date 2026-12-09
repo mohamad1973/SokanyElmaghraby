@@ -8,6 +8,13 @@ type DailyRow = {
   department: string | null;
   hasReport: boolean;
   reportId: number | null;
+  dayOrderCount?: number;
+  loadBand?: string;
+  loadLabel?: string;
+  effortUnits?: number;
+  effortSharePct: number | null;
+  peerCount?: number;
+  effortScore: number | null;
   completionPct: number | null;
   qualityScore: number | null;
   qualityNote: string | null;
@@ -21,6 +28,7 @@ type MonthlyRow = {
   department: string | null;
   periodYm: string;
   daysReported: number;
+  peakDays?: number;
   avgCompletionPct: number | null;
   avgQuality: number | null;
   suggestedAmountEgp: number;
@@ -47,6 +55,8 @@ export function StaffPerformanceReportClient({ isAdmin }: { isAdmin: boolean }) 
   const [date, setDate] = useState(todayYmd());
   const [periodYm, setPeriodYm] = useState(currentYm());
   const [dailyRows, setDailyRows] = useState<DailyRow[]>([]);
+  const [dayOrderCount, setDayOrderCount] = useState(0);
+  const [loadLabel, setLoadLabel] = useState("");
   const [monthlyRows, setMonthlyRows] = useState<MonthlyRow[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -60,10 +70,17 @@ export function StaffPerformanceReportClient({ isAdmin }: { isAdmin: boolean }) 
     setError("");
     try {
       const res = await fetch(`/api/cs/staff-performance?scope=daily&date=${encodeURIComponent(date)}`);
-      const data = (await res.json()) as { rows?: DailyRow[]; message?: string };
+      const data = (await res.json()) as {
+        rows?: DailyRow[];
+        dayOrderCount?: number;
+        loadLabel?: string;
+        message?: string;
+      };
       if (!res.ok) throw new Error(data.message || "تعذر التحميل");
       const rows = data.rows || [];
       setDailyRows(rows);
+      setDayOrderCount(Number(data.dayOrderCount) || 0);
+      setLoadLabel(data.loadLabel || "");
       const nextScores: Record<number, string> = {};
       const nextNotes: Record<number, string> = {};
       for (const row of rows) {
@@ -188,16 +205,18 @@ export function StaffPerformanceReportClient({ isAdmin }: { isAdmin: boolean }) 
     }
   }
 
-  const doneCount = dailyRows.filter((r) => r.hasReport && (r.completionPct ?? 0) >= 70).length;
-  const weakCount = dailyRows.filter((r) => r.hasReport && (r.completionPct ?? 0) < 50).length;
+  const strongCount = dailyRows.filter((r) => (r.effortScore ?? r.completionPct ?? 0) >= 70).length;
+  const weakCount = dailyRows.filter(
+    (r) => r.hasReport && (r.effortScore ?? r.completionPct ?? 0) < 50,
+  ).length;
   const missingCount = dailyRows.filter((r) => !r.hasReport).length;
 
   return (
     <div className="space-y-3" dir="rtl">
       <div className="rounded-2xl bg-white p-4 shadow ring-1 ring-black/10">
-        <h2 className="text-lg font-extrabold text-[#14213D]">تقييم وأداء وحوافز</h2>
+        <h2 className="text-lg font-extrabold text-[#14213D]">تقييم مربوط بحمل الأوردرات</h2>
         <p className="mt-1 text-xs font-bold text-[#14213D]/70">
-          إنجاز تلقائي من حالات المهام + جودة المشرف (1–5) + شرائح جنيه بموافقة الأدمن.
+          نصيب الموظف من شغل الفريق في نفس الدور + جودة المشرف. الأيام الهادئة مش بتعاقب على قلة الأرقام؛ الذروة بتفرّق المجتهد عن المتواني.
         </p>
         <div className="mt-3 grid grid-cols-2 gap-2 rounded-2xl bg-[#F5F5F0] p-1">
           <button
@@ -245,64 +264,71 @@ export function StaffPerformanceReportClient({ isAdmin }: { isAdmin: boolean }) 
               تحديث
             </button>
             <p className="text-xs font-bold text-[#14213D]/70">
-              أنجزوا جيدًا: {doneCount} · قصّروا: {weakCount} · بدون تقرير: {missingCount}
+              حمل اليوم: {dayOrderCount} أوردر · {loadLabel || "—"} · مجتهدون {strongCount} · ضعاف{" "}
+              {weakCount} · بدون تقرير {missingCount}
             </p>
           </div>
           <div className="space-y-2">
-            {dailyRows.map((row) => (
-              <article key={row.agentId} className="rounded-2xl border border-black/10 bg-white p-3 shadow-sm">
-                <div className="flex flex-wrap items-baseline justify-between gap-2">
-                  <h3 className="text-sm font-extrabold text-[#14213D]">{row.agentName}</h3>
-                  <p className="text-xs font-bold text-[#14213D]/60">
-                    {row.hasReport
-                      ? `إنجاز ${row.completionPct ?? "—"}%`
-                      : "بدون تقرير"}
-                    {row.department ? ` · ${row.department}` : ""}
-                  </p>
-                </div>
-                {row.hasReport ? (
-                  <div className="mt-2 space-y-2">
-                    <p className="whitespace-pre-wrap text-xs font-bold text-[#14213D]/80">{row.doneToday}</p>
-                    {row.reportId ? (
-                      <div className="grid gap-2 sm:grid-cols-[100px_1fr_auto]">
-                        <label className="grid gap-1 text-[11px] font-extrabold text-[#14213D]">
-                          جودة 1–5
-                          <input
-                            type="number"
-                            min={1}
-                            max={5}
-                            value={scores[row.reportId] ?? ""}
-                            onChange={(e) =>
-                              setScores((prev) => ({ ...prev, [row.reportId!]: e.target.value }))
-                            }
-                            className="rounded-lg border border-black/10 bg-[#F5F5F0] px-2 py-1 font-bold"
-                          />
-                        </label>
-                        <label className="grid gap-1 text-[11px] font-extrabold text-[#14213D]">
-                          ملاحظة المشرف
-                          <input
-                            value={notes[row.reportId] ?? ""}
-                            onChange={(e) =>
-                              setNotes((prev) => ({ ...prev, [row.reportId!]: e.target.value }))
-                            }
-                            className="rounded-lg border border-black/10 bg-[#F5F5F0] px-2 py-1 font-bold"
-                          />
-                        </label>
-                        <button
-                          type="button"
-                          onClick={() => void saveReview(row.reportId!)}
-                          className="self-end rounded-xl bg-[#14213D] px-3 py-1.5 text-xs font-extrabold text-white"
-                        >
-                          حفظ التقييم
-                        </button>
-                      </div>
-                    ) : null}
+            {dailyRows.map((row) => {
+              const score = row.effortScore ?? row.completionPct;
+              return (
+                <article key={row.agentId} className="rounded-2xl border border-black/10 bg-white p-3 shadow-sm">
+                  <div className="flex flex-wrap items-baseline justify-between gap-2">
+                    <h3 className="text-sm font-extrabold text-[#14213D]">{row.agentName}</h3>
+                    <p className="text-xs font-bold text-[#14213D]/60">
+                      {row.hasReport ? `درجة ${score ?? "—"}` : "بدون تقرير"}
+                      {row.effortSharePct != null ? ` · نصيب ${row.effortSharePct}%` : ""}
+                      {row.peerCount ? ` من ${row.peerCount}` : ""}
+                      {row.department ? ` · ${row.department}` : ""}
+                    </p>
                   </div>
-                ) : (
-                  <p className="mt-1 text-xs font-bold text-amber-800">لم يسجّل تقريرًا لهذا اليوم.</p>
-                )}
-              </article>
-            ))}
+                  {row.hasReport ? (
+                    <div className="mt-2 space-y-2">
+                      <p className="whitespace-pre-wrap text-xs font-bold text-[#14213D]/80">{row.doneToday}</p>
+                      {row.reportId ? (
+                        <div className="grid gap-2 sm:grid-cols-[100px_1fr_auto]">
+                          <label className="grid gap-1 text-[11px] font-extrabold text-[#14213D]">
+                            جودة 1–5
+                            <input
+                              type="number"
+                              min={1}
+                              max={5}
+                              value={scores[row.reportId] ?? ""}
+                              onChange={(e) =>
+                                setScores((prev) => ({ ...prev, [row.reportId!]: e.target.value }))
+                              }
+                              className="rounded-lg border border-black/10 bg-[#F5F5F0] px-2 py-1 font-bold"
+                            />
+                          </label>
+                          <label className="grid gap-1 text-[11px] font-extrabold text-[#14213D]">
+                            ملاحظة المشرف
+                            <input
+                              value={notes[row.reportId] ?? ""}
+                              onChange={(e) =>
+                                setNotes((prev) => ({ ...prev, [row.reportId!]: e.target.value }))
+                              }
+                              className="rounded-lg border border-black/10 bg-[#F5F5F0] px-2 py-1 font-bold"
+                            />
+                          </label>
+                          <button
+                            type="button"
+                            onClick={() => void saveReview(row.reportId!)}
+                            className="self-end rounded-xl bg-[#14213D] px-3 py-1.5 text-xs font-extrabold text-white"
+                          >
+                            حفظ التقييم
+                          </button>
+                        </div>
+                      ) : null}
+                    </div>
+                  ) : (
+                    <p className="mt-1 text-xs font-bold text-amber-800">
+                      لم يسجّل تقريرًا لهذا اليوم
+                      {loadLabel === "ذروة" || loadLabel === "ضغط" ? " — مهم في أيام الضغط." : "."}
+                    </p>
+                  )}
+                </article>
+              );
+            })}
           </div>
         </>
       ) : (
@@ -338,8 +364,9 @@ export function StaffPerformanceReportClient({ isAdmin }: { isAdmin: boolean }) 
                 <div className="flex flex-wrap items-baseline justify-between gap-2">
                   <h3 className="text-sm font-extrabold text-[#14213D]">{row.agentName}</h3>
                   <p className="text-xs font-bold text-[#14213D]/60">
-                    {row.daysReported} يوم · إنجاز {row.avgCompletionPct ?? "—"}% · جودة{" "}
-                    {row.avgQuality ?? "—"} · {row.bandLabel}
+                    {row.daysReported} يوم تقرير
+                    {row.peakDays != null ? ` · ضغط/ذروة ${row.peakDays}` : ""} · درجة{" "}
+                    {row.avgCompletionPct ?? "—"} · جودة {row.avgQuality ?? "—"} · {row.bandLabel}
                   </p>
                 </div>
                 <p className="mt-1 text-xs font-bold text-[#14213D]">

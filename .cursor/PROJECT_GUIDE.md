@@ -518,6 +518,7 @@
 
 | الموضوع | ماذا فُعل | Commit / ملفات |
 |---------|-----------|----------------|
+| تقييم مربوط بحمل الأوردرات | إخفاء الدقائق/الوزن من الواجهة؛ درجة يومية من نصيب الجهد بين زملاء نفس الدور + جودة مشرف؛ أيام هادئة محايدة وأيام ضغط/ذروة أثقل في المتوسط الشهري | `staff-performance.ts`, `staff-performance-report-client.tsx`, `job-matrix-client.tsx`, `staff-duties-report-client.tsx` |
 | نظام المهام اليومية والتقييم والحوافز | وقت/وزن على كتالوج المصفوفة؛ تقرير توزيع P/B؛ إشعار `duty_briefing` يومي؛ حالات مهام في التقرير اليومي؛ لوحة إنجاز+جودة مشرف؛ شرائح جنيه شهرية وسجل `CsIncentiveLedger` بموافقة أدمن | `task-catalog.ts`, `staff-performance.ts`, `daily-reports.ts`, `job-matrix-*`, `daily-report-*`, `reports/*`, `notifications`, `cs-shell.tsx` |
 | توضيح إضافة مستخدمي CS | نص الشاشة يوضح إن mm محجوز؛ فاليديشن عربي فوري قبل POST لليوزرنيم/الباسورد/الصلاحيات | `users-client.tsx` |
 | تثبيت أسماء موظفي المصفوفة | صف أسماء الموظفين sticky أعلى الجدول؛ حاوية بـ max-height عشان السكرول جوا الجدول والـ sticky يشتغل | `job-matrix-client.tsx` |

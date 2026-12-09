@@ -49,7 +49,7 @@ export function csReportCatalog(flags: CsReportFlags): CsReportLink[] {
       id: "staff-performance",
       label: "تقييم وأداء وحوافز",
       href: "/cs/reports?tab=staff-performance",
-      description: "إنجاز يومي وجودة المشرف وشرائح الحافز/الخصم الشهرية",
+      description: "تقييم بنصيب حمل الأوردرات + جودة المشرف وشرائح الحافز بموافقة أدمن",
       show: flags.isSupervisor || flags.isAdmin,
     },
     {

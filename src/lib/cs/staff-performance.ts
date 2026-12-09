@@ -1,10 +1,11 @@
 import "server-only";
 
-import { cairoTodayYmd } from "@/lib/cs/order-window";
+import { cairoTodayYmd, cairoYmdBounds } from "@/lib/cs/order-window";
 import {
   listMatrixAgents,
   listMatrixAssignments,
   listTaskCatalog,
+  parseKpiJson,
   type AssignmentRole,
   type TaskCatalogItem,
 } from "@/lib/cs/task-catalog";
@@ -16,6 +17,8 @@ export type TaskStatusEntry = {
   status: TaskStatusValue;
   note?: string;
 };
+
+export type DayLoadBand = "calm" | "normal" | "pressure" | "peak";
 
 export type StaffDutyTask = {
   catalogKey: string;
@@ -62,22 +65,162 @@ export function statusScore(status: TaskStatusValue | undefined) {
   return 0;
 }
 
+/** @deprecated Equal-status rate only — demand model uses effort share instead. Kept for any legacy callers. */
 export function computeCompletionPct(
-  assignments: Array<{ catalogKey: string; role: AssignmentRole; weight: number }>,
+  assignments: Array<{ catalogKey: string; role: AssignmentRole; weight?: number }>,
   statuses: Record<string, TaskStatusEntry>,
 ) {
   const primary = assignments.filter((row) => row.role === "primary");
   const pool = primary.length ? primary : assignments;
   if (!pool.length) return null;
   let earned = 0;
-  let total = 0;
   for (const row of pool) {
-    const w = Math.max(1, row.weight || 1);
-    total += w;
-    earned += w * statusScore(statuses[row.catalogKey]?.status);
+    earned += statusScore(statuses[row.catalogKey]?.status);
   }
-  if (!total) return null;
-  return Math.round((earned / total) * 1000) / 10;
+  return Math.round((earned / pool.length) * 1000) / 10;
+}
+
+export function classifyDayLoad(orderCount: number): DayLoadBand {
+  if (orderCount < 150) return "calm";
+  if (orderCount < 300) return "normal";
+  if (orderCount < 500) return "pressure";
+  return "peak";
+}
+
+export function dayLoadLabel(band: DayLoadBand) {
+  if (band === "calm") return "هادئ";
+  if (band === "normal") return "عادي";
+  if (band === "pressure") return "ضغط";
+  return "ذروة";
+}
+
+/** Peak days weigh more in the monthly average. */
+export function dayLoadWeight(band: DayLoadBand) {
+  if (band === "peak") return 2;
+  if (band === "pressure") return 1.5;
+  if (band === "normal") return 1;
+  return 0.5;
+}
+
+export function computeEffortUnits(input: {
+  primaryTasks: Array<{ catalogKey: string; kpiKey: string }>;
+  kpiValues: Record<string, number>;
+  statuses: Record<string, TaskStatusEntry>;
+  systemUnits?: number;
+}) {
+  const system = Math.max(0, Number(input.systemUnits) || 0);
+  let fromKpi = 0;
+  let hasKpi = false;
+  for (const task of input.primaryTasks) {
+    const n = Number(input.kpiValues[task.kpiKey]);
+    if (Number.isFinite(n) && n > 0) {
+      fromKpi += n;
+      hasKpi = true;
+    }
+  }
+  if (hasKpi || system > 0) return fromKpi + system;
+  let earned = 0;
+  for (const task of input.primaryTasks) {
+    earned += statusScore(input.statuses[task.catalogKey]?.status);
+  }
+  return earned;
+}
+
+export function computeDailyEffortScore(input: {
+  loadBand: DayLoadBand;
+  hasReport: boolean;
+  effortSharePct: number | null;
+  peerCount: number;
+  qualityScore: number | null;
+}) {
+  const { loadBand, hasReport, effortSharePct, peerCount, qualityScore } = input;
+
+  // Calm/normal: do not punish low absolute output — reward reporting + quality.
+  if (loadBand === "calm" || loadBand === "normal") {
+    if (!hasReport) return loadBand === "calm" ? 70 : 55;
+    const qualityBoost = qualityScore != null ? (qualityScore - 3) * 5 : 0;
+    return Math.min(100, Math.max(0, Math.round(75 + qualityBoost)));
+  }
+
+  // Pressure/peak: peer share drives the score.
+  if (!hasReport) return 25;
+  const fair = peerCount > 0 ? 100 / peerCount : 100;
+  const share = effortSharePct == null ? 0 : Number(effortSharePct);
+  const relative = fair > 0 ? share / fair : 0;
+  let score = Math.min(100, Math.round(relative * 70));
+  if (qualityScore != null) {
+    score = Math.round(score * 0.7 + (qualityScore / 5) * 100 * 0.3);
+  }
+  return Math.min(100, Math.max(0, score));
+}
+
+export async function countDayOrders(reportDate = cairoTodayYmd()) {
+  const prisma = getPrismaClient();
+  if (!prisma) return 0;
+  const bounds = cairoYmdBounds(reportDate.slice(0, 10));
+  if (!bounds) return 0;
+  try {
+    const rows = await prisma.$queryRawUnsafe<Array<{ n: number | bigint }>>(
+      `SELECT COUNT(*) AS n FROM \`CsOrderConfirmation\`
+       WHERE \`createdAt\` >= ? AND \`createdAt\` < ?`,
+      bounds.start,
+      bounds.endExclusive,
+    );
+    return Number(rows[0]?.n) || 0;
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    console.warn("[cs] countDayOrders:", message.slice(0, 200));
+    return 0;
+  }
+}
+
+async function countOrdersByCairoDay(dateFrom: string, dateTo: string) {
+  const prisma = getPrismaClient();
+  if (!prisma) return new Map<string, number>();
+  const from = cairoYmdBounds(dateFrom.slice(0, 10));
+  const to = cairoYmdBounds(dateTo.slice(0, 10));
+  if (!from || !to) return new Map<string, number>();
+  try {
+    const rows = await prisma.$queryRawUnsafe<Array<{ day: string; n: number | bigint }>>(
+      `SELECT DATE_FORMAT(\`createdAt\`, '%Y-%m-%d') AS \`day\`, COUNT(*) AS n
+       FROM \`CsOrderConfirmation\`
+       WHERE \`createdAt\` >= ? AND \`createdAt\` < ?
+       GROUP BY \`day\``,
+      from.start,
+      to.endExclusive,
+    );
+    return new Map(rows.map((row) => [String(row.day), Number(row.n) || 0]));
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    console.warn("[cs] countOrdersByCairoDay:", message.slice(0, 200));
+    // Fallback: per-day counts (slower).
+    const { eachCairoYmdInclusive } = await import("@/lib/cs/order-window");
+    const days = eachCairoYmdInclusive(dateFrom, dateTo);
+    const out = new Map<string, number>();
+    for (const day of days) out.set(day, await countDayOrders(day));
+    return out;
+  }
+}
+
+async function countConfirmationsByAgent(reportDate: string) {
+  const prisma = getPrismaClient();
+  if (!prisma) return new Map<number, number>();
+  const bounds = cairoYmdBounds(reportDate.slice(0, 10));
+  if (!bounds) return new Map<number, number>();
+  try {
+    const rows = await prisma.$queryRawUnsafe<Array<{ agentId: number; n: number | bigint }>>(
+      `SELECT \`assignedAgentId\` AS \`agentId\`, COUNT(*) AS n
+       FROM \`CsOrderConfirmation\`
+       WHERE \`createdAt\` >= ? AND \`createdAt\` < ?
+         AND \`assignedAgentId\` IS NOT NULL
+       GROUP BY \`assignedAgentId\``,
+      bounds.start,
+      bounds.endExclusive,
+    );
+    return new Map(rows.map((row) => [Number(row.agentId), Number(row.n) || 0]));
+  } catch {
+    return new Map<number, number>();
+  }
 }
 
 export async function listStaffDutiesBoard(): Promise<StaffDutiesRow[]> {
@@ -144,13 +287,12 @@ export type IncentiveBand = {
   label: string;
   minCompletion: number;
   minQuality: number;
-  maxQualityExclusive?: number;
   amountEgp: number;
 };
 
-/** Default fixed EGP bands — admin can override later via settings table if needed. */
+/** Bands now key off effortScore (demand-adjusted), not fixed-minute completion. */
 export const DEFAULT_INCENTIVE_BANDS: IncentiveBand[] = [
-  { id: "excellent", label: "ممتاز", minCompletion: 90, minQuality: 4, amountEgp: 500 },
+  { id: "excellent", label: "ممتاز", minCompletion: 85, minQuality: 4, amountEgp: 500 },
   { id: "good", label: "جيد", minCompletion: 70, minQuality: 3, amountEgp: 200 },
   { id: "fair", label: "مقبول", minCompletion: 50, minQuality: 1, amountEgp: 0 },
   { id: "weak", label: "ضعيف", minCompletion: 0, minQuality: 0, amountEgp: -200 },
@@ -160,14 +302,14 @@ export function suggestIncentiveAmount(input: {
   completionPct: number | null;
   avgQuality: number | null;
 }) {
-  const completion = input.completionPct == null ? 0 : Number(input.completionPct);
+  const score = input.completionPct == null ? 0 : Number(input.completionPct);
   const quality = input.avgQuality == null ? 0 : Number(input.avgQuality);
-  if (completion < 50 || quality <= 2) {
+  if (score < 50 || quality <= 2) {
     return { bandId: "weak", amountEgp: -200, label: "ضعيف — خصم مقترح" };
   }
   for (const band of DEFAULT_INCENTIVE_BANDS) {
     if (band.amountEgp < 0) continue;
-    if (completion >= band.minCompletion && quality >= band.minQuality) {
+    if (score >= band.minCompletion && quality >= band.minQuality) {
       return { bandId: band.id, amountEgp: band.amountEgp, label: band.label };
     }
   }
@@ -235,8 +377,8 @@ export function currentPeriodYm(date = cairoTodayYmd()) {
 
 export type DutyBriefing = {
   date: string;
-  primary: Array<{ catalogKey: string; name: string; expectedMinutes: number }>;
-  backup: Array<{ catalogKey: string; name: string; expectedMinutes: number }>;
+  primary: Array<{ catalogKey: string; name: string }>;
+  backup: Array<{ catalogKey: string; name: string }>;
   href: string;
 };
 
@@ -245,18 +387,10 @@ export async function getDutyBriefingForAgent(agentId: number, date = cairoToday
   if (!tasks.length) return null;
   const primary = tasks
     .filter((row) => row.role === "primary")
-    .map((row) => ({
-      catalogKey: row.key,
-      name: row.name,
-      expectedMinutes: row.expectedMinutes,
-    }));
+    .map((row) => ({ catalogKey: row.key, name: row.name }));
   const backup = tasks
     .filter((row) => row.role === "backup")
-    .map((row) => ({
-      catalogKey: row.key,
-      name: row.name,
-      expectedMinutes: row.expectedMinutes,
-    }));
+    .map((row) => ({ catalogKey: row.key, name: row.name }));
   return {
     date: date.slice(0, 10),
     primary,
@@ -265,12 +399,27 @@ export async function getDutyBriefingForAgent(agentId: number, date = cairoToday
   };
 }
 
+function peerKeyForDuty(duty: StaffDutiesRow) {
+  const keys = duty.primary.map((task) => task.catalogKey).sort();
+  if (keys.length) return `p:${keys.join(",")}`;
+  if (duty.department) return `d:${duty.department}`;
+  return "all";
+}
+
 export type DailyPerformanceRow = {
   agentId: number;
   agentName: string;
   department: string | null;
   hasReport: boolean;
   reportId: number | null;
+  dayOrderCount: number;
+  loadBand: DayLoadBand;
+  loadLabel: string;
+  effortUnits: number;
+  effortSharePct: number | null;
+  peerCount: number;
+  effortScore: number | null;
+  /** Alias for UI/API backward compat — same as effortScore. */
   completionPct: number | null;
   qualityScore: number | null;
   qualityNote: string | null;
@@ -279,29 +428,78 @@ export type DailyPerformanceRow = {
   blockers: string;
 };
 
-export async function listDailyPerformanceBoard(reportDate = cairoTodayYmd()): Promise<DailyPerformanceRow[]> {
+export async function listDailyPerformanceBoard(reportDate = cairoTodayYmd()): Promise<{
+  dayOrderCount: number;
+  loadBand: DayLoadBand;
+  loadLabel: string;
+  rows: DailyPerformanceRow[];
+}> {
   const { listDailyReports } = await import("@/lib/cs/daily-reports");
-  const [duties, reports] = await Promise.all([
+  const date = reportDate.slice(0, 10);
+  const [duties, reports, dayOrderCount, confirmByAgent] = await Promise.all([
     listStaffDutiesBoard(),
-    listDailyReports({ reportDate: reportDate.slice(0, 10), limit: 500 }),
+    listDailyReports({ reportDate: date, limit: 500 }),
+    countDayOrders(date),
+    countConfirmationsByAgent(date),
   ]);
+  const loadBand = classifyDayLoad(dayOrderCount);
+  const loadLabel = dayLoadLabel(loadBand);
   const reportByAgent = new Map(reports.map((row) => [row.agentId, row]));
 
-  return duties.map((duty) => {
+  const unitsByAgent = new Map<number, number>();
+  for (const duty of duties) {
     const report = reportByAgent.get(duty.agentId);
-    const assignments = [...duty.primary, ...duty.backup].map((task) => ({
-      catalogKey: task.catalogKey,
-      role: task.role,
-      weight: task.weight,
-    }));
     const statuses = parseTaskStatusJson(report?.taskStatusJson);
+    const kpiValues = parseKpiJson(report?.kpiJson);
+    const hasConfirmPrimary = duty.primary.some((task) => task.catalogKey.startsWith("confirm_"));
+    const systemUnits = hasConfirmPrimary ? confirmByAgent.get(duty.agentId) || 0 : 0;
+    const units = computeEffortUnits({
+      primaryTasks: duty.primary,
+      kpiValues,
+      statuses,
+      systemUnits,
+    });
+    unitsByAgent.set(duty.agentId, units);
+  }
+
+  const peersByKey = new Map<string, number[]>();
+  for (const duty of duties) {
+    const key = peerKeyForDuty(duty);
+    const list = peersByKey.get(key) || [];
+    list.push(duty.agentId);
+    peersByKey.set(key, list);
+  }
+
+  const rows = duties.map((duty) => {
+    const report = reportByAgent.get(duty.agentId);
+    const statuses = parseTaskStatusJson(report?.taskStatusJson);
+    const peers = peersByKey.get(peerKeyForDuty(duty)) || [duty.agentId];
+    const peerCount = peers.length;
+    const peerTotal = peers.reduce((sum, id) => sum + (unitsByAgent.get(id) || 0), 0);
+    const effortUnits = unitsByAgent.get(duty.agentId) || 0;
+    const effortSharePct =
+      peerTotal > 0 ? Math.round((effortUnits / peerTotal) * 1000) / 10 : report ? 0 : null;
+    const effortScore = computeDailyEffortScore({
+      loadBand,
+      hasReport: Boolean(report),
+      effortSharePct,
+      peerCount,
+      qualityScore: report?.qualityScore ?? null,
+    });
     return {
       agentId: duty.agentId,
       agentName: duty.agentName,
       department: duty.department,
       hasReport: Boolean(report),
       reportId: report?.id ?? null,
-      completionPct: report ? computeCompletionPct(assignments, statuses) : null,
+      dayOrderCount,
+      loadBand,
+      loadLabel,
+      effortUnits,
+      effortSharePct,
+      peerCount,
+      effortScore,
+      completionPct: effortScore,
       qualityScore: report?.qualityScore ?? null,
       qualityNote: report?.qualityNote ?? null,
       taskStatuses: statuses,
@@ -309,6 +507,8 @@ export async function listDailyPerformanceBoard(reportDate = cairoTodayYmd()): P
       blockers: report?.blockers || "",
     };
   });
+
+  return { dayOrderCount, loadBand, loadLabel, rows };
 }
 
 export type MonthlyIncentiveRow = {
@@ -317,6 +517,7 @@ export type MonthlyIncentiveRow = {
   department: string | null;
   periodYm: string;
   daysReported: number;
+  peakDays: number;
   avgCompletionPct: number | null;
   avgQuality: number | null;
   suggestedAmountEgp: number;
@@ -339,7 +540,10 @@ export async function listMonthlyIncentiveBoard(periodYm: string): Promise<Month
   const dateTo = `${ym}-${String(lastDay).padStart(2, "0")}`;
 
   const { listDailyReports } = await import("@/lib/cs/daily-reports");
-  const [duties, reports, ledgerRows] = await Promise.all([
+  const { eachCairoYmdInclusive } = await import("@/lib/cs/order-window");
+  const days = eachCairoYmdInclusive(dateFrom, dateTo);
+
+  const [duties, reports, ledgerRows, ordersByDay] = await Promise.all([
     listStaffDutiesBoard(),
     listDailyReports({ dateFrom, dateTo, limit: 500 }),
     prisma.$queryRawUnsafe<
@@ -356,33 +560,76 @@ export async function listMonthlyIncentiveBoard(periodYm: string): Promise<Month
        FROM \`CsIncentiveLedger\` WHERE \`periodYm\` = ?`,
       ym,
     ),
+    countOrdersByCairoDay(dateFrom, dateTo),
   ]);
 
-  const ledgerByAgent = new Map(ledgerRows.map((row) => [row.agentId, row]));
-  const assignmentByAgent = new Map(
-    duties.map((duty) => [
-      duty.agentId,
-      [...duty.primary, ...duty.backup].map((task) => ({
-        catalogKey: task.catalogKey,
-        role: task.role,
-        weight: task.weight,
-      })),
-    ]),
+  const loadByDay = new Map(
+    days.map((day) => [day, classifyDayLoad(ordersByDay.get(day) || 0)] as const),
   );
+  const ledgerByAgent = new Map(ledgerRows.map((row) => [row.agentId, row]));
+
+  // Build per-day boards is heavy; approximate monthly from reports + day load + KPI peer share within each day group.
+  const reportsByDay = new Map<string, typeof reports>();
+  for (const report of reports) {
+    const list = reportsByDay.get(report.reportDate) || [];
+    list.push(report);
+    reportsByDay.set(report.reportDate, list);
+  }
 
   return duties.map((duty) => {
     const mine = reports.filter((row) => row.agentId === duty.agentId);
-    const assignments = assignmentByAgent.get(duty.agentId) || [];
-    const completions: number[] = [];
+    let weightedScore = 0;
+    let weightSum = 0;
+    let peakDays = 0;
     const qualities: number[] = [];
+
     for (const report of mine) {
-      const pct = computeCompletionPct(assignments, parseTaskStatusJson(report.taskStatusJson));
-      if (pct != null) completions.push(pct);
+      const band = loadByDay.get(report.reportDate) || "normal";
+      if (band === "peak" || band === "pressure") peakDays += 1;
+      const w = dayLoadWeight(band);
+      const dayReports = reportsByDay.get(report.reportDate) || [];
+      const peerDuties = duties.filter((d) => peerKeyForDuty(d) === peerKeyForDuty(duty));
+      const peerIds = new Set(peerDuties.map((d) => d.agentId));
+      const peerReports = dayReports.filter((r) => peerIds.has(r.agentId));
+
+      let peerTotal = 0;
+      let myUnits = 0;
+      for (const peer of peerDuties) {
+        const peerReport = peerReports.find((r) => r.agentId === peer.agentId);
+        const units = computeEffortUnits({
+          primaryTasks: peer.primary,
+          kpiValues: parseKpiJson(peerReport?.kpiJson),
+          statuses: parseTaskStatusJson(peerReport?.taskStatusJson),
+        });
+        peerTotal += units;
+        if (peer.agentId === duty.agentId) myUnits = units;
+      }
+      const effortSharePct = peerTotal > 0 ? (myUnits / peerTotal) * 100 : peerReportMissingShare(peerReports, duty.agentId);
+      const score = computeDailyEffortScore({
+        loadBand: band,
+        hasReport: true,
+        effortSharePct,
+        peerCount: Math.max(1, peerDuties.length),
+        qualityScore: report.qualityScore,
+      });
+      weightedScore += score * w;
+      weightSum += w;
       if (report.qualityScore != null) qualities.push(Number(report.qualityScore));
     }
-    const avgCompletionPct = completions.length
-      ? Math.round((completions.reduce((a, b) => a + b, 0) / completions.length) * 10) / 10
-      : null;
+
+    // Missing report on peak/pressure days pulls the average down.
+    for (const day of days) {
+      const band = loadByDay.get(day) || "normal";
+      if (band !== "peak" && band !== "pressure") continue;
+      const filed = mine.some((r) => r.reportDate === day);
+      if (filed) continue;
+      const w = dayLoadWeight(band);
+      weightedScore += 25 * w;
+      weightSum += w;
+      peakDays += 1;
+    }
+
+    const avgCompletionPct = weightSum > 0 ? Math.round((weightedScore / weightSum) * 10) / 10 : null;
     const avgQuality = qualities.length
       ? Math.round((qualities.reduce((a, b) => a + b, 0) / qualities.length) * 10) / 10
       : null;
@@ -394,6 +641,7 @@ export async function listMonthlyIncentiveBoard(periodYm: string): Promise<Month
       department: duty.department,
       periodYm: ym,
       daysReported: mine.length,
+      peakDays,
       avgCompletionPct,
       avgQuality,
       suggestedAmountEgp: suggestion.amountEgp,
@@ -404,6 +652,11 @@ export async function listMonthlyIncentiveBoard(periodYm: string): Promise<Month
       note: ledger?.note ?? null,
     };
   });
+}
+
+function peerReportMissingShare(peerReports: Array<{ agentId: number }>, agentId: number) {
+  if (!peerReports.length) return 0;
+  return peerReports.some((r) => r.agentId === agentId) ? 0 : 0;
 }
 
 export async function upsertIncentiveProposal(input: {
