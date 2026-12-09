@@ -15,6 +15,7 @@ type SheetRow = {
   customerName: string;
   productNames: string;
   phone: string;
+  phone2?: string;
   address: string;
   cashAmount: number;
   depositAmount: number;
@@ -36,6 +37,7 @@ type RefusalRow = {
   wooOrderNumber: string;
   customerName: string;
   phone: string;
+  phone2?: string;
   productNames: string;
   sheetDay: string;
   reason: string;
@@ -63,7 +65,15 @@ type OrderHit = {
   wooOrderNumber: string;
   customerName: string;
   phone: string;
+  phone2?: string;
 };
+
+function phonesLabel(phone?: string, phone2?: string) {
+  const primary = String(phone || "").trim();
+  const secondary = String(phone2 || "").trim();
+  if (primary && secondary && secondary !== primary) return `${primary} · ${secondary}`;
+  return primary || secondary || "";
+}
 
 const money = (n: number) =>
   new Intl.NumberFormat("ar-EG", { maximumFractionDigits: 0 }).format(Math.round(n));
@@ -85,12 +95,17 @@ function openDateField(event: React.MouseEvent<HTMLDivElement>) {
 function rowMatchesQuery(row: SheetRow, raw: string) {
   const q = raw.trim().toLowerCase();
   if (!q) return true;
-  const hay = [row.wooOrderNumber, row.customerName, row.productNames, row.phone, row.address].filter(Boolean).join(" ").toLowerCase();
+  const hay = [row.wooOrderNumber, row.customerName, row.productNames, row.phone, row.phone2, row.address]
+    .filter(Boolean)
+    .join(" ")
+    .toLowerCase();
   if (hay.includes(q)) return true;
   const digits = q.replace(/\D/g, "");
   if (digits.length >= 4) {
     const phone = (row.phone || "").replace(/\D/g, "");
+    const phone2 = (row.phone2 || "").replace(/\D/g, "");
     if (phone.includes(digits) || phone.slice(-10).includes(digits.slice(-10))) return true;
+    if (phone2.includes(digits) || phone2.slice(-10).includes(digits.slice(-10))) return true;
     if (String(row.wooOrderNumber).replace(/\D/g, "").includes(digits)) return true;
   }
   return false;
@@ -535,7 +550,7 @@ export function TemimaSettlementClient({
                   <li key={hit.id}>
                     <span dir="ltr">{hit.wooOrderNumber}</span>
                     {hit.customerName ? ` · ${hit.customerName}` : ""}
-                    {hit.phone ? ` · ${hit.phone}` : ""}
+                    {phonesLabel(hit.phone, hit.phone2) ? ` · ${phonesLabel(hit.phone, hit.phone2)}` : ""}
                   </li>
                 ))}
               </ul>
@@ -593,7 +608,7 @@ export function TemimaSettlementClient({
                       </td>
                       <td className="border border-[#14213D]/15 px-2 py-2">{row.customerName}</td>
                       <td className="whitespace-nowrap border border-[#14213D]/15 px-2 py-2 tabular-nums" dir="ltr">
-                        {row.phone || "—"}
+                        {phonesLabel(row.phone, row.phone2) || "—"}
                       </td>
                       <td className="border border-[#14213D]/15 px-2 py-2">{row.productNames || "—"}</td>
                       <td className="whitespace-nowrap border border-[#14213D]/25 px-2 py-2 text-center tabular-nums">
@@ -859,7 +874,7 @@ export function TemimaSettlementClient({
                     </td>
                     <td className="border border-[#14213D]/15 px-2 py-2">{row.customerName}</td>
                     <td className="border border-[#14213D]/15 px-2 py-2" dir="ltr">
-                      {row.phone || "—"}
+                      {phonesLabel(row.phone, row.phone2) || "—"}
                     </td>
                     <td className="border border-[#14213D]/15 px-2 py-2">{row.productNames}</td>
                     <td className="border border-[#14213D]/15 px-2 py-2">
@@ -910,7 +925,7 @@ export function TemimaSettlementClient({
                     </td>
                     <td className="border border-black px-1 py-1" dir="ltr">{row.wooOrderNumber}</td>
                     <td className="border border-black px-1 py-1">{row.customerName}</td>
-                    <td className="border border-black px-1 py-1" dir="ltr">{row.phone || ""}</td>
+                    <td className="border border-black px-1 py-1" dir="ltr">{phonesLabel(row.phone, row.phone2)}</td>
                     <td className="border border-black px-1 py-1">{row.productNames || ""}</td>
                     <td className="border border-black px-1 py-1 text-center">{row.carried ? "" : money(shipmentValue(row))}</td>
                     <td className="border border-black px-1 py-1 text-center">{row.depositAmount ? money(row.depositAmount) : ""}</td>
@@ -981,7 +996,7 @@ export function TemimaSettlementClient({
                 <tr key={`print-ref-${row.confirmationId}`}>
                   <td className="border border-black px-1 py-1" dir="ltr">{row.wooOrderNumber}</td>
                   <td className="border border-black px-1 py-1">{row.customerName}</td>
-                  <td className="border border-black px-1 py-1" dir="ltr">{row.phone || ""}</td>
+                  <td className="border border-black px-1 py-1" dir="ltr">{phonesLabel(row.phone, row.phone2)}</td>
                   <td className="border border-black px-1 py-1">{row.productNames}</td>
                   <td className="border border-black px-1 py-1">{row.sheetDay ? formatDayAr(row.sheetDay) : ""}</td>
                   <td className="border border-black px-1 py-1">{row.reason}</td>

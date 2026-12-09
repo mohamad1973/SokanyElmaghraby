@@ -1879,7 +1879,8 @@ export function CsCallSheet({
   }
 
   const deskPhone = String(answers.primary_phone?.value || snapshot?.phone || "").trim();
-  const deskCallHref = egyptianTelHref(deskPhone);
+  const deskPhone2 = String(extraPhone || snapshot?.phone2 || "").trim();
+  const deskCallHref = egyptianTelHref(deskPhone || deskPhone2);
 
   async function dialCustomerFromApp(event: MouseEvent<HTMLAnchorElement>) {
     if (!deskCallHref) return;
@@ -2176,8 +2177,9 @@ export function CsCallSheet({
       <section className="shrink-0 rounded-2xl bg-[#14213D] px-4 py-3 text-sm text-white">
         <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
           <span className="font-extrabold">{answers.customer_name?.value || snapshot?.customerName}</span>
-          <span dir="ltr" className="rounded bg-white/15 px-2 py-1 font-extrabold">
-            {deskPhone || "—"}
+          <span className="grid gap-1 rounded bg-white/15 px-2 py-1 font-extrabold" dir="ltr">
+            <span>{deskPhone || "—"}</span>
+            {deskPhone2 && deskPhone2 !== deskPhone ? <span className="text-white/90">{deskPhone2}</span> : null}
           </span>
           {deskCallHref ? (
             <a

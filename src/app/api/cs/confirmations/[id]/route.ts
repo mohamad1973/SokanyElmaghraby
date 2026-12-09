@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 
 import {
   getCsConfirmation,
+  hydrateConfirmationPhone2,
   parseOrderTotalDelta,
   saveCsConfirmation,
   setCsHandedToCarrier,
@@ -61,13 +62,20 @@ export async function GET(_request: Request, context: Context) {
   if (!Number.isInteger(numericId)) {
     return NextResponse.json({ message: "معرف غير صالح." }, { status: 400 });
   }
-  const confirmation = await getCsConfirmation(numericId);
+  let confirmation = await getCsConfirmation(numericId);
   if (!confirmation) {
     return NextResponse.json({ message: "الأوردر غير موجود." }, { status: 404 });
   }
   const viewer = await resolveCsViewer(session.user.csAgentId);
   if (viewer.isHomeConfirmOnly && confirmation.assignedAgentId !== session.user.csAgentId) {
     return NextResponse.json({ message: "غير مصرح." }, { status: 403 });
+  }
+  const snapMissingPhone2 = !String(
+    (confirmation.customerSnapshot as { phone2?: string } | null)?.phone2 || "",
+  ).trim();
+  if (snapMissingPhone2) {
+    const hydrated = await hydrateConfirmationPhone2(numericId);
+    if (hydrated) confirmation = hydrated;
   }
   const carrier = await getCsCarrierByCode(String(confirmation.shippingCompany || ""));
   const snap = (confirmation.customerSnapshot || null) as Record<string, unknown> | null;

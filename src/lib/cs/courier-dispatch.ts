@@ -91,6 +91,7 @@ function cardFromRow(row: {
   const snap = (row.customerSnapshot || {}) as {
     customerName?: string;
     phone?: string;
+    phone2?: string;
     address?: string;
     governorate?: string;
     area?: string;
@@ -109,7 +110,8 @@ function cardFromRow(row: {
   const legacy = row.answers.find((item) => item.itemKey === "alt_phone");
   const altPhone =
     String(extra?.value || "").trim() ||
-    (legacy && legacy.value !== "no" ? String(legacy.note || "").trim() : "");
+    (legacy && legacy.value !== "no" ? String(legacy.note || "").trim() : "") ||
+    String(snap.phone2 || "").trim();
   const cashAmount = cashAmountOf({
     customerSnapshot: row.customerSnapshot,
     depositAmount: row.depositAmount,

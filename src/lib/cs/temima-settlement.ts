@@ -42,6 +42,7 @@ export type TemimaSheetRow = {
   customerName: string;
   productNames: string;
   phone: string;
+  phone2: string;
   address: string;
   cashAmount: number;
   depositAmount: number;
@@ -72,6 +73,7 @@ export type TemimaRefusalRow = {
   wooOrderNumber: string;
   customerName: string;
   phone: string;
+  phone2: string;
   productNames: string;
   sheetDay: string;
   reason: string;
@@ -232,15 +234,18 @@ function customerNameOf(snapshot: unknown) {
   return snap?.customerName || "—";
 }
 
-function snapshotText(snapshot: unknown, key: "phone" | "address" | "addressFull") {
+function snapshotText(snapshot: unknown, key: "phone" | "phone2" | "address" | "addressFull") {
   const snap = snapshot as Record<string, unknown> | null;
   const text = String(snap?.[key] || "").trim();
   return text && text !== "null" ? text : "";
 }
 
 function contactOf(snapshot: unknown) {
+  const phone = snapshotText(snapshot, "phone");
+  const phone2 = snapshotText(snapshot, "phone2");
   return {
-    phone: snapshotText(snapshot, "phone"),
+    phone,
+    phone2,
     address: snapshotText(snapshot, "addressFull") || snapshotText(snapshot, "address"),
   };
 }
@@ -334,7 +339,13 @@ export type TemimaOrderSearchHit = {
   wooOrderNumber: string;
   customerName: string;
   phone: string;
+  phone2: string;
 };
+
+function snapshotField(value: unknown) {
+  const text = String(value || "").trim();
+  return !text || text === "null" ? "" : text;
+}
 
 export async function searchTemimaSettlementOrders(rawQuery: string) {
   const prisma = getPrismaClient();
@@ -344,15 +355,27 @@ export async function searchTemimaSettlementOrders(rawQuery: string) {
   await ensureCsTables();
   const pattern = `%${query.replace(/[\\%_]/g, "")}%`;
   const rows = await prisma.$queryRawUnsafe<
-    Array<{ id: number | bigint; wooOrderNumber: string; customerName: string | null; phone: string | null }>
+    Array<{
+      id: number | bigint;
+      wooOrderNumber: string;
+      customerName: string | null;
+      phone: string | null;
+      phone2: string | null;
+    }>
   >(
     `SELECT id, wooOrderNumber,
       JSON_UNQUOTE(JSON_EXTRACT(customerSnapshot, '$.customerName')) AS customerName,
-      JSON_UNQUOTE(JSON_EXTRACT(customerSnapshot, '$.phone')) AS phone
+      JSON_UNQUOTE(JSON_EXTRACT(customerSnapshot, '$.phone')) AS phone,
+      JSON_UNQUOTE(JSON_EXTRACT(customerSnapshot, '$.phone2')) AS phone2
      FROM CsOrderConfirmation
-     WHERE wooOrderNumber LIKE ? OR CAST(customerSnapshot AS CHAR) LIKE ?
+     WHERE wooOrderNumber LIKE ?
+        OR CAST(customerSnapshot AS CHAR) LIKE ?
+        OR COALESCE(JSON_UNQUOTE(JSON_EXTRACT(customerSnapshot, '$.phone')), '') LIKE ?
+        OR COALESCE(JSON_UNQUOTE(JSON_EXTRACT(customerSnapshot, '$.phone2')), '') LIKE ?
      ORDER BY id DESC
      LIMIT 20`,
+    pattern,
+    pattern,
     pattern,
     pattern,
   );
@@ -361,8 +384,9 @@ export async function searchTemimaSettlementOrders(rawQuery: string) {
     matches: rows.map((row) => ({
       id: Number(row.id),
       wooOrderNumber: String(row.wooOrderNumber || ""),
-      customerName: String(row.customerName || "").trim() === "null" ? "" : String(row.customerName || "").trim(),
-      phone: String(row.phone || "").trim() === "null" ? "" : String(row.phone || "").trim(),
+      customerName: snapshotField(row.customerName),
+      phone: snapshotField(row.phone),
+      phone2: snapshotField(row.phone2),
     })),
   };
 }
@@ -648,7 +672,7 @@ export async function getTemimaWeekSheet(weekStartInput?: string, weekEndInput?:
       wooOrderNumber: order?.wooOrderNumber || saved?.wooOrderNumber || "",
       customerName: order ? customerNameOf(order.customerSnapshot) : "—",
       productNames: order ? productNamesOf(order.customerSnapshot) : "—",
-      ...(order ? contactOf(order.customerSnapshot) : { phone: "", address: "" }),
+      ...(order ? contactOf(order.customerSnapshot) : { phone: "", phone2: "", address: "" }),
       cashAmount,
       depositAmount,
       orderTotal,
@@ -692,7 +716,7 @@ export async function getTemimaWeekSheet(weekStartInput?: string, weekEndInput?:
       wooOrderNumber: order?.wooOrderNumber || saved?.wooOrderNumber || "",
       customerName: order ? customerNameOf(order.customerSnapshot) : "—",
       productNames: order ? productNamesOf(order.customerSnapshot) : "—",
-      ...(order ? contactOf(order.customerSnapshot) : { phone: "", address: "" }),
+      ...(order ? contactOf(order.customerSnapshot) : { phone: "", phone2: "", address: "" }),
       cashAmount,
       depositAmount,
       orderTotal,
@@ -727,7 +751,7 @@ export async function getTemimaWeekSheet(weekStartInput?: string, weekEndInput?:
         wooOrderNumber: carried.wooOrderNumber,
         customerName: order ? customerNameOf(order.customerSnapshot) : "—",
         productNames: order ? productNamesOf(order.customerSnapshot) : "—",
-        ...(order ? contactOf(order.customerSnapshot) : { phone: "", address: "" }),
+        ...(order ? contactOf(order.customerSnapshot) : { phone: "", phone2: "", address: "" }),
         cashAmount: carried.cashAmount,
         depositAmount,
         orderTotal,
@@ -855,7 +879,7 @@ async function loadClosedTemimaWeekSheet(
       wooOrderNumber: order?.wooOrderNumber || line.wooOrderNumber || "",
       customerName: order ? customerNameOf(order.customerSnapshot) : "—",
       productNames: order ? productNamesOf(order.customerSnapshot) : "—",
-      ...(order ? contactOf(order.customerSnapshot) : { phone: "", address: "" }),
+      ...(order ? contactOf(order.customerSnapshot) : { phone: "", phone2: "", address: "" }),
       cashAmount,
       depositAmount,
       orderTotal,
@@ -919,6 +943,7 @@ function refusalRowsOf(rows: TemimaSheetRow[]): TemimaRefusalRow[] {
       wooOrderNumber: row.wooOrderNumber,
       customerName: row.customerName,
       phone: row.phone,
+      phone2: row.phone2,
       productNames: row.productNames,
       sheetDay: row.sheetDay,
       reason: row.refusalReason || "الغاء الشيت",

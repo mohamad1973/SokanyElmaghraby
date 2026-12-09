@@ -1271,6 +1271,39 @@ export async function getCsConfirmation(id: number) {
   });
 }
 
+/** If snapshot lacks phone2, pull live Woo order meta and persist without touching checklist answers. */
+export async function hydrateConfirmationPhone2(id: number) {
+  const prisma = getPrismaClient();
+  if (!prisma) return null;
+  await ensureCsTables();
+
+  const row = await prisma.csOrderConfirmation.findUnique({ where: { id } });
+  if (!row) return null;
+  const snap = ((row.customerSnapshot as Record<string, unknown> | null) || {}) as Record<string, unknown>;
+  if (String(snap.phone2 || "").trim()) {
+    return getCsConfirmation(id);
+  }
+
+  try {
+    const { getAdminOrderByWooId } = await import("@/lib/orders");
+    const live = await getAdminOrderByWooId(Number(row.wooOrderId));
+    const phone2 = String(live?.phone2 || "").trim();
+    if (!phone2) return getCsConfirmation(id);
+
+    await prisma.csOrderConfirmation.update({
+      where: { id },
+      data: {
+        customerSnapshot: { ...snap, phone2 } as never,
+      },
+    });
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    console.warn("[cs] hydrateConfirmationPhone2:", message.slice(0, 200));
+  }
+
+  return getCsConfirmation(id);
+}
+
 export async function startCsConfirmation(id: number, agentId: number) {
   const prisma = getPrismaClient();
   if (!prisma) return { ok: false as const, message: "قاعدة البيانات غير متصلة." };

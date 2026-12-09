@@ -11,6 +11,7 @@ type OutsideRow = {
   customerName: string;
   productNames: string;
   phone: string;
+  phone2?: string;
   address: string;
   cashAmount: number;
   depositAmount: number;
@@ -201,7 +202,7 @@ export function TemimaOutsidersClient({
                 </td>
                 <td className="border border-[#14213D]/15 px-2 py-2">{row.customerName}</td>
                 <td className="border border-[#14213D]/15 px-2 py-2" dir="ltr">
-                  {row.phone}
+                  {[row.phone, row.phone2].filter((value) => String(value || "").trim()).join(" · ") || "—"}
                 </td>
                 <td className="border border-[#14213D]/15 px-2 py-2 text-center tabular-nums">{money(row.orderTotal)}</td>
                 <td className="border border-[#14213D]/15 px-2 py-2 text-center tabular-nums">{money(row.depositAmount)}</td>

@@ -259,6 +259,26 @@ const ADDITIONAL_PHONE_META_KEYS = new Set([
   "_billing_additional_phone",
 ]);
 
+function metaKeyBlockedForPhoneScan(keyRaw: string) {
+  const key = keyRaw.toLowerCase();
+  if (
+    key.includes("tracking") ||
+    key.includes("awb") ||
+    key.includes("bosta") ||
+    key.includes("invoice") ||
+    key.includes("order_id") ||
+    key.includes("transaction") ||
+    key.includes("payment") ||
+    key.includes("ip_address") ||
+    key.includes("user_agent") ||
+    key.includes("session") ||
+    key.includes("cart_hash")
+  ) {
+    return true;
+  }
+  return false;
+}
+
 function metaLooksLikeAdditionalPhone(keyRaw: string) {
   const key = keyRaw.toLowerCase().replace(/^_/, "");
   if (ADDITIONAL_PHONE_META_KEYS.has(key) || ADDITIONAL_PHONE_META_KEYS.has(`_${key}`)) return true;
@@ -266,8 +286,22 @@ function metaLooksLikeAdditionalPhone(keyRaw: string) {
   const hay = key.replace(/[_-]+/g, " ");
   if (hay.includes("additional phone") || hay.includes("extra phone") || hay.includes("alt phone")) return true;
   if (hay.includes("phone 2") || hay.includes("phone2") || hay.includes("second phone")) return true;
+  if (hay.includes("other phone") || hay.includes("second mobile")) return true;
+  if (key.includes("phone") && (key.includes("2") || key.includes("extra") || key.includes("alt") || key.includes("add"))) {
+    return true;
+  }
   if (keyRaw.includes("تليفون اخر") || keyRaw.includes("رقم تليفون اخر") || keyRaw.includes("هاتف إضافي")) return true;
+  if (keyRaw.includes("تليفون") && (keyRaw.includes("اخر") || keyRaw.includes("إضافي") || keyRaw.includes("اضافي"))) {
+    return true;
+  }
   return false;
+}
+
+function looksLikeEgyptianMobile(digits: string) {
+  const tail = digits.slice(-11);
+  if (tail.length === 11 && tail.startsWith("01")) return true;
+  const ten = digits.slice(-10);
+  return ten.length === 10 && ten.startsWith("1");
 }
 
 /** Secondary checkout phone from Woo meta / shipping when different from billing.phone. */
@@ -276,14 +310,26 @@ export function extractAdditionalPhoneFromWooOrder(order: WooOrder, primaryPhone
   const accept = (raw: unknown) => {
     const text = normalizePhoneCandidate(raw);
     if (!text) return "";
-    const digits = phoneDigitsOnly(text).slice(-10);
-    if (primaryDigits && digits && digits === primaryDigits) return "";
+    const digits = phoneDigitsOnly(text);
+    const tail = digits.slice(-10);
+    if (primaryDigits && tail && tail === primaryDigits) return "";
+    if (!looksLikeEgyptianMobile(digits)) return "";
     return text;
   };
 
+  // Prefer explicitly labeled additional-phone keys first.
   for (const entry of order.meta_data || []) {
     const key = String(entry.key || "");
     if (!metaLooksLikeAdditionalPhone(key)) continue;
+    const found = accept(entry.value);
+    if (found) return found;
+  }
+
+  // Fallback: any other meta value that looks like a second Egyptian mobile.
+  for (const entry of order.meta_data || []) {
+    const key = String(entry.key || "");
+    if (metaKeyBlockedForPhoneScan(key)) continue;
+    if (key.toLowerCase().replace(/^_/, "") === "billing_phone") continue;
     const found = accept(entry.value);
     if (found) return found;
   }
@@ -292,6 +338,13 @@ export function extractAdditionalPhoneFromWooOrder(order: WooOrder, primaryPhone
   if (shippingPhone) return shippingPhone;
 
   return "";
+}
+
+export async function getAdminOrderByWooId(wooOrderId: number) {
+  if (!Number.isInteger(wooOrderId) || wooOrderId <= 0) return null;
+  const result = await wooOrdersFetch<WooOrder>(`orders/${wooOrderId}`);
+  if (!result.ok) return null;
+  return mapOrder(result.data);
 }
 
 export function mapOrder(order: WooOrder, shipping?: OrderShippingInfo): AdminOrder {
