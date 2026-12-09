@@ -50,6 +50,110 @@ function currentYm() {
   return todayYmd().slice(0, 7);
 }
 
+function PerformanceHelpPanel() {
+  const [open, setOpen] = useState(false);
+  return (
+    <div className="mt-3 rounded-xl border border-[#14213D]/15 bg-[#F5F5F0]/80">
+      <button
+        type="button"
+        onClick={() => setOpen((prev) => !prev)}
+        className="flex w-full items-center justify-between gap-2 px-3 py-2 text-right text-xs font-extrabold text-[#14213D]"
+      >
+        <span>ازاي بيتحسب التقييم والحوافز؟ (شرح كامل)</span>
+        <span aria-hidden>{open ? "−" : "+"}</span>
+      </button>
+      {open ? (
+        <div className="space-y-3 border-t border-[#14213D]/10 px-3 py-3 text-[11px] font-bold leading-relaxed text-[#14213D]/85">
+          <p>
+            التقييم مش بالدقائق ولا أوزان المصفوفة. مربوط بـ <strong>حمل الأوردرات اليومي</strong> +{" "}
+            <strong>نصيب الموظف من شغل زملاء نفس الدور</strong> + <strong>جودة المشرف</strong>.
+          </p>
+
+          <div>
+            <p className="font-extrabold text-[#14213D]">سطر حمل اليوم</p>
+            <ul className="mt-1 list-disc space-y-0.5 pr-4">
+              <li>
+                <strong>عدد الأوردرات:</strong> تأكيدات اتعملت في يوم القاهرة المختار.
+              </li>
+              <li>
+                <strong>هادئ</strong> (&lt;150) · <strong>عادي</strong> (150–299) · <strong>ضغط</strong> (300–499) ·{" "}
+                <strong>ذروة</strong> (≥500).
+              </li>
+              <li>
+                <strong>مجتهدون:</strong> درجة ≥ 70 · <strong>ضعاف:</strong> تقرير ودرجة &lt; 50 ·{" "}
+                <strong>بدون تقرير:</strong> مفيش تقرير يومي.
+              </li>
+            </ul>
+          </div>
+
+          <div>
+            <p className="font-extrabold text-[#14213D]">بطاقة الموظف (يومي)</p>
+            <ul className="mt-1 list-disc space-y-0.5 pr-4">
+              <li>
+                <strong>درجة:</strong> نتيجة اليوم بعد قواعد الحمل والجودة.
+              </li>
+              <li>
+                <strong>نصيب % من N:</strong> نصيبه من وحدات الجهد داخل مجموعة N زملاء (نفس المهام الأساسية أو القسم).
+              </li>
+              <li>
+                قائمة تم/جزئي/لم ينجز من التقرير اليومي للمشرف — مش هي نفسها معادلة الدرجة.
+              </li>
+              <li>
+                <strong>حفظ التقييم:</strong> جودة 1–5 + ملاحظة على التقرير المحفوظ فقط.
+              </li>
+            </ul>
+          </div>
+
+          <div>
+            <p className="font-extrabold text-[#14213D]">حساب الدرجة</p>
+            <ul className="mt-1 list-disc space-y-0.5 pr-4">
+              <li>
+                <strong>هادئ/عادي + تقرير:</strong> درجة = 75 + (جودة − 3) × 5. بدون جودة أو جودة 3 → 75. النصيب يظهر
+                للعرض ومش بيدخل الحساب.
+              </li>
+              <li>
+                <strong>هادئ بدون تقرير:</strong> 70 · <strong>عادي بدون تقرير:</strong> 55.
+              </li>
+              <li>
+                <strong>ضغط/ذروة + تقرير:</strong> الحصة العادلة = 100÷عدد الزملاء؛ الأساس = min(100, round((نصيبي÷العادلة)×70))؛
+                لو فيه جودة: 70% أساس + 30% (جودة÷5×100).
+              </li>
+              <li>
+                <strong>ضغط/ذروة بدون تقرير:</strong> 25 (عقاب واضح ويسحب المتوسط الشهري).
+              </li>
+            </ul>
+          </div>
+
+          <div>
+            <p className="font-extrabold text-[#14213D]">وحدات الجهد → النصيب</p>
+            <ul className="mt-1 list-disc space-y-0.5 pr-4">
+              <li>جمع KPI الموجب من المهام الأساسية في التقرير.</li>
+              <li>مهام التأكيد تضيف عدد الأوردرات المسندة للموظف من النظام.</li>
+              <li>لو مفيش أرقام: done=1 و partial=0.5 من حالات المهام.</li>
+              <li>نصيب % = وحداتي ÷ مجموع وحدات الزملاء × 100.</li>
+            </ul>
+          </div>
+
+          <div>
+            <p className="font-extrabold text-[#14213D]">حوافز شهرية</p>
+            <ul className="mt-1 list-disc space-y-0.5 pr-4">
+              <li>متوسط موزون: أيام الذروة×2 · ضغط×1.5 · عادي×1 · هادئ×0.5.</li>
+              <li>يوم ضغط/ذروة بدون تقرير يدخل بدرجة 25×وزنه. أيام هادئة/عادية بدون تقرير مش بتتحقن بنفس الطريقة.</li>
+              <li>ممتاز ≥85 وجودة≥4 → +500ج · جيد ≥70 وجودة≥3 → +200ج · مقبول ≥50 → 0 · ضعيف (&lt;50 أو جودة≤2) → −200ج.</li>
+              <li>توليد مقترحات للمشرف؛ اعتماد/تعديل/رفض للأدمن.</li>
+            </ul>
+          </div>
+
+          <p>
+            <strong>للمشرف:</strong> شوف الحمل أولًا. في الهدوء ركّز على التقرير والجودة. في الضغط/الذروة النصيب وغياب
+            التقرير هما اللي بيفرقوا، وبيأثروا على الحافز الشهري.
+          </p>
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
 export function StaffPerformanceReportClient({ isAdmin }: { isAdmin: boolean }) {
   const [tab, setTab] = useState<"daily" | "monthly">("daily");
   const [date, setDate] = useState(todayYmd());
@@ -218,6 +322,7 @@ export function StaffPerformanceReportClient({ isAdmin }: { isAdmin: boolean }) 
         <p className="mt-1 text-xs font-bold text-[#14213D]/70">
           نصيب الموظف من شغل الفريق في نفس الدور + جودة المشرف. الأيام الهادئة مش بتعاقب على قلة الأرقام؛ الذروة بتفرّق المجتهد عن المتواني.
         </p>
+        <PerformanceHelpPanel />
         <div className="mt-3 grid grid-cols-2 gap-2 rounded-2xl bg-[#F5F5F0] p-1">
           <button
             type="button"
