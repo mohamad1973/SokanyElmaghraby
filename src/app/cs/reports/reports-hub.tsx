@@ -11,6 +11,8 @@ import { HomeConfirmReportClient } from "./home-confirm-report-client";
 import { MissingInvoiceReportClient } from "./missing-invoice-report-client";
 import { ReportsOverview } from "./reports-overview";
 import { ScIntakeReportClient } from "./sc-intake-report-client";
+import { StaffDutiesReportClient } from "./staff-duties-report-client";
+import { StaffPerformanceReportClient } from "./staff-performance-report-client";
 
 export function ReportsHub({
   tab,
@@ -24,7 +26,9 @@ export function ReportsHub({
     | "cash-payouts"
     | "customer-returns"
     | "customer-sales"
-    | "sc-intake";
+    | "sc-intake"
+    | "staff-duties"
+    | "staff-performance";
   overview: {
     byStatus: Array<{ status: string; count: number }>;
     byAgent: Array<{ name: string; count: number; confirmed: number }>;
@@ -79,6 +83,22 @@ export function ReportsHub({
               }`}
             >
               تأكيدات منزل
+            </Link>
+            <Link
+              href="/cs/reports?tab=staff-duties"
+              className={`h-9 rounded-lg px-3 text-xs font-extrabold leading-9 ${
+                tab === "staff-duties" ? "bg-[#14213D] text-white" : "bg-[#E5E5E5] text-[#14213D]"
+              }`}
+            >
+              توزيع المهام
+            </Link>
+            <Link
+              href="/cs/reports?tab=staff-performance"
+              className={`h-9 rounded-lg px-3 text-xs font-extrabold leading-9 ${
+                tab === "staff-performance" ? "bg-[#14213D] text-white" : "bg-[#E5E5E5] text-[#14213D]"
+              }`}
+            >
+              تقييم وحوافز
             </Link>
           </>
         ) : null}
@@ -135,6 +155,10 @@ export function ReportsHub({
       </div>
       {tab === "home-confirm" && canLeadTabs ? (
         <HomeConfirmReportClient />
+      ) : tab === "staff-duties" && canLeadTabs ? (
+        <StaffDutiesReportClient />
+      ) : tab === "staff-performance" && canLeadTabs ? (
+        <StaffPerformanceReportClient isAdmin={Boolean(flags.isAdmin)} />
       ) : tab === "missing-invoice" && canMissingInvoice ? (
         <MissingInvoiceReportClient />
       ) : tab === "sc-intake" && canScIntake ? (

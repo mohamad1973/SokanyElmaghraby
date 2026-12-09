@@ -21,8 +21,16 @@ import {
   listDismissedKeys,
   scInboxDismissKind,
 } from "@/lib/cs/notification-dismiss";
+import { cairoTodayYmd } from "@/lib/cs/order-window";
+import { getDutyBriefingForAgent } from "@/lib/cs/staff-performance";
 import { listScManagerInbox } from "@/lib/cs/sc-intake";
 import { requireCsSession } from "@/lib/session-guards";
+
+async function resolveDutyBriefing(agentId: number, dismissed: Set<string>) {
+  const today = cairoTodayYmd();
+  if (isDismissed(dismissed, "duty_briefing", today)) return null;
+  return getDutyBriefingForAgent(agentId, today);
+}
 
 export async function GET() {
   const session = await requireCsSession();
@@ -48,10 +56,15 @@ export async function GET() {
     pendingMaintenanceReceived: 0,
     scInbox: 0,
     stockAlerts: 0,
+    dutyBriefing: 0,
     all: 0,
   };
 
-  // CS desk agents (خدمة العملاء): only lightweight unseen discount decisions for open call sheets.
+  const dismissed = await listDismissedKeys(agentId);
+  const dutyBriefing = await resolveDutyBriefing(agentId, dismissed);
+  const dutyCount = dutyBriefing ? 1 : 0;
+
+  // CS desk agents (خدمة العملاء): lightweight discount decisions + daily duty briefing.
   const isOpsRole = isCsAdmin || viewer.isShipping || viewer.isMaintenanceTech || viewer.isScManager;
   if (!isOpsRole && !transfersOnly) {
     const discountDecisions = await listUnseenDiscountDecisionsForAgent({
@@ -69,15 +82,15 @@ export async function GET() {
       pendingMaintenance: [],
       scInbox: [],
       stockAlerts: emptyStock,
+      dutyBriefing,
       totals: {
         ...emptyTotals,
         discountDecisions: discountDecisions.length,
-        all: discountDecisions.length,
+        dutyBriefing: dutyCount,
+        all: discountDecisions.length + dutyCount,
       },
     });
   }
-
-  const dismissed = await listDismissedKeys(agentId);
 
   let scInbox =
     viewer.isScManager || viewer.isAdmin
@@ -147,6 +160,7 @@ export async function GET() {
       pendingMaintenanceReceived,
       scInbox,
       stockAlerts: emptyStock,
+      dutyBriefing,
       totals: {
         ...emptyTotals,
         pendingDeposits: pendingDeposits.length,
@@ -154,12 +168,14 @@ export async function GET() {
         pendingItemAdds: pendingItemAdds.length,
         pendingMaintenanceReceived: pendingMaintenanceReceived.length,
         scInbox: scInbox.length,
+        dutyBriefing: dutyCount,
         all:
           pendingDeposits.length +
           pendingDiscounts.length +
           pendingItemAdds.length +
           pendingMaintenanceReceived.length +
-          scInbox.length,
+          scInbox.length +
+          dutyCount,
       },
     });
   }
@@ -173,10 +189,12 @@ export async function GET() {
       pendingDeposits: [],
       scInbox,
       stockAlerts: emptyStock,
+      dutyBriefing,
       totals: {
         ...emptyTotals,
         scInbox: scInbox.length,
-        all: scInbox.length,
+        dutyBriefing: dutyCount,
+        all: scInbox.length + dutyCount,
       },
     });
   }
@@ -195,7 +213,8 @@ export async function GET() {
         `${row.trackingNumber}:${row.productId ?? "r"}`,
       ),
   );
-  const operational = customerReturnWaybills.length + pendingMaintenance.length + scInbox.length;
+  const operational =
+    customerReturnWaybills.length + pendingMaintenance.length + scInbox.length + dutyCount;
 
   return NextResponse.json({
     handedToCarrier: [],
@@ -207,11 +226,13 @@ export async function GET() {
     pendingMaintenance,
     scInbox,
     stockAlerts: emptyStock,
+    dutyBriefing,
     totals: {
       ...emptyTotals,
       customerReturnWaybills: customerReturnWaybills.length,
       pendingMaintenance: pendingMaintenance.length,
       scInbox: scInbox.length,
+      dutyBriefing: dutyCount,
       all: operational,
     },
   });

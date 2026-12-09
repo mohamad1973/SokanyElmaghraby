@@ -121,6 +121,12 @@ type NotifPayload = {
     agentName: string | null;
     createdAt: string;
   }>;
+  dutyBriefing?: {
+    date: string;
+    primary: Array<{ catalogKey: string; name: string; expectedMinutes: number }>;
+    backup: Array<{ catalogKey: string; name: string; expectedMinutes: number }>;
+    href: string;
+  } | null;
   totals: {
     handedToCarrier: number;
     confirmDelivery: number;
@@ -135,6 +141,7 @@ type NotifPayload = {
     customerReturnWaybills?: number;
     pendingMaintenance?: number;
     pendingMaintenanceReceived?: number;
+    dutyBriefing?: number;
     all: number;
   };
 };
@@ -397,6 +404,7 @@ function CsNotificationsBell() {
   const handedToCarrier = data?.handedToCarrier || [];
   const confirmDelivery = data?.confirmDelivery || [];
   const followUpDue = data?.followUpDue || [];
+  const dutyBriefing = data?.dutyBriefing || null;
   const otherCount =
     pendingItemAdds.length +
     scInbox.length +
@@ -407,14 +415,20 @@ function CsNotificationsBell() {
     discountDecisions.length +
     handedToCarrier.length +
     confirmDelivery.length +
-    followUpDue.length;
+    followUpDue.length +
+    (dutyBriefing ? 1 : 0);
   const alertActive = isCsAdmin
     ? pendingDeposits.length > 0 ||
       pendingDiscounts.length > 0 ||
       pendingItemAdds.length > 0 ||
       pendingMaintenanceReceived.length > 0 ||
-      scInbox.length > 0
-    : depositDecisions.length > 0 || discountDecisions.length > 0 || total > 0 || scInbox.length > 0;
+      scInbox.length > 0 ||
+      Boolean(dutyBriefing)
+    : depositDecisions.length > 0 ||
+      discountDecisions.length > 0 ||
+      total > 0 ||
+      scInbox.length > 0 ||
+      Boolean(dutyBriefing);
 
   function broadcastDepositDecision(row: {
     id: number;
@@ -526,7 +540,8 @@ function CsNotificationsBell() {
         (next.stockAlerts || 0) +
         (next.handedToCarrier || 0) +
         (next.confirmDelivery || 0) +
-        (next.followUpDue || 0),
+        (next.followUpDue || 0) +
+        (next.dutyBriefing || 0),
     );
     return { ...next, all };
   }
@@ -618,6 +633,13 @@ function CsNotificationsBell() {
           ...prev,
           stockAlerts,
           totals: bumpTotals(prev, { stockAlerts: stockAlerts.length }),
+        };
+      }
+      if (kind === "duty_briefing") {
+        return {
+          ...prev,
+          dutyBriefing: null,
+          totals: bumpTotals(prev, { dutyBriefing: 0 }),
         };
       }
       return prev;
@@ -917,6 +939,23 @@ function CsNotificationsBell() {
               <p className="text-slate-500">لا توجد تنبيهات حالياً.</p>
             ) : isCsAdmin ? (
               <div className="space-y-4">
+                {dutyBriefing ? (
+                  <div>
+                    <p className="font-extrabold text-[#14213D]">مهام اليوم</p>
+                    <div className="mt-1 flex items-stretch gap-1 rounded-lg bg-[#deba83]/25 px-3 py-2.5 text-right font-bold">
+                      <a href={dutyBriefing.href} className="min-w-0 flex-1 hover:underline">
+                        <span className="block">أساسي: {dutyBriefing.primary.map((t) => t.name).join(" · ") || "—"}</span>
+                        <span className="mt-0.5 block text-[10px] font-bold text-zinc-600">
+                          فرعي: {dutyBriefing.backup.map((t) => t.name).join(" · ") || "—"}
+                          {" · افتح التقرير اليومي"}
+                        </span>
+                      </a>
+                      <NotifDismissButton
+                        onDismiss={() => void dismissNotif("duty_briefing", dutyBriefing.date)}
+                      />
+                    </div>
+                  </div>
+                ) : null}
                 {pendingMaintenanceReceived.length ? (
                   <div>
                     <p className="font-extrabold text-[#14213D]">
@@ -1061,6 +1100,23 @@ function CsNotificationsBell() {
               </div>
             ) : (
               <div className="space-y-3">
+                {dutyBriefing ? (
+                  <div>
+                    <p className="font-extrabold text-[#14213D]">مهام اليوم</p>
+                    <div className="mt-1 flex items-stretch gap-1 rounded-lg bg-[#deba83]/25 px-3 py-2.5 text-right font-bold">
+                      <Link href={dutyBriefing.href} className="min-w-0 flex-1 hover:underline" onClick={() => setOpen(false)}>
+                        <span className="block">أساسي: {dutyBriefing.primary.map((t) => t.name).join(" · ") || "—"}</span>
+                        <span className="mt-0.5 block text-[10px] font-bold text-zinc-600">
+                          فرعي: {dutyBriefing.backup.map((t) => t.name).join(" · ") || "—"}
+                          {" · افتح التقرير اليومي"}
+                        </span>
+                      </Link>
+                      <NotifDismissButton
+                        onDismiss={() => void dismissNotif("duty_briefing", dutyBriefing.date)}
+                      />
+                    </div>
+                  </div>
+                ) : null}
                 {scInbox.length ? (
                   <div>
                     <p className="font-extrabold text-[#14213D]">مراكز الصيانة ({scInbox.length})</p>
@@ -1796,8 +1852,10 @@ function CsHeader() {
             </p>
           </div>
           <div className="shrink-0 overflow-visible">
-            {/* CS desk agents: no bell (unused + heavy poll). Keep for admin / shipping / maintenance / SC manager. */}
-            {isAdmin || isShipping || isMaintenanceTech || isScManager ? <CsNotificationsBell /> : null}
+            {/* Bell for ops roles + all staff (daily duty briefing). */}
+            {isAdmin || isShipping || isMaintenanceTech || isScManager || isStaffOnly || !isCourier ? (
+              <CsNotificationsBell />
+            ) : null}
           </div>
         </div>
         <div className="-mx-1 flex flex-wrap items-center gap-2 px-1 pb-0.5 text-sm font-bold">

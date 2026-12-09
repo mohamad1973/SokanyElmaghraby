@@ -10,6 +10,8 @@ type CatalogItem = {
   name: string;
   kpiKey: string;
   kpiLabel: string;
+  expectedMinutes?: number;
+  weight?: number;
 };
 type Agent = { id: number; name: string; department: string | null };
 type Assignment = { agentId: number; catalogKey: string; role: "primary" | "backup" };
@@ -268,6 +270,26 @@ export function JobMatrixClient() {
       cancelRename();
     } catch (err) {
       setError(err instanceof Error ? err.message : "تعذر حفظ المسمّى");
+    } finally {
+      setRenaming(false);
+    }
+  }
+
+  async function saveTaskMeta(catalogKey: string, patch: { expectedMinutes?: number; weight?: number }) {
+    setRenaming(true);
+    setError("");
+    try {
+      const res = await fetch("/api/cs/job-matrix", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "updateTaskMeta", catalogKey, ...patch }),
+      });
+      const data = (await res.json()) as { catalog?: CatalogItem[]; message?: string };
+      if (!res.ok) throw new Error(data.message || "تعذر حفظ الوقت/الوزن");
+      if (data.catalog) setCatalog(data.catalog);
+      setMessage("تم حفظ الوقت/الوزن.");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "تعذر حفظ الوقت/الوزن");
     } finally {
       setRenaming(false);
     }
@@ -640,6 +662,45 @@ export function JobMatrixClient() {
                               <span className="mt-0.5 block text-[10px] font-bold text-[#826544]">
                                 KPI: {task.kpiLabel}
                               </span>
+                              <div
+                                className="no-print mt-1 flex flex-wrap items-center gap-2 text-[10px] font-bold text-[#14213D]/70"
+                                onClick={(e) => e.stopPropagation()}
+                              >
+                                <label className="inline-flex items-center gap-1">
+                                  دقائق
+                                  <input
+                                    type="number"
+                                    min={1}
+                                    max={1440}
+                                    defaultValue={task.expectedMinutes ?? 30}
+                                    disabled={renaming || saving}
+                                    className="w-14 rounded border border-black/15 bg-white px-1 py-0.5"
+                                    onBlur={(e) => {
+                                      const next = Number(e.target.value);
+                                      if (!Number.isFinite(next) || next < 1) return;
+                                      if (next === (task.expectedMinutes ?? 30)) return;
+                                      void saveTaskMeta(task.key, { expectedMinutes: next });
+                                    }}
+                                  />
+                                </label>
+                                <label className="inline-flex items-center gap-1">
+                                  وزن
+                                  <input
+                                    type="number"
+                                    min={1}
+                                    max={100}
+                                    defaultValue={task.weight ?? 1}
+                                    disabled={renaming || saving}
+                                    className="w-12 rounded border border-black/15 bg-white px-1 py-0.5"
+                                    onBlur={(e) => {
+                                      const next = Number(e.target.value);
+                                      if (!Number.isFinite(next) || next < 1) return;
+                                      if (next === (task.weight ?? 1)) return;
+                                      void saveTaskMeta(task.key, { weight: next });
+                                    }}
+                                  />
+                                </label>
+                              </div>
                             </div>
                             <button
                               type="button"

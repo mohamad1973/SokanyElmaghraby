@@ -13,6 +13,7 @@ import {
   renameTaskCatalogItem,
   renameTaskStage,
   saveMatrixAssignments,
+  updateTaskCatalogMeta,
   type AssignmentRole,
   type MatrixAssignment,
 } from "@/lib/cs/task-catalog";
@@ -175,11 +176,25 @@ export async function PATCH(request: Request) {
     name?: string;
     stageId?: number;
     label?: string;
+    expectedMinutes?: number;
+    weight?: number;
   } = {};
   try {
     body = (await request.json()) as typeof body;
   } catch {
     return NextResponse.json({ message: "طلب غير صالح." }, { status: 400 });
+  }
+
+  if (body.action === "updateTaskMeta") {
+    const result = await updateTaskCatalogMeta(String(body.catalogKey || ""), {
+      expectedMinutes: body.expectedMinutes,
+      weight: body.weight,
+    });
+    if (!result.ok) {
+      return NextResponse.json({ message: result.message }, { status: 400 });
+    }
+    const [catalog, stages] = await Promise.all([listTaskCatalog(), listTaskStages()]);
+    return NextResponse.json({ ...result, catalog, stages });
   }
 
   if (body.action === "addTask") {

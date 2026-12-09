@@ -33,20 +33,26 @@ export default async function CsReportsPage({
     | "cash-payouts"
     | "customer-returns"
     | "customer-sales"
-    | "sc-intake" =
+    | "sc-intake"
+    | "staff-duties"
+    | "staff-performance" =
     requested === "home-confirm"
       ? "home-confirm"
-      : requested === "missing-invoice"
-        ? "missing-invoice"
-        : requested === "cash-payouts"
-          ? "cash-payouts"
-          : requested === "customer-returns"
-            ? "customer-returns"
-            : requested === "customer-sales"
-              ? "customer-sales"
-              : requested === "sc-intake"
-                ? "sc-intake"
-                : "overview";
+      : requested === "staff-duties"
+        ? "staff-duties"
+        : requested === "staff-performance"
+          ? "staff-performance"
+          : requested === "missing-invoice"
+            ? "missing-invoice"
+            : requested === "cash-payouts"
+              ? "cash-payouts"
+              : requested === "customer-returns"
+                ? "customer-returns"
+                : requested === "customer-sales"
+                  ? "customer-sales"
+                  : requested === "sc-intake"
+                    ? "sc-intake"
+                    : "overview";
   if (!(isSupervisor || isAdmin)) {
     const allowedTabs = new Set<string>();
     if (isAccounting) {

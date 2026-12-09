@@ -39,6 +39,20 @@ export function csReportCatalog(flags: CsReportFlags): CsReportLink[] {
       show: flags.isSupervisor || flags.isAdmin,
     },
     {
+      id: "staff-duties",
+      label: "توزيع مهام الموظفين",
+      href: "/cs/reports?tab=staff-duties",
+      description: "المهام الأساسية والفرعية لكل موظف من المصفوفة مع الوقت المتوقع",
+      show: flags.isSupervisor || flags.isAdmin,
+    },
+    {
+      id: "staff-performance",
+      label: "تقييم وأداء وحوافز",
+      href: "/cs/reports?tab=staff-performance",
+      description: "إنجاز يومي وجودة المشرف وشرائح الحافز/الخصم الشهرية",
+      show: flags.isSupervisor || flags.isAdmin,
+    },
+    {
       id: "missing-invoice",
       label: "بدون فاتورة",
       href: "/cs/reports?tab=missing-invoice",

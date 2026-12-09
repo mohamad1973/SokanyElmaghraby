@@ -15,7 +15,12 @@ export type TaskCatalogItem = {
   name: string;
   kpiKey: string;
   kpiLabel: string;
+  expectedMinutes: number;
+  weight: number;
 };
+
+export const DEFAULT_TASK_MINUTES = 30;
+export const DEFAULT_TASK_WEIGHT = 1;
 
 export type AssignmentRole = "primary" | "backup";
 
@@ -24,6 +29,8 @@ export type MatrixAssignment = {
   catalogKey: string;
   role: AssignmentRole;
 };
+
+type TaskCatalogSeed = Omit<TaskCatalogItem, "expectedMinutes" | "weight">;
 
 export const TASK_STAGES: TaskStage[] = [
   { id: 0, key: "ops", label: "0 — قيادة التشغيل" },
@@ -38,7 +45,7 @@ export const TASK_STAGES: TaskStage[] = [
 ];
 
 /** Canonical catalog derived from registered employee duties, ordered end-to-end. */
-export const TASK_CATALOG: TaskCatalogItem[] = [
+export const TASK_CATALOG: TaskCatalogSeed[] = [
   { key: "ops_dispatch", stageId: 0, sortOrder: 1, name: "توزيع الحمل اليومي وتغطية الغياب", kpiKey: "ops_coverage", kpiLabel: "تغطيات غياب" },
   { key: "ops_sla", stageId: 0, sortOrder: 2, name: "متابعة SLA (تأكيد→فاتورة→بوليصة→تسليم)", kpiKey: "ops_sla_issues", kpiLabel: "اختناقات مُغلقة" },
   { key: "ops_escalate", stageId: 0, sortOrder: 3, name: "تصعيد الاستثناءات ومراجعة تقرير اليوم", kpiKey: "ops_escalations", kpiLabel: "تصعيدات محلولة" },
@@ -85,7 +92,17 @@ export const TASK_CATALOG: TaskCatalogItem[] = [
   { key: "fin_refund", stageId: 8, sortOrder: 4, name: "تحويلات فلوس للعملاء", kpiKey: "fin_refund", kpiLabel: "تحويلات" },
 ];
 
-const catalogByKey = new Map(TASK_CATALOG.map((item) => [item.key, item]));
+function withTaskDefaults(
+  item: TaskCatalogSeed & Partial<Pick<TaskCatalogItem, "expectedMinutes" | "weight">>,
+): TaskCatalogItem {
+  return {
+    ...item,
+    expectedMinutes: Math.max(1, Number(item.expectedMinutes) || DEFAULT_TASK_MINUTES),
+    weight: Math.max(1, Number(item.weight) || DEFAULT_TASK_WEIGHT),
+  };
+}
+
+const catalogByKey = new Map(TASK_CATALOG.map((item) => [item.key, withTaskDefaults(item)]));
 const stageById = new Map(TASK_STAGES.map((stage) => [stage.id, stage]));
 
 export function getCatalogItem(key: string) {
@@ -159,6 +176,8 @@ async function runEnsureTaskMatrixTables() {
   for (const sql of [
     "ALTER TABLE `CsDailyReport` ADD COLUMN `kpiJson` TEXT NULL",
     "ALTER TABLE `CsEmployeeTask` ADD UNIQUE INDEX `CsEmployeeTask_agent_task_key` (`agentId`, `taskName`(191))",
+    "ALTER TABLE `CsTaskCatalog` ADD COLUMN `expectedMinutes` INT NOT NULL DEFAULT 30",
+    "ALTER TABLE `CsTaskCatalog` ADD COLUMN `weight` INT NOT NULL DEFAULT 1",
   ]) {
     try {
       await prisma.$executeRawUnsafe(sql);
@@ -276,7 +295,7 @@ export async function renameTaskStage(stageId: number, label: string) {
 
 export async function listTaskCatalog(): Promise<TaskCatalogItem[]> {
   const prisma = getPrismaClient();
-  if (!prisma) return TASK_CATALOG.map((item) => ({ ...item }));
+  if (!prisma) return TASK_CATALOG.map((item) => withTaskDefaults(item));
   await ensureTaskMatrixTables();
 
   const rows = await prisma.$queryRawUnsafe<
@@ -287,26 +306,31 @@ export async function listTaskCatalog(): Promise<TaskCatalogItem[]> {
       name: string;
       kpiKey: string;
       kpiLabel: string;
+      expectedMinutes: number | null;
+      weight: number | null;
     }>
   >(
-    `SELECT \`catalogKey\`, \`stageId\`, \`sortOrder\`, \`name\`, \`kpiKey\`, \`kpiLabel\`
+    `SELECT \`catalogKey\`, \`stageId\`, \`sortOrder\`, \`name\`, \`kpiKey\`, \`kpiLabel\`,
+            \`expectedMinutes\`, \`weight\`
      FROM \`CsTaskCatalog\`
      WHERE \`active\` = 1
      ORDER BY \`stageId\` ASC, \`sortOrder\` ASC, \`catalogKey\` ASC`,
   );
 
-  if (!rows.length) return TASK_CATALOG.map((item) => ({ ...item }));
+  if (!rows.length) return TASK_CATALOG.map((item) => withTaskDefaults(item));
 
   return rows.map((row) => {
     const fallback = catalogByKey.get(row.catalogKey);
-    return {
+    return withTaskDefaults({
       key: row.catalogKey,
       stageId: Number(row.stageId),
       sortOrder: Number(row.sortOrder),
       name: String(row.name || fallback?.name || row.catalogKey).trim() || row.catalogKey,
       kpiKey: String(row.kpiKey || fallback?.kpiKey || ""),
       kpiLabel: String(row.kpiLabel || fallback?.kpiLabel || ""),
-    };
+      expectedMinutes: Number(row.expectedMinutes) || fallback?.expectedMinutes || DEFAULT_TASK_MINUTES,
+      weight: Number(row.weight) || fallback?.weight || DEFAULT_TASK_WEIGHT,
+    });
   });
 }
 
@@ -384,14 +408,16 @@ export async function addTaskCatalogItem(stageId: number, name?: string) {
   try {
     await prisma.$executeRawUnsafe(
       `INSERT INTO \`CsTaskCatalog\`
-        (\`catalogKey\`, \`stageId\`, \`sortOrder\`, \`name\`, \`kpiKey\`, \`kpiLabel\`, \`active\`, \`createdAt\`, \`updatedAt\`)
-       VALUES (?, ?, ?, ?, ?, ?, 1, NOW(3), NOW(3))`,
+        (\`catalogKey\`, \`stageId\`, \`sortOrder\`, \`name\`, \`kpiKey\`, \`kpiLabel\`, \`expectedMinutes\`, \`weight\`, \`active\`, \`createdAt\`, \`updatedAt\`)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1, NOW(3), NOW(3))`,
       catalogKey,
       id,
       sortOrder,
       nextName,
       kpiKey,
       kpiLabel,
+      DEFAULT_TASK_MINUTES,
+      DEFAULT_TASK_WEIGHT,
     );
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
@@ -401,15 +427,77 @@ export async function addTaskCatalogItem(stageId: number, name?: string) {
 
   return {
     ok: true as const,
-    item: {
+    item: withTaskDefaults({
       key: catalogKey,
       stageId: id,
       sortOrder,
       name: nextName,
       kpiKey,
       kpiLabel,
-    } satisfies TaskCatalogItem,
+      expectedMinutes: DEFAULT_TASK_MINUTES,
+      weight: DEFAULT_TASK_WEIGHT,
+    }),
   };
+}
+
+export async function updateTaskCatalogMeta(
+  catalogKey: string,
+  input: { expectedMinutes?: number; weight?: number },
+) {
+  const prisma = getPrismaClient();
+  if (!prisma) return { ok: false as const, message: "قاعدة البيانات غير متصلة." };
+
+  const key = String(catalogKey || "").trim();
+  if (!key) return { ok: false as const, message: "المهمة غير موجودة." };
+
+  const minutes =
+    input.expectedMinutes != null ? Math.round(Number(input.expectedMinutes)) : null;
+  const weight = input.weight != null ? Math.round(Number(input.weight)) : null;
+  if (minutes != null && (!Number.isFinite(minutes) || minutes < 1 || minutes > 24 * 60)) {
+    return { ok: false as const, message: "الوقت المتوقع غير صالح (بالدقائق)." };
+  }
+  if (weight != null && (!Number.isFinite(weight) || weight < 1 || weight > 100)) {
+    return { ok: false as const, message: "الوزن غير صالح (1–100)." };
+  }
+  if (minutes == null && weight == null) {
+    return { ok: false as const, message: "لا يوجد تعديل." };
+  }
+
+  await ensureTaskMatrixTables();
+  try {
+    const existing = await prisma.$queryRawUnsafe<Array<{ catalogKey: string }>>(
+      `SELECT \`catalogKey\` FROM \`CsTaskCatalog\` WHERE \`catalogKey\` = ? AND \`active\` = 1 LIMIT 1`,
+      key,
+    );
+    if (!existing.length) return { ok: false as const, message: "المهمة غير موجودة." };
+
+    if (minutes != null && weight != null) {
+      await prisma.$executeRawUnsafe(
+        `UPDATE \`CsTaskCatalog\` SET \`expectedMinutes\` = ?, \`weight\` = ?, \`updatedAt\` = NOW(3) WHERE \`catalogKey\` = ?`,
+        minutes,
+        weight,
+        key,
+      );
+    } else if (minutes != null) {
+      await prisma.$executeRawUnsafe(
+        `UPDATE \`CsTaskCatalog\` SET \`expectedMinutes\` = ?, \`updatedAt\` = NOW(3) WHERE \`catalogKey\` = ?`,
+        minutes,
+        key,
+      );
+    } else if (weight != null) {
+      await prisma.$executeRawUnsafe(
+        `UPDATE \`CsTaskCatalog\` SET \`weight\` = ?, \`updatedAt\` = NOW(3) WHERE \`catalogKey\` = ?`,
+        weight,
+        key,
+      );
+    }
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    console.warn("[cs] updateTaskCatalogMeta:", message.slice(0, 240));
+    return { ok: false as const, message: "تعذر حفظ الوقت/الوزن." };
+  }
+
+  return { ok: true as const, catalogKey: key, expectedMinutes: minutes, weight };
 }
 
 export async function deactivateTaskCatalogItem(catalogKey: string) {
