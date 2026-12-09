@@ -102,6 +102,25 @@ export function CsUsersClient() {
 
   async function createUser(e: React.FormEvent) {
     e.preventDefault();
+    const name = form.name.trim();
+    const username = form.username.trim().toLowerCase().replace(/\s+/g, "");
+    const password = form.password;
+    if (name.length < 2) {
+      setMessage("الاسم قصير جداً (حرفين على الأقل).");
+      return;
+    }
+    if (username.length < 2) {
+      setMessage("اليوزرنيم قصير جداً (حرفين على الأقل).");
+      return;
+    }
+    if (username === "mm") {
+      setMessage("هذا اليوزرنيم محجوز للأدمن. اختَر يوزرنيم آخر (مثل ahmed أو sara).");
+      return;
+    }
+    if (password.length < 6) {
+      setMessage("الباسورد لازم 6 أحرف على الأقل.");
+      return;
+    }
     if (!form.roles.length) {
       setMessage("اختر صلاحية واحدة على الأقل.");
       return;
@@ -111,7 +130,7 @@ export function CsUsersClient() {
     const res = await fetch("/api/cs/agents", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(form),
+      body: JSON.stringify({ ...form, name, username, password }),
     });
     const data = (await res.json()) as { message?: string };
     setLoading(false);
@@ -192,8 +211,8 @@ export function CsUsersClient() {
       <div className="rounded-2xl bg-white p-4 shadow ring-1 ring-[#14213D]/10">
         <h1 className="text-2xl font-extrabold text-[#14213D]">إدارة مستخدمي خدمة العملاء</h1>
         <p className="mt-1 text-sm font-bold text-[#14213D]/70">
-          يمكنك إنشاء أدمن CS إضافي (مثل mm). دور التحويلات يحتاج رقم واتساب للتنبيهات. حساب mm محمي.
-          ضغطتين على الاسم لتعديله.
+          أضف مستخدمًا جديدًا من الفورم بالأسفل: اسم ظاهر + يوزرنيم للدخول (مش mm — محجوز) + باسورد من 6 أحرف على الأقل + صلاحيات.
+          تقدر تدي صلاحية أدمن ليوزرنيم مختلف. دور التحويلات يحتاج واتساب. ضغطتين على الاسم لتعديله.
         </p>
       </div>
 
