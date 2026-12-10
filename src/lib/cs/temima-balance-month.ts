@@ -14,7 +14,6 @@ import {
   isTemimaBalanceYmd,
   resolveTemimaBalancePeriodBounds,
 } from "@/lib/cs/temima-balance-period";
-import { sayedSheetDayMap } from "@/lib/cs/temima-sheet-edits";
 import { TEMIMA_COMPANY } from "@/lib/cs/temima-settlement";
 import { getPrismaClient } from "@/lib/db";
 
@@ -185,22 +184,6 @@ function emptyDay(ymd: string): TemimaMonthDayRow {
   };
 }
 
-async function monthSheetDayMap(from: string, to: string) {
-  const map = new Map<number, string>();
-  let cursor = from;
-  while (cursor <= to) {
-    const chunkEnd = addTemimaBalanceDays(cursor, 7);
-    const end = chunkEnd < to ? chunkEnd : to;
-    const chunk = await sayedSheetDayMap(cursor, end);
-    for (const [id, day] of chunk) {
-      if (day < from || day > to || map.has(id)) continue;
-      map.set(id, day);
-    }
-    cursor = addTemimaBalanceDays(end, 1);
-  }
-  return map;
-}
-
 function placeDay(day: string, from: string, to: string, fallback: string) {
   if (isTemimaBalanceYmd(day) && day >= from && day <= to) return day;
   return fallback;
@@ -324,7 +307,14 @@ export async function loadTemimaBalanceMonth(monthInput?: string): Promise<Temim
     }
   }
 
-  const sheetDays = await monthSheetDayMap(bounds.from, bounds.to);
+  // Build sheet membership from ledger issues only — never call sayedSheetDayMap here (Vercel timeout).
+  const sheetDays = new Map<number, string>();
+  for (const move of visibleIssueMoves) {
+    if (move.kind !== "issue") continue;
+    const confirmationId = Number(move.confirmationId || 0);
+    const sheetDay = ymdText(move.sheetDay);
+    if (confirmationId > 0 && sheetDay && !sheetDays.has(confirmationId)) sheetDays.set(confirmationId, sheetDay);
+  }
   const sheetIds = [...sheetDays.keys()];
   const orders = sheetIds.length
     ? await prisma.csOrderConfirmation.findMany({

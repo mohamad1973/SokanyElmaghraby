@@ -118,8 +118,11 @@ export async function ensureTemimaBalanceTables() {
     ensured = true;
   }
   if (!repaired) {
-    await repairTemimaBalancePeriods();
-    await rebuildTemimaBalanceCarry();
+    try {
+      await repairTemimaBalancePeriods();
+    } catch {
+      // Period repair must not block sheet/balance GETs.
+    }
     repaired = true;
   }
 }
@@ -135,14 +138,26 @@ async function backfillOpenApprovedDiscountIssues() {
   }
 }
 
-/** Rebuild open-period openings and totals so monthly and weekly screens match. */
+/**
+ * GET-safe refresh only. Never backfill/rebuild/sync sheet maps here — those timeout on Vercel
+ * and starve Sayed sheet + other CS APIs. Full rebuild stays on write paths (cash/close/sync).
+ */
 export async function refreshTemimaBalanceLedger() {
   await ensureTemimaBalanceTables();
-  // Light cleanup only — never sync every open week on GET (Vercel timeout).
   try {
     await pruneExcludedTemimaBalanceIssues();
   } catch {
     // Exclude prune must not block weekly/monthly load.
+  }
+}
+
+/** After mutations: discount backfill + carry so weekly/monthly headers stay consistent. */
+export async function rebuildTemimaBalanceLedgerAfterWrite() {
+  await ensureTemimaBalanceTables();
+  try {
+    await pruneExcludedTemimaBalanceIssues();
+  } catch {
+    // ignore
   }
   await backfillOpenApprovedDiscountIssues();
   await rebuildTemimaBalanceCarry();
@@ -1242,25 +1257,8 @@ export async function loadTemimaBalanceWeek(weekStartInput?: string) {
   const week = await getOrCreateTemimaBalanceWeek(weekStartInput);
   if (!week.ok) return week;
 
-  // Auto-sync ordinary sheet orders only on first open. Approved-discount gaps are filled by the ledger refresh below.
-  const issueCount = await prisma.$queryRawUnsafe<Array<{ c: unknown }>>(
-    `SELECT COUNT(*) AS c FROM CsTemimaBalanceMovement WHERE weekId = ? AND kind = 'issue'`,
-    week.weekId,
-  );
-  let syncResult: { created: number; updated: number } = { created: 0, updated: 0 };
-  if (Number(issueCount[0]?.c || 0) === 0) {
-    const statusRows = await prisma.$queryRawUnsafe<Array<{ status: string }>>(
-      `SELECT status FROM CsTemimaBalanceWeek WHERE id = ? LIMIT 1`,
-      week.weekId,
-    );
-    if (statusRows[0]?.status !== "closed") {
-      const synced = await syncTemimaBalanceIssues(weekStartInput);
-      if (synced.ok) {
-        syncResult = { created: synced.created, updated: synced.updated };
-      }
-    }
-  }
-
+  // Never auto-sync or rebuild on GET — use action=sync for that. Keeps week load under Vercel limits.
+  const syncResult: { created: number; updated: number } = { created: 0, updated: 0 };
   await refreshTemimaBalanceLedger();
 
   const header = await prisma.$queryRawUnsafe<

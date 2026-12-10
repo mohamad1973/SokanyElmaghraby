@@ -243,9 +243,8 @@ async function pinOrderToSaveDay(
     await addTemimaFreezeIds(saveDay, [confirmationId]);
     await markTemimaSheetHandedToCarrier([confirmationId]);
   }
-  const { removeTemimaBalanceIssueForConfirmation, syncTemimaBalanceIssues } = await import("@/lib/cs/temima-balance");
+  const { removeTemimaBalanceIssueForConfirmation } = await import("@/lib/cs/temima-balance");
   await removeTemimaBalanceIssueForConfirmation(confirmationId);
-  await syncTemimaBalanceIssues(saveDay);
 }
 
 async function restoreTodayEditsToClosedSheetDay() {
@@ -765,9 +764,8 @@ export async function placeSayedOrderOnChosenDay(
     await addTemimaFreezeIds(today, [confirmationId]);
     await markTemimaSheetHandedToCarrier([confirmationId]);
   }
-  const { removeTemimaBalanceIssueForConfirmation, syncTemimaBalanceIssues } = await import("@/lib/cs/temima-balance");
+  const { removeTemimaBalanceIssueForConfirmation } = await import("@/lib/cs/temima-balance");
   await removeTemimaBalanceIssueForConfirmation(confirmationId);
-  await syncTemimaBalanceIssues(today);
 }
 
 export async function includeTemimaOrders(dayYmd: string, confirmationIds: number[]) {
@@ -809,13 +807,12 @@ export async function includeTemimaOrders(dayYmd: string, confirmationIds: numbe
     await markTemimaSheetHandedToCarrier(added);
   }
   // Drop issued rows from previous sheet days when moving, then sync the target day week.
-  const { removeTemimaBalanceIssueForConfirmation, syncTemimaBalanceIssues } = await import("@/lib/cs/temima-balance");
+  const { removeTemimaBalanceIssueForConfirmation } = await import("@/lib/cs/temima-balance");
   for (const edit of edits) {
     if (edit.kind === "exclude") {
       await removeTemimaBalanceIssueForConfirmation(edit.confirmationId);
     }
   }
-  await syncTemimaBalanceIssues(dayYmd);
   return {
     ok: true as const,
     edits,
@@ -843,9 +840,8 @@ export async function excludeTemimaOrder(dayYmd: string, confirmationId: number)
     data: { courierAgentId: null, courierAssignedAt: null, courierOutcome: null, courierRefusalReason: null },
   });
   // Drop every ledger issue for this confirmation (no sheetDay match required).
-  const { removeTemimaBalanceIssueForConfirmation, syncTemimaBalanceIssues } = await import("@/lib/cs/temima-balance");
+  const { removeTemimaBalanceIssueForConfirmation } = await import("@/lib/cs/temima-balance");
   await removeTemimaBalanceIssueForConfirmation(confirmationId);
-  await syncTemimaBalanceIssues(dayYmd);
   return { ok: true as const, edit: { dayYmd, confirmationId, kind: "exclude" as const } };
 }
 
