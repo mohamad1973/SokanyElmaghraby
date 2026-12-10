@@ -2,6 +2,7 @@ import "server-only";
 
 import { cairoTodayYmd, cairoYmdBounds, cairoYmdFromIso, eachCairoYmdInclusive } from "@/lib/cs/order-window";
 import {
+  pruneTemimaIssuesNotOnSheet,
   refreshTemimaBalanceLedger,
   temimaIssueCollectByConfirmation,
   temimaIssueNet,
@@ -215,6 +216,7 @@ export async function loadTemimaBalanceMonth(monthInput?: string): Promise<Temim
   if (!bounds) return { ok: false, message: "الشهر غير صحيح." };
 
   await refreshTemimaBalanceLedger();
+  await pruneTemimaIssuesNotOnSheet(bounds.from, bounds.to);
 
   const periodsMeta: Array<{ from: string; to: string }> = [];
   let cursor = bounds.from;
