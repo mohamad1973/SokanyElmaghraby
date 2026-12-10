@@ -3,15 +3,10 @@ import { NextResponse } from "next/server";
 import { isDatabaseConfigured } from "@/lib/db";
 import { runStockAlertCheck } from "@/lib/cs/stock-alerts";
 
-function authorize(request: Request) {
-  const secret = process.env.CRON_SECRET;
-  if (!secret) {
-    const isVercelCron = request.headers.get("x-vercel-cron") === "1";
-    return isVercelCron || process.env.NODE_ENV !== "production";
-  }
+import { authorizeCronRequest } from "@/lib/runtime-security";
 
-  const auth = request.headers.get("authorization");
-  return auth === `Bearer ${secret}`;
+function authorize(request: Request) {
+  return authorizeCronRequest(request);
 }
 
 export async function GET(request: Request) {

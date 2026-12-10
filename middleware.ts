@@ -5,7 +5,11 @@ import { NextRequest, NextResponse } from "next/server";
 import { getLocaleFromPathname, stripLocalePrefix, withLocalePrefix } from "./src/i18n/path";
 import { routing, type AppLocale } from "./src/i18n/routing";
 
-const secret = process.env.NEXTAUTH_SECRET || "sokany-local-dev-secret-change-before-production";
+const secret =
+  process.env.NEXTAUTH_SECRET ||
+  (process.env.VERCEL_ENV === "production" || process.env.NODE_ENV === "production"
+    ? ""
+    : "sokany-local-dev-secret-change-before-production");
 const intlMiddleware = createMiddleware(routing);
 const LOCALE_COOKIE = "NEXT_LOCALE";
 const LOCALE_COOKIE_MAX_AGE = 60 * 60 * 24 * 365;

@@ -17,7 +17,12 @@ async function handleCallback(payload: Record<string, unknown>) {
     return NextResponse.json({ ok: false, message: "merchant reference missing." }, { status: 400 });
   }
 
-  if (process.env.FAWRY_SECURITY_KEY && !verifyFawryCallbackSignature(payload)) {
+  const fawryKey = String(process.env.FAWRY_SECURITY_KEY || "").trim();
+  const fawryConfigured = Boolean(String(process.env.FAWRY_MERCHANT_CODE || process.env.NEXT_PUBLIC_FAWRY_MERCHANT_CODE || "").trim());
+  if (process.env.VERCEL_ENV === "production" && fawryConfigured && !fawryKey) {
+    return NextResponse.json({ ok: false, message: "Fawry security key not configured." }, { status: 503 });
+  }
+  if (fawryKey && !verifyFawryCallbackSignature(payload)) {
     return NextResponse.json({ ok: false, message: "Invalid Fawry signature." }, { status: 401 });
   }
 

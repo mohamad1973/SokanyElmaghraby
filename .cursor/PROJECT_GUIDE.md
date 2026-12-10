@@ -6,7 +6,9 @@
 - **HTML (موصى به):** [`docs/SOKANY_HANDBOOK_AR.html`](../docs/SOKANY_HANDBOOK_AR.html) — الديسكتوب: `C:\Users\mm\Desktop\SOKANY_STOREFRONT_دليل.html`
 - **Markdown:** [`docs/SOKANY_HANDBOOK_AR.md`](../docs/SOKANY_HANDBOOK_AR.md)
 
-**آخر تحديث:** سبتمبر 2026
+**آخر تحديث:** ديسمبر 2026
+
+**إصدار مقفول: `v1.0.0`** — أي تعديل بعد كده بحساب (تصنيف مجال + build + smoke للمجال المتأثر). راجع `.cursor/rules/post-v1-change-control.mdc`.
 
 ---
 
@@ -115,9 +117,9 @@
 | طباعة بوليصة سوكانى | `/cs/print/sokany-awb/[id]` |
 | صفحة سكربت المكالمة | `/cs/orders/[id]` |
 
-دخول CS: يوزرنيم + باسورد (بدون إيميل). أدمن ثابت: `mm` / `123456` (دور admin — وحده يغيّر الصلاحيات من `/cs/users`).
+دخول CS: يوزرنيم + باسورد (بدون إيميل). أدمن CS/المتجر من متغيرات Vercel (`ADMIN_USERNAME` / `ADMIN_PASSWORD_MM` أو `CS_BOOTSTRAP_ADMIN_PASSWORD`) — بدون كلمات مرور في الوثائق. أدمن CS وحده يغيّر الصلاحيات من `/cs/users`.
 أدوار: `agent` (مكالمات فقط) · `supervisor` (توزيع + شحن + تقارير) · `admin`.
-تسجيل ذاتي من `/cs/login` ينشئ `agent` فقط. أدمن المتجر `/admin` أيضاً: `mm` / `123456`.
+تسجيل ذاتي من `/cs/login` ينشئ `agent` فقط (مع rate limit).
 داشبورد CS بثيم Black & Gold، فلاتر مدمجة (بحث/حالة/دفع/شحن/تاريخ)، إشعارات متابعة، وتوزيع عادل/قواعد. شركة الشحن يحددها المشرف من القائمة؛ طباعة شيت بوسطة وشيت سيد تميمة للمخزن.
 
 #### تقييم مربوط بحمل الأوردرات (`/cs/reports?tab=staff-performance`)
@@ -487,7 +489,9 @@
 | `WOOCOMMERCE_WEBHOOK_SECRET` | ويب هوك الطلبات |
 | `NEXTAUTH_SECRET` | جلسات أدمن/سائق + توقيع جلسة العميل |
 | `NEXTAUTH_URL` | URL التطبيق (Vercel) |
-| `ADMIN_EMAIL`, `ADMIN_PASSWORD` | دخول الأدمن |
+| `ADMIN_EMAIL`, `ADMIN_PASSWORD`, `ADMIN_USERNAME`, `ADMIN_PASSWORD_MM` | دخول الأدمن (اضبطها في Vercel؛ لا تكتب القيم في الوثائق) |
+| `CS_BOOTSTRAP_ADMIN_PASSWORD` | باسورد أول إنشاء لوكيل CS الأدمن إن لم يوجد (مرة واحدة فقط؛ لا يعيد الكتابة) |
+| `CRON_SECRET` | مطلوب في الإنتاج لطلبات الكرون (`Authorization: Bearer …`) |
 | `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS` | إرسال فورم تواصل معنا (مثلاً Hostinger) |
 | `CONTACT_FROM_EMAIL` | عنوان المرسل في الفورم |
 | `CONTACT_TO_EMAIL` | صندوق الاستقبال (افتراضي: `info@sokanyelmaghraby.com`) |
@@ -534,6 +538,7 @@
 
 | الموضوع | ماذا فُعل | Commit / ملفات |
 |---------|-----------|----------------|
+| إقفال v1.0.0 + تأمين أمني | fail-closed لأسرار الإنتاج؛ وقف إعادة كتابة باسورد bootstrap؛ منع SVG؛ تأمين رفع البائع؛ security headers؛ rate limit على auth/OTP/contact/register/upload؛ scrub كلمات المرور من الدليل؛ وسم `v1.0.0` + قاعدة post-v1 | `runtime-security.ts`, `auth.ts`, `agents.ts`, webhooks/cron/fawry, `vercel.json`, `post-v1-change-control.mdc` |
 | إصلاح ظهور الرقم الإضافي | توسيع استخراج `phone2` من أي ميتا EG-mobile ≠ الأساسي؛ hydrate من Woo عند فتح التأكيد؛ رأس الكول شيت يعرض الرقمين؛ تميمة/مندوب يعرضان ويبحثان بالرقمين | `orders.ts`, `confirmations.ts`, `call-sheet.tsx`, `temima-settlement*`, `courier-dispatch.ts` |
 | رقم تليفون إضافي من التشيك أوت | قراءة رقم اختياري من ميتا Woo إلى `phone2` في الـ snapshot؛ يظهر تلقائيًا في الكول شيت والطابور؛ البحث بنفس قواعد الرقم الأساسي | `orders.ts`, `confirmations.ts`, `call-sheet.tsx`, `cs-queue-client.tsx` |
 | فافيكون من رمز لوجو الموقع | توليد `favicon.ico` و`icon-192/512` و`apple-touch-icon` من رمز اللوجو الملون فقط (بدون كتابة) بخلفية كحلي | `public/favicon.ico`, `public/icon-*.png`, `layout.tsx` |
@@ -927,7 +932,7 @@
 | CS حالة دفع حقيقية + فلتر 30 يوم | شارات مدفوع/تحت الدفع/عند الاستلام حسب Woo status و date_paid؛ فلتر تاريخ افتراضي يومين وحد أقصى 30 يوماً | `order-window.ts`, `orders.ts`, `confirmations.ts`, `cs-queue-client.tsx`, `assignments.ts` |
 | CS تطبيق منفصل cs.tooliano.com | PWA مستقل عن متجر Tooliano؛ توجيه host؛ بطاقة تثبيت v2؛ cs-sw + cs-manifest | `middleware.ts`, `cs-manifest.webmanifest`, `cs-sw.js`, `cs-pwa-install-prompt.tsx` |
 | CS موبايل + PWA | داشبورد CS مناسب للموبايل؛ manifest `/cs`؛ نافذة تثبيت أول فتح على الشاشة الرئيسية | `cs-manifest.webmanifest`, `cs-pwa-install-prompt.tsx`, `cs/layout.tsx`, `cs-shell.tsx` |
-| CS يوزرنيم + أدوار + بحث فوري | بحث مستقل عن الفلتر؛ تسجيل يوزرنيم/باسورد؛ أدوار agent/supervisor/admin؛ أدمن mm/123456 لـ /cs و/admin؛ صفحة /cs/users و/cs/reports | `agents.ts`, `auth.ts`, `cs-queue-client.tsx`, `cs/users`, `cs/reports` |
+| CS يوزرنيم + أدوار + بحث فوري | بحث مستقل عن الفلتر؛ تسجيل يوزرنيم/باسورد؛ أدوار agent/supervisor/admin؛ أدمن من متغيرات Vercel لـ /cs و/admin؛ صفحة /cs/users و/cs/reports | `agents.ts`, `auth.ts`, `cs-queue-client.tsx`, `cs/users`, `cs/reports` |
 | CS موقع + تقسيم نطاقات | إخفاء محافظة/منطقة عند أكواد (25/EG)؛ تقسيم عادل بنطاقات متتالية غير متداخلة؛ تصغير تشك بوكس الشحن | `resolve-location.ts`, `assignments.ts`, `cs-queue-client.tsx`, `assign-client.tsx` |
 | يوزرات CS متعددة + اسم في الهيدر | تسجيل ذاتي من `/cs/login`؛ عرض اسم الوكيلة فوق الداشبورد | `api/cs/register`, `cs-shell.tsx`, `middleware.ts` |
 | داشبورد خدمة العملاء M1+M2 | مسار `/cs` منفصل؛ استيراد Woo؛ سكربت مكالمة إلزامي؛ منع التأكيد الناقص؛ شرط قبل التوزيع؛ webhook يضيف للطابور | `src/app/cs/`, `src/lib/cs/`, `api/cs/*`, `auth.ts`, `middleware.ts`, Prisma Cs* |

@@ -1,0 +1,27 @@
+---
+description: After v1.0.0 freeze — classify changes, smoke the affected domain, avoid accidental cross-domain breakage
+alwaysApply: true
+---
+
+# Post-v1.0.0 change control
+
+The release is frozen as **`v1.0.0`**. Treat later work as intentional patches, not free-form refactors.
+
+## Before coding
+
+1. **Classify** the change: Storefront | Admin | CS | Vendor/GB | Shared (`orders.ts`, auth, webhooks, schema, etc.).
+2. **CS stays hands-off** unless the user explicitly asks in the *current* message (see `cs-hands-off.mdc`).
+3. **Shared files:** if the fix would touch CS paths or CS-facing behavior, stop and ask first.
+
+## Before shipping
+
+1. `npm run build` must pass.
+2. Smoke only the **affected domain** (e.g. admin login + one screen; storefront home + cart; CS login + one queue action — when CS was requested).
+3. Prefer a branch + merge for sensitive/shared changes; do not skip deploy unless the user said so.
+4. For release-worthy patches, consider a patch tag (`v1.0.1`, …) after deploy.
+
+## Do not
+
+- Drive-by UI/feature changes under the guise of “cleanup” or “hardening.”
+- Remove screens or change user-visible flows unless that is the requested task.
+- Commit secrets or paste live passwords into docs.

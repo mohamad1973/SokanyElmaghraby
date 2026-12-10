@@ -565,10 +565,16 @@ export async function findBostaDeliveryByBusinessReference(
   return { details: picked.details, error: null };
 }
 
-export const DEFAULT_BOSTA_WEBHOOK_SECRET = "sokany-bosta-webhook-secret";
+/** @deprecated Do not use as a live secret — production must set BOSTA_WEBHOOK_SECRET. */
+export const DEFAULT_BOSTA_WEBHOOK_SECRET = "";
 
 export function getBostaWebhookSecret() {
-  return process.env.BOSTA_WEBHOOK_SECRET || DEFAULT_BOSTA_WEBHOOK_SECRET;
+  const fromEnv = String(process.env.BOSTA_WEBHOOK_SECRET || "").trim();
+  if (fromEnv) return fromEnv;
+  if (process.env.VERCEL_ENV === "production") {
+    return "";
+  }
+  return "sokany-bosta-webhook-dev-only";
 }
 
 export function buildBostaWebhookUrl() {

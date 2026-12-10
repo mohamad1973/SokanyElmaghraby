@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 
 import { createCsAgent, ensureCsTables, normalizeCsUsername } from "@/lib/cs/agents";
+import { clientIpFromRequest, rateLimit } from "@/lib/runtime-security";
 
 type Body = {
   name?: string;
@@ -11,6 +12,15 @@ type Body = {
 };
 
 export async function POST(request: Request) {
+  const ip = clientIpFromRequest(request);
+  const limited = rateLimit(`cs-register:${ip}`, 5, 15 * 60_000);
+  if (!limited.ok) {
+    return NextResponse.json(
+      { message: "محاولات تسجيل كثيرة — حاول لاحقاً." },
+      { status: 429, headers: { "Retry-After": String(Math.ceil(limited.retryAfterMs / 1000)) } },
+    );
+  }
+
   await ensureCsTables();
 
   let body: Body = {};

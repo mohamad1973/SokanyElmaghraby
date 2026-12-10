@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 
 import { sendContactMessage } from "@/lib/contact-mail";
+import { clientIpFromRequest, rateLimit } from "@/lib/runtime-security";
 
 export const runtime = "nodejs";
 
@@ -25,6 +26,15 @@ function isValidEgyptianPhone(phone: string) {
 }
 
 export async function POST(request: Request) {
+  const ip = clientIpFromRequest(request);
+  const limited = rateLimit(`contact:${ip}`, 8, 60_000);
+  if (!limited.ok) {
+    return NextResponse.json(
+      { message: "محاولات كثيرة — حاول بعد دقيقة." },
+      { status: 429, headers: { "Retry-After": String(Math.ceil(limited.retryAfterMs / 1000)) } },
+    );
+  }
+
   let payload: ContactPayload;
 
   try {

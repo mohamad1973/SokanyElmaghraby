@@ -1,8 +1,7 @@
-import { getServerSession } from "next-auth";
 import { NextResponse } from "next/server";
 
 import { saveMediaAsset } from "@/lib/admin-media";
-import { authOptions } from "@/lib/auth";
+import { requireAdminSession } from "@/lib/session-guards";
 
 export const runtime = "nodejs";
 
@@ -10,7 +9,6 @@ const imageMimeTypes = new Map([
   ["image/jpeg", "jpg"],
   ["image/png", "png"],
   ["image/webp", "webp"],
-  ["image/svg+xml", "svg"],
   ["image/gif", "gif"],
   ["image/avif", "avif"],
 ]);
@@ -40,7 +38,6 @@ const extensionFallback: Record<string, { kind: "image" | "video" | "audio"; ext
   ".png": { kind: "image", ext: "png", mime: "image/png" },
   ".webp": { kind: "image", ext: "webp", mime: "image/webp" },
   ".gif": { kind: "image", ext: "gif", mime: "image/gif" },
-  ".svg": { kind: "image", ext: "svg", mime: "image/svg+xml" },
   ".avif": { kind: "image", ext: "avif", mime: "image/avif" },
   ".mp4": { kind: "video", ext: "mp4", mime: "video/mp4" },
   ".webm": { kind: "video", ext: "webm", mime: "video/webm" },
@@ -87,8 +84,7 @@ function resolveUpload(file: File): { kind: "image" | "video" | "audio"; ext: st
 }
 
 export async function POST(request: Request) {
-  const session = await getServerSession(authOptions);
-
+  const session = await requireAdminSession();
   if (!session) {
     return NextResponse.json({ message: "Unauthorized" }, { status: 401 });
   }

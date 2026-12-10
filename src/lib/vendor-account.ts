@@ -7,7 +7,9 @@ import { cookies } from "next/headers";
 import { getPrismaClient, isDatabaseConfigured } from "@/lib/db";
 import { GB_APPROVAL_STATUS, GB_ROLES } from "@/lib/group-buy/constants";
 
-const sessionSecret = process.env.NEXTAUTH_SECRET || "sokany-local-dev-secret-change-before-production";
+import { getNextAuthSecret } from "@/lib/runtime-security";
+
+const sessionSecret = getNextAuthSecret();
 const vendorSessionCookie = "tooliano_vendor_session";
 
 export type VendorSession = {

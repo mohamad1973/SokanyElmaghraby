@@ -1,8 +1,18 @@
 import { NextResponse } from "next/server";
 
+import { clientIpFromRequest, rateLimit } from "@/lib/runtime-security";
 import { requestOtp, type OtpPurpose } from "@/lib/whatsapp-otp";
 
 export async function POST(request: Request) {
+  const ip = clientIpFromRequest(request);
+  const limited = rateLimit(`otp-request:${ip}`, 10, 60_000);
+  if (!limited.ok) {
+    return NextResponse.json(
+      { message: "محاولات كثيرة — حاول بعد دقيقة." },
+      { status: 429, headers: { "Retry-After": String(Math.ceil(limited.retryAfterMs / 1000)) } },
+    );
+  }
+
   const payload = (await request.json().catch(() => null)) as {
     phone?: string;
     purpose?: OtpPurpose;

@@ -13,7 +13,7 @@ export async function POST(request: Request, context: RouteContext) {
   const { secret } = await context.params;
   const expectedSecret = getBostaWebhookSecret();
 
-  if (secret !== expectedSecret) {
+  if (!expectedSecret || secret !== expectedSecret) {
     return NextResponse.json({ message: "Invalid webhook secret." }, { status: 401 });
   }
 

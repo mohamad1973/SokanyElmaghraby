@@ -2,17 +2,10 @@ import { NextResponse } from "next/server";
 
 import { isDatabaseConfigured } from "@/lib/db";
 import { syncExpiredCampaigns } from "@/lib/group-buy/sync-campaigns";
+import { authorizeCronRequest } from "@/lib/runtime-security";
 
 function authorize(request: Request) {
-  const secret = process.env.CRON_SECRET;
-  if (!secret) {
-    // بدون سر: اسمح فقط من داخل Vercel Cron (header خاص) أو تطوير محلي
-    const isVercelCron = request.headers.get("x-vercel-cron") === "1";
-    return isVercelCron || process.env.NODE_ENV !== "production";
-  }
-
-  const auth = request.headers.get("authorization");
-  return auth === `Bearer ${secret}`;
+  return authorizeCronRequest(request);
 }
 
 export async function GET(request: Request) {

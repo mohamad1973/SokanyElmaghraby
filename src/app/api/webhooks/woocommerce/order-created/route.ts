@@ -10,9 +10,11 @@ export const dynamic = "force-dynamic";
 
 function verifyWooCommerceSignature(rawBody: string, signature: string | null) {
   const secret = process.env.WOOCOMMERCE_WEBHOOK_SECRET;
+  const isProd = process.env.VERCEL_ENV === "production";
 
   if (!secret) {
-    return true;
+    // Fail closed on live; allow unsigned only outside production for local tests.
+    return !isProd;
   }
 
   if (!signature) {

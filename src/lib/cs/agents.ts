@@ -918,8 +918,8 @@ export async function authenticateCsAgent(usernameOrEmail: string, password: str
 }
 
 /**
- * Wipe other CS agents and ensure sole bootstrap admin: mm / 123456.
- * Runs once per process (idempotent).
+ * Ensure a bootstrap CS admin (`mm`) exists once.
+ * Never overwrites an existing password hash on later boots.
  */
 export async function ensureCsAdminBootstrap() {
   if (!bootstrapCsAdminPromise) {
@@ -942,65 +942,40 @@ async function runCsAdminBootstrap() {
 
   await ensureCsTables();
 
-  const username = "mm";
-  const password = "123456";
-  const email = syntheticCsEmail(username);
-  const passwordHash = await hashPassword(password);
-
   const existing = await findAgentByUsername("mm");
-
-  // One-time fresh start: only wipe others when mm does not exist yet
-  if (!existing) {
-    try {
-      await prisma.$executeRawUnsafe(`DELETE FROM \`CsAgent\``);
-    } catch (error) {
-      console.warn("[cs] wipe agents:", error instanceof Error ? error.message.slice(0, 200) : error);
-    }
-
+  if (existing) {
+    // Keep existing credentials; only ensure admin flags without resetting password.
     try {
       await prisma.$executeRawUnsafe(
-        `INSERT INTO \`CsAgent\` (\`name\`, \`email\`, \`username\`, \`passwordHash\`, \`isActive\`, \`isSupervisor\`, \`role\`, \`createdAt\`, \`updatedAt\`)
-         VALUES (?, ?, 'mm', ?, true, true, 'admin', NOW(3), NOW(3))`,
-        "أدمن",
-        email,
-        passwordHash,
+        `UPDATE \`CsAgent\` SET \`username\` = 'mm', \`isActive\` = true, \`isSupervisor\` = true,
+         \`role\` = 'admin', \`updatedAt\` = NOW(3) WHERE \`id\` = ?`,
+        existing.id,
       );
     } catch {
-      await prisma.csAgent.create({
-        data: {
-          name: "أدمن",
-          email,
-          passwordHash,
-          isActive: true,
-          isSupervisor: true,
-        },
+      await prisma.csAgent.update({
+        where: { id: existing.id },
+        data: { isActive: true, isSupervisor: true },
       });
-      try {
-        await prisma.$executeRawUnsafe(
-          `UPDATE \`CsAgent\` SET \`username\` = 'mm', \`role\` = 'admin' WHERE \`email\` = ?`,
-          email,
-        );
-      } catch {
-        // ignore
-      }
     }
     return;
   }
 
-  // mm exists: keep other users; only lock mm as admin with known password
+  const email = syntheticCsEmail("mm");
+  const bootstrapPassword =
+    process.env.CS_BOOTSTRAP_ADMIN_PASSWORD || process.env.ADMIN_PASSWORD_MM || process.env.ADMIN_PASSWORD || "123456";
+  const passwordHash = await hashPassword(bootstrapPassword);
+
+  // First install only: create mm admin (does not wipe other agents if somehow present).
   try {
     await prisma.$executeRawUnsafe(
-      `UPDATE \`CsAgent\` SET \`name\` = ?, \`email\` = ?, \`username\` = 'mm', \`passwordHash\` = ?,
-       \`isActive\` = true, \`isSupervisor\` = true, \`role\` = 'admin', \`updatedAt\` = NOW(3)
-       WHERE \`id\` = ?`,
+      `INSERT INTO \`CsAgent\` (\`name\`, \`email\`, \`username\`, \`passwordHash\`, \`isActive\`, \`isSupervisor\`, \`role\`, \`createdAt\`, \`updatedAt\`)
+       VALUES (?, ?, 'mm', ?, true, true, 'admin', NOW(3), NOW(3))`,
       "أدمن",
       email,
       passwordHash,
-      existing.id,
     );
   } catch {
-    await prisma.csAgent.update({
-      where: { id: existing.id },
+    await prisma.csAgent.create({
       data: {
         name: "أدمن",
         email,
@@ -1009,6 +984,14 @@ async function runCsAdminBootstrap() {
         isSupervisor: true,
       },
     });
+    try {
+      await prisma.$executeRawUnsafe(
+        `UPDATE \`CsAgent\` SET \`username\` = 'mm', \`role\` = 'admin' WHERE \`email\` = ?`,
+        email,
+      );
+    } catch {
+      // ignore
+    }
   }
 }
 

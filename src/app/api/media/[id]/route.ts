@@ -25,12 +25,18 @@ export async function GET(_request: Request, context: RouteContext) {
     return NextResponse.json({ message: "Media not found." }, { status: 404 });
   }
 
+  const isSvg =
+    asset.mimeType === "image/svg+xml" || String(asset.filename || "").toLowerCase().endsWith(".svg");
+
   return new NextResponse(new Uint8Array(asset.data), {
     headers: {
-      "Cache-Control": "public, max-age=31536000, immutable",
-      "Content-Disposition": `inline; filename="${asset.filename}"`,
+      "Cache-Control": isSvg ? "private, no-store" : "public, max-age=31536000, immutable",
+      "Content-Disposition": isSvg
+        ? `attachment; filename="${asset.filename}"`
+        : `inline; filename="${asset.filename}"`,
       "Content-Length": String(asset.size),
-      "Content-Type": asset.mimeType,
+      "Content-Type": isSvg ? "application/octet-stream" : asset.mimeType,
+      "X-Content-Type-Options": "nosniff",
     },
   });
 }

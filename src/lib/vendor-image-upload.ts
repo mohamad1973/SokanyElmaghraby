@@ -1,6 +1,7 @@
 import "server-only";
 
 import { saveMediaAsset } from "@/lib/admin-media";
+import { clientIpFromRequest, rateLimit, sniffImageMime } from "@/lib/runtime-security";
 
 export const VENDOR_IMAGE_MAX_BYTES = 5 * 1024 * 1024;
 
@@ -87,6 +88,12 @@ export async function uploadVendorProductImage(input: {
 }
 
 export async function handleVendorImageUploadRequest(request: Request) {
+  const ip = clientIpFromRequest(request);
+  const limited = rateLimit(`vendor-upload:${ip}`, 20, 60_000);
+  if (!limited.ok) {
+    throw new Error("محاولات رفع كثيرة — حاول بعد دقيقة.");
+  }
+
   const formData = await request.formData();
   const file = formData.get("image") || formData.get("file");
   if (!(file instanceof File)) {
@@ -94,9 +101,13 @@ export async function handleVendorImageUploadRequest(request: Request) {
   }
 
   const buffer = Buffer.from(await file.arrayBuffer());
+  const sniffed = sniffImageMime(buffer);
+  if (!sniffed) {
+    throw new Error("نوع الملف غير مدعوم — استخدم JPG أو PNG أو WebP");
+  }
   return uploadVendorProductImage({
     buffer,
-    mimeType: file.type || "image/jpeg",
+    mimeType: sniffed,
     originalName: file.name || "product.jpg",
   });
 }

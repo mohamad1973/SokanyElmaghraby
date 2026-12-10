@@ -3,20 +3,23 @@ import CredentialsProvider from "next-auth/providers/credentials";
 
 import { authenticateCsAgent, csFlagsFromRoles, type CsRole } from "@/lib/cs/agents";
 import { authenticateDriver } from "@/lib/dispatch/drivers";
+import { getNextAuthSecret } from "@/lib/runtime-security";
 
+/** Store admin from env; defaults preserved so existing logins keep working until rotated in Vercel. */
 const adminEmail = process.env.ADMIN_EMAIL || "admin@sokany-eg.com";
 const adminPassword = process.env.ADMIN_PASSWORD || "admin123456";
-/** Store admin username/password (also accepts env overrides). */
 const storeAdminUser = (process.env.ADMIN_USERNAME || "mm").trim().toLowerCase();
 const storeAdminPass = process.env.ADMIN_PASSWORD_MM || process.env.ADMIN_PASSWORD || "123456";
 
 function isStoreAdminLogin(login: string, password: string) {
   const id = login.trim().toLowerCase();
+  if (!storeAdminUser || !storeAdminPass) return false;
   if (id === storeAdminUser && password === storeAdminPass) return true;
-  if (id === "mm" && password === "123456") return true;
-  if (id === adminEmail.toLowerCase() && password === adminPassword) return true;
-  // Allow mm as email-shaped too
-  if ((id === "mm@cs.local" || id === "mm@local") && password === "123456") return true;
+  if (adminEmail && id === adminEmail.toLowerCase() && password === adminPassword) return true;
+  // Same credentials, email-shaped aliases for the store admin username.
+  if (storeAdminUser === "mm" && (id === "mm@cs.local" || id === "mm@local") && password === storeAdminPass) {
+    return true;
+  }
   return false;
 }
 
@@ -24,7 +27,7 @@ export const authOptions: NextAuthOptions = {
   session: {
     strategy: "jwt",
   },
-  secret: process.env.NEXTAUTH_SECRET || "sokany-local-dev-secret-change-before-production",
+  secret: getNextAuthSecret(),
   pages: {
     signIn: "/admin/login",
   },

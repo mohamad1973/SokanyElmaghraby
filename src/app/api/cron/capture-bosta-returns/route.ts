@@ -3,14 +3,10 @@ import { NextResponse } from "next/server";
 import { captureBostaHeadingReturns } from "@/lib/cs/bosta-return-capture";
 import { isDatabaseConfigured } from "@/lib/db";
 
+import { authorizeCronRequest } from "@/lib/runtime-security";
+
 function authorize(request: Request) {
-  const secret = process.env.CRON_SECRET;
-  if (!secret) {
-    const isVercelCron = request.headers.get("x-vercel-cron") === "1";
-    return isVercelCron || process.env.NODE_ENV !== "production";
-  }
-  const auth = request.headers.get("authorization");
-  return auth === `Bearer ${secret}`;
+  return authorizeCronRequest(request);
 }
 
 export async function GET(request: Request) {

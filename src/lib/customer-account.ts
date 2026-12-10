@@ -9,7 +9,9 @@ import { mapOrder, type AdminOrder } from "./orders";
 const siteUrl = process.env.WOOCOMMERCE_STORE_URL || "https://sokany-eg.com";
 const consumerKey = process.env.WOOCOMMERCE_CONSUMER_KEY;
 const consumerSecret = process.env.WOOCOMMERCE_CONSUMER_SECRET;
-const sessionSecret = process.env.NEXTAUTH_SECRET || "sokany-local-dev-secret-change-before-production";
+import { getNextAuthSecret } from "@/lib/runtime-security";
+
+const sessionSecret = getNextAuthSecret();
 const customerSessionCookie = "sokany_customer_session";
 
 type WooCustomer = {
