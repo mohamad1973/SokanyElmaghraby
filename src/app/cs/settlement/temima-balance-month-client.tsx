@@ -9,6 +9,8 @@ type DayRow = {
   weekday: string;
   issued: number;
   deposit: number;
+  cashDeposit?: number;
+  approvedDiscount?: number;
   net: number;
   cash: number;
   returned: number;
@@ -29,6 +31,8 @@ type Period = {
   openingBalance: number;
   issuedTotal: number;
   depositTotal: number;
+  cashDepositTotal?: number;
+  approvedDiscountTotal?: number;
   netIssuedTotal: number;
   shippingFeeTotal: number;
   cashSettledTotal: number;
@@ -55,6 +59,8 @@ type Statement = {
     openingBalance: number;
     issuedTotal: number;
     depositTotal: number;
+    cashDepositTotal?: number;
+    approvedDiscountTotal?: number;
     netIssuedTotal: number;
     shippingFeeTotal: number;
     cashSettledTotal: number;
@@ -201,9 +207,10 @@ export function TemimaBalanceMonthClient() {
           <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
             {[
               ["رصيد أول المدة", data.summary.openingBalance],
-              ["بضاعة صادرة", data.summary.issuedTotal],
-              ["ديبوزت وفوري", data.summary.depositTotal],
-              ["الصافي", data.summary.netIssuedTotal],
+              ["صادر (قبل الخصم)", data.summary.issuedTotal],
+              ["ديبوزت / فوري", data.summary.cashDepositTotal ?? 0],
+              ["خصم معتمد", data.summary.approvedDiscountTotal ?? 0],
+              ["متبقي التحصيل", data.summary.netIssuedTotal],
               ["سداد", data.summary.cashSettledTotal],
               ["مرتجع مستلم", data.summary.returnedTotal],
               ["رصيد آخر المدة", data.summary.closingBalance],
@@ -254,9 +261,10 @@ export function TemimaBalanceMonthClient() {
               <div className="grid gap-2 sm:grid-cols-4">
                 {[
                   ["أول المدة", period.openingBalance],
-                  ["الصادر", period.issuedTotal],
-                  ["الديبوزت", period.depositTotal],
-                  ["الصافي", period.netIssuedTotal],
+                  ["صادر (قبل الخصم)", period.issuedTotal],
+                  ["ديبوزت / فوري", period.cashDepositTotal ?? 0],
+                  ["خصم معتمد", period.approvedDiscountTotal ?? 0],
+                  ["متبقي التحصيل", period.netIssuedTotal],
                   ["السداد", period.cashSettledTotal],
                   ["المرتجع", period.returnedTotal],
                   ["آخر المدة", period.closingBalance],
@@ -272,7 +280,7 @@ export function TemimaBalanceMonthClient() {
                 <table className="min-w-full border-collapse text-xs font-bold text-[#14213D]">
                   <thead>
                     <tr className="bg-[#F5F5F0]">
-                      {["اليوم", "صادر", "ديبوزت", "صافي", "سداد", "مرتجع", "شيت", "تم بنجاح", "رفض", "لم يحسم"].map((head) => (
+                      {["اليوم", "صادر", "ديبوزت", "خصم معتمد", "صافي", "سداد", "مرتجع", "شيت", "تم بنجاح", "رفض", "لم يحسم"].map((head) => (
                         <th key={head} className="border border-black/10 px-2 py-2 text-right">
                           {head}
                         </th>
@@ -286,7 +294,8 @@ export function TemimaBalanceMonthClient() {
                           {day.weekday} {day.ymd}
                         </td>
                         <td className="border border-black/10 px-2 py-1.5">{egp(day.issued)}</td>
-                        <td className="border border-black/10 px-2 py-1.5">{egp(day.deposit)}</td>
+                        <td className="border border-black/10 px-2 py-1.5">{egp(day.cashDeposit ?? 0)}</td>
+                        <td className="border border-black/10 px-2 py-1.5">{egp(day.approvedDiscount ?? 0)}</td>
                         <td className="border border-black/10 px-2 py-1.5">{egp(day.net)}</td>
                         <td className="border border-black/10 px-2 py-1.5">{egp(day.cash)}</td>
                         <td className="border border-black/10 px-2 py-1.5">{egp(day.returned)}</td>
@@ -298,6 +307,9 @@ export function TemimaBalanceMonthClient() {
                     ))}
                   </tbody>
                 </table>
+                <p className="mt-2 text-[11px] font-bold text-[#14213D]/60">
+                  صافي = صادر − ديبوزت − خصم معتمد · قيمة شيت اليوم = مجموع الصافي (مش مجموع الصادر).
+                </p>
               </div>
             </section>
           ))}

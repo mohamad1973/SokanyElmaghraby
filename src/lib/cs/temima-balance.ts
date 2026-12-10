@@ -1,12 +1,7 @@
 import "server-only";
 
 import { ensureCsTables } from "@/lib/cs/agents";
-import {
-  cairoTodayYmd,
-  hasWaybillTotal,
-  parseMoneyAmount,
-  waybillOrSettlementCollectSplit,
-} from "@/lib/cs/order-window";
+import { cairoTodayYmd, waybillOrSettlementCollectSplit } from "@/lib/cs/order-window";
 import {
   addTemimaBalanceDays,
   isTemimaBalanceMonthOpeningPeriod,
@@ -14,10 +9,19 @@ import {
   nextTemimaBalancePeriodBounds,
   resolveTemimaBalancePeriodBounds,
 } from "@/lib/cs/temima-balance-period";
+import {
+  balanceDepositOf,
+  preDiscountGoodsOf,
+  splitPrepaidForDisplay,
+  temimaApprovedDiscountOf,
+  temimaIssueNet,
+} from "@/lib/cs/temima-money-display";
 import { sayedSheetDayMap } from "@/lib/cs/temima-sheet-edits";
 import { TEMIMA_COMPANY } from "@/lib/cs/temima-settlement";
 import { temimaShippingLabel } from "@/lib/cs/temima-shipping-label";
 import { getPrismaClient } from "@/lib/db";
+
+export { temimaApprovedDiscountOf, temimaIssueNet } from "@/lib/cs/temima-money-display";
 
 export const TEMIMA_SHIPPING_FEE = 75;
 export const TEMIMA_SHIPPING_FEE_LARGE = 100;
@@ -151,58 +155,6 @@ export type TemimaIssueCollect = {
   disposition: string;
 };
 
-type TemimaDiscountRow = {
-  customerSnapshot: unknown;
-  depositAmount: unknown;
-  depositPaid: boolean | null;
-  depositApprovalStatus?: string | null;
-  orderTotalDelta?: unknown;
-  discountApprovalStatus?: string | null;
-  settlementDepositOverride?: unknown;
-};
-
-export function temimaApprovedDiscountOf(row: {
-  orderTotalDelta?: unknown;
-  discountApprovalStatus?: string | null;
-}) {
-  const approved = String(row.discountApprovalStatus || "").toLowerCase() === "approved";
-  const delta = Number(row.orderTotalDelta);
-  if (!approved || !Number.isFinite(delta) || delta >= 0) return 0;
-  return money(Math.abs(delta));
-}
-
-/** True when collect goods already sit after the approved discount. */
-function collectAlreadyPostDiscount(row: TemimaDiscountRow, post: number, discount: number) {
-  const snap = (row.customerSnapshot || {}) as {
-    waybillTotal?: unknown;
-    wooTotal?: unknown;
-    total?: unknown;
-  };
-  // No waybill: the sheet split applies the approved delta itself.
-  if (!hasWaybillTotal(snap)) return true;
-  const waybill = parseMoneyAmount(snap.waybillTotal);
-  const woo = parseMoneyAmount(snap.wooTotal ?? snap.total);
-  if (waybill === 0 && discount > 0 && (post <= 0.02 || (woo > 0 && discount + 0.02 >= woo))) return true;
-  if (woo > 0 && waybill + 0.02 < woo) return true;
-  // Waybill still at the original order value: goodsValueOf did not subtract the discount.
-  return false;
-}
-
-function preDiscountGoodsOf(row: TemimaDiscountRow) {
-  const post = goodsValueOf(row);
-  const discount = temimaApprovedDiscountOf(row);
-  if (discount <= 0) return post;
-  if (!collectAlreadyPostDiscount(row, post, discount)) return post;
-  const restored = money(post + discount);
-  const snap = (row.customerSnapshot || {}) as { wooTotal?: unknown; total?: unknown };
-  const woo = parseMoneyAmount(snap.wooTotal ?? snap.total);
-  return money(Math.max(restored, woo > 0 ? woo : 0));
-}
-
-function balanceDepositOf(baseDeposit: number, discount: number, issued: number) {
-  return Math.min(Math.max(0, money(issued)), Math.max(0, money(baseDeposit) + Math.max(0, money(discount))));
-}
-
 async function settlementDepositOverrides(ids: number[]) {
   const prisma = getPrismaClient();
   const map = new Map<number, number | null>();
@@ -292,10 +244,6 @@ export async function temimaIssueCollectByConfirmation(ids: number[]) {
     });
   }
   return map;
-}
-
-export function temimaIssueNet(amount: number, deposit: number) {
-  return Math.max(0, money(amount) - Math.min(money(amount), Math.max(0, money(deposit))));
 }
 
 async function temimaSheetDayMapForRange(from: string, to: string) {
@@ -412,32 +360,6 @@ export async function listTemimaShippingConfirmRows() {
     });
   }
   return { ok: true as const, rows };
-}
-
-function goodsValueOf(row: {
-  customerSnapshot: unknown;
-  depositAmount: unknown;
-  depositPaid: boolean | null;
-  depositApprovalStatus?: string | null;
-  orderTotalDelta?: unknown;
-  discountApprovalStatus?: string | null;
-  settlementDepositOverride?: unknown;
-}) {
-  const override =
-    row.settlementDepositOverride == null ? null : Number(row.settlementDepositOverride);
-  const split = waybillOrSettlementCollectSplit({
-    customerSnapshot: row.customerSnapshot,
-    depositAmount: row.depositAmount,
-    depositPaid: row.depositPaid,
-    depositApprovalStatus: row.depositApprovalStatus,
-    orderTotalDelta: row.orderTotalDelta,
-    discountApprovalStatus: row.discountApprovalStatus,
-    settlementDepositOverride:
-      override != null && Number.isFinite(override) ? override : null,
-    keepCancelledValue: true,
-    freshPaymentState: true,
-  });
-  return money(split.deposit + split.net);
 }
 
 async function findWeekByStart(sundayYmd: string) {
@@ -1120,7 +1042,12 @@ export type TemimaBalanceIssueRow = {
   wooOrderNumber: string;
   sheetDay: string;
   amount: number;
+  /** Merged prepaid (cash/fawry + approved discount) — unchanged ledger meaning. */
   depositAmount: number;
+  /** Display-only: cash/fawry portion of depositAmount. */
+  cashDepositAmount: number;
+  /** Display-only: approved discount portion of depositAmount. */
+  approvedDiscountAmount: number;
   netAmount: number;
   returnedAmount: number;
   openAmount: number;
@@ -1211,6 +1138,8 @@ export async function loadTemimaBalanceWeek(weekStartInput?: string) {
   );
 
   let depositTotal = 0;
+  let cashDepositTotal = 0;
+  let approvedDiscountTotal = 0;
   const issueRows: TemimaBalanceIssueRow[] = issues
     .map((m) => {
       const returnedAmount = m.confirmationId ? money(returnsByConf.get(m.confirmationId) || 0) : 0;
@@ -1219,9 +1148,12 @@ export async function loadTemimaBalanceWeek(weekStartInput?: string) {
       const depositAmount = m.confirmationId
         ? Math.min(amount, Math.max(0, collected?.deposit || 0))
         : 0;
+      const parts = splitPrepaidForDisplay(depositAmount, collected?.discount || 0);
       const netAmount = temimaIssueNet(amount, depositAmount);
       const shipping = temimaShippingKind(Boolean(collected?.isLarge && collected.disposition === "collect"));
       depositTotal = money(depositTotal + depositAmount);
+      cashDepositTotal = money(cashDepositTotal + parts.cashDeposit);
+      approvedDiscountTotal = money(approvedDiscountTotal + parts.approvedDiscount);
       return {
         id: m.id,
         confirmationId: m.confirmationId,
@@ -1229,6 +1161,8 @@ export async function loadTemimaBalanceWeek(weekStartInput?: string) {
         sheetDay: String(m.sheetDay || ""),
         amount,
         depositAmount,
+        cashDepositAmount: parts.cashDeposit,
+        approvedDiscountAmount: parts.approvedDiscount,
         netAmount,
         returnedAmount,
         openAmount: Math.max(0, money(netAmount - returnedAmount)),
@@ -1258,6 +1192,8 @@ export async function loadTemimaBalanceWeek(weekStartInput?: string) {
       openingBalance: money(h.openingBalance),
       issuedTotal: money(h.issuedTotal),
       depositTotal,
+      cashDepositTotal,
+      approvedDiscountTotal,
       netIssuedTotal: money(Math.max(0, money(h.issuedTotal) - depositTotal)),
       shippingFeeTotal,
       cashSettledTotal: money(h.cashSettledTotal),

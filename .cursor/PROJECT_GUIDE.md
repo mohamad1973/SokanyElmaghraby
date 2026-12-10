@@ -538,6 +538,7 @@
 
 | الموضوع | ماذا فُعل | Commit / ملفات |
 |---------|-----------|----------------|
+| توحيد عرض تميمة شيت/تقفيل | عرض صادر/ديبوزت/خصم معتمد/صافي موحّد؛ قيمة اليوم = مجموع الصافي؛ فصل الخصم عن الديبوزت في العرض فقط بدون تغيير أرقام الدفتر | `temima-money-display.ts`, `temima-balance*.ts(x)`, `cs-queue-client.tsx` |
 | إقفال v1.0.0 + تأمين أمني | fail-closed لأسرار الإنتاج؛ وقف إعادة كتابة باسورد bootstrap؛ منع SVG؛ تأمين رفع البائع؛ security headers؛ rate limit على auth/OTP/contact/register/upload؛ scrub كلمات المرور من الدليل؛ وسم `v1.0.0` + قاعدة post-v1 | `runtime-security.ts`, `auth.ts`, `agents.ts`, webhooks/cron/fawry, `vercel.json`, `post-v1-change-control.mdc` |
 | إصلاح ظهور الرقم الإضافي | توسيع استخراج `phone2` من أي ميتا EG-mobile ≠ الأساسي؛ hydrate من Woo عند فتح التأكيد؛ رأس الكول شيت يعرض الرقمين؛ تميمة/مندوب يعرضان ويبحثان بالرقمين | `orders.ts`, `confirmations.ts`, `call-sheet.tsx`, `temima-settlement*`, `courier-dispatch.ts` |
 | رقم تليفون إضافي من التشيك أوت | قراءة رقم اختياري من ميتا Woo إلى `phone2` في الـ snapshot؛ يظهر تلقائيًا في الكول شيت والطابور؛ البحث بنفس قواعد الرقم الأساسي | `orders.ts`, `confirmations.ts`, `call-sheet.tsx`, `cs-queue-client.tsx` |

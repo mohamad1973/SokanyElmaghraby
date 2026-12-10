@@ -1010,6 +1010,8 @@ export function serializeCsQueueItem(row: {
   depositPaidAt?: Date | string | null;
   depositProofUrl?: string | null;
   depositApprovalStatus?: string | null;
+  orderTotalDelta?: unknown;
+  discountApprovalStatus?: string | null;
   handedToCarrier?: boolean | null;
   handedToCarrierAt?: Date | string | null;
   deliveredToCustomer?: boolean | null;
@@ -1123,6 +1125,15 @@ export function serializeCsQueueItem(row: {
     depositProofUrl: row.depositProofUrl ? String(row.depositProofUrl) : null,
     depositApprovalStatus: (() => {
       const s = String(row.depositApprovalStatus || "").trim().toLowerCase();
+      if (s === "pending" || s === "approved" || s === "rejected") return s;
+      return "none";
+    })(),
+    orderTotalDelta: (() => {
+      const n = Number(row.orderTotalDelta);
+      return Number.isFinite(n) ? n : null;
+    })(),
+    discountApprovalStatus: (() => {
+      const s = String(row.discountApprovalStatus || "").trim().toLowerCase();
       if (s === "pending" || s === "approved" || s === "rejected") return s;
       return "none";
     })(),

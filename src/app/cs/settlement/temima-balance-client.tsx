@@ -13,6 +13,8 @@ type Week = {
   openingBalance: number;
   issuedTotal: number;
   depositTotal: number;
+  cashDepositTotal?: number;
+  approvedDiscountTotal?: number;
   netIssuedTotal: number;
   shippingFeeTotal: number;
   cashSettledTotal: number;
@@ -30,6 +32,8 @@ type Issue = {
   sheetDay: string;
   amount: number;
   depositAmount: number;
+  cashDepositAmount?: number;
+  approvedDiscountAmount?: number;
   netAmount: number;
   returnedAmount: number;
   openAmount: number;
@@ -173,7 +177,7 @@ export function TemimaBalanceClient() {
         <div>
           <h1 className="text-2xl font-extrabold text-[#14213D]">رصيد تميمة</h1>
           <p className="mt-1 text-sm font-bold text-[#14213D]/70">
-            حساب عميل أسبوعي موازٍ للتصفية: صافي الصادر بعد الديبوزت والفوري − سداد − مرتجع مستلم = رصيد آخر المدة.
+            حساب عميل أسبوعي موازٍ للتصفية: متبقي التحصيل = الصادر − ديبوزت/فوري − خصم معتمد، ثم − سداد − مرتجع = رصيد آخر المدة.
             {canEdit ? "" : " العرض للاطلاع فقط."}
           </p>
         </div>
@@ -248,9 +252,10 @@ export function TemimaBalanceClient() {
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
           {[
             ["رصيد أول المدة", week.openingBalance],
-            ["بضاعة مصدَّرة", week.issuedTotal],
-            ["ديبوزت وفوري", week.depositTotal],
-            ["الصافي", week.netIssuedTotal],
+            ["صادر (قبل الخصم)", week.issuedTotal],
+            ["ديبوزت / فوري", week.cashDepositTotal ?? Math.max(0, week.depositTotal - (week.approvedDiscountTotal || 0))],
+            ["خصم معتمد", week.approvedDiscountTotal || 0],
+            ["متبقي التحصيل", week.netIssuedTotal],
             ["مصروف الشحن", week.shippingFeeTotal],
             ["سداد نقدي", week.cashSettledTotal],
             ["مرتجع مستلم", week.returnedTotal],
@@ -452,6 +457,9 @@ export function TemimaBalanceClient() {
       <section className="overflow-x-auto rounded-2xl bg-white shadow ring-1 ring-[#14213D]/10">
         <div className="border-b border-[#14213D]/10 px-4 py-3">
           <h2 className="text-sm font-extrabold text-[#14213D]">بضاعة مصدَّرة من شيت سيد ({issues.length})</h2>
+          <p className="mt-1 text-xs font-bold text-[#14213D]/60">
+            متبقي التحصيل = الصادر − الديبوزت/فوري − الخصم المعتمد (نفس أرقام الدفتر؛ العرض مفصول للتوضيح).
+          </p>
         </div>
         <table className="min-w-full text-sm">
           <thead className="bg-[#F5F5F0] text-xs font-extrabold text-[#14213D]">
@@ -460,6 +468,7 @@ export function TemimaBalanceClient() {
               <th className="px-3 py-2 text-right">أوردر</th>
               <th className="px-3 py-2 text-right">صادر</th>
               <th className="px-3 py-2 text-right">ديبوزت</th>
+              <th className="px-3 py-2 text-right">خصم معتمد</th>
               <th className="px-3 py-2 text-right">صافي</th>
               <th className="px-3 py-2 text-right">نوع الشحن</th>
               <th className="px-3 py-2 text-right">مرتجع مربوط</th>
@@ -480,7 +489,8 @@ export function TemimaBalanceClient() {
                   )}
                 </td>
                 <td className="px-3 py-2 tabular-nums">{egp(row.amount)}</td>
-                <td className="px-3 py-2 tabular-nums">{egp(row.depositAmount)}</td>
+                <td className="px-3 py-2 tabular-nums">{egp(row.cashDepositAmount ?? 0)}</td>
+                <td className="px-3 py-2 tabular-nums">{egp(row.approvedDiscountAmount ?? 0)}</td>
                 <td className="px-3 py-2 tabular-nums">{egp(row.netAmount)}</td>
                 <td className="px-3 py-2">{row.shippingLabel || "شحن عادي"}</td>
                 <td className="px-3 py-2 tabular-nums">{egp(row.returnedAmount)}</td>
@@ -489,7 +499,7 @@ export function TemimaBalanceClient() {
             ))}
             {!issues.length ? (
               <tr>
-                <td colSpan={8} className="px-3 py-6 text-center text-[#14213D]/50">
+                <td colSpan={9} className="px-3 py-6 text-center text-[#14213D]/50">
                   مفيش بضاعة مصدَّرة في الأسبوع — جرّب مزامنة الشيت.
                 </td>
               </tr>

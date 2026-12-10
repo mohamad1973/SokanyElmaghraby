@@ -7,6 +7,7 @@ import {
   temimaIssueNet,
   temimaShippingFeeOf,
 } from "@/lib/cs/temima-balance";
+import { splitPrepaidForDisplay } from "@/lib/cs/temima-money-display";
 import {
   addTemimaBalanceDays,
   isTemimaBalanceYmd,
@@ -22,7 +23,12 @@ export type TemimaMonthDayRow = {
   ymd: string;
   weekday: string;
   issued: number;
+  /** Merged prepaid (unchanged). */
   deposit: number;
+  /** Display-only cash/fawry portion. */
+  cashDeposit: number;
+  /** Display-only approved discount portion. */
+  approvedDiscount: number;
   net: number;
   cash: number;
   returned: number;
@@ -43,6 +49,8 @@ export type TemimaMonthPeriod = {
   openingBalance: number;
   issuedTotal: number;
   depositTotal: number;
+  cashDepositTotal: number;
+  approvedDiscountTotal: number;
   netIssuedTotal: number;
   shippingFeeTotal: number;
   cashSettledTotal: number;
@@ -70,6 +78,8 @@ export type TemimaMonthStatement = {
     openingBalance: number;
     issuedTotal: number;
     depositTotal: number;
+    cashDepositTotal: number;
+    approvedDiscountTotal: number;
     netIssuedTotal: number;
     shippingFeeTotal: number;
     cashSettledTotal: number;
@@ -158,6 +168,8 @@ function emptyDay(ymd: string): TemimaMonthDayRow {
     weekday: weekdayLabel(ymd),
     issued: 0,
     deposit: 0,
+    cashDeposit: 0,
+    approvedDiscount: 0,
     net: 0,
     cash: 0,
     returned: 0,
@@ -276,10 +288,13 @@ export async function loadTemimaBalanceMonth(monthInput?: string): Promise<Temim
       const day = placeDay(String(move.sheetDay || ""), period.sunday, period.saturday, period.sunday);
       const row = dayMap.get(day);
       if (!row) continue;
-      const rawDeposit = move.confirmationId ? issueCollect.get(Number(move.confirmationId))?.deposit || 0 : 0;
-      const deposit = Math.min(amount, Math.max(0, money(rawDeposit)));
+      const collected = move.confirmationId ? issueCollect.get(Number(move.confirmationId)) : undefined;
+      const deposit = Math.min(amount, Math.max(0, money(collected?.deposit || 0)));
+      const parts = splitPrepaidForDisplay(deposit, collected?.discount || 0);
       row.issued = money(row.issued + amount);
       row.deposit = money(row.deposit + deposit);
+      row.cashDeposit = money(row.cashDeposit + parts.cashDeposit);
+      row.approvedDiscount = money(row.approvedDiscount + parts.approvedDiscount);
       row.net = money(row.net + temimaIssueNet(amount, deposit));
       row.issueCount += 1;
       depositByWeek.set(Number(move.weekId), money((depositByWeek.get(Number(move.weekId)) || 0) + deposit));
@@ -482,6 +497,8 @@ export async function loadTemimaBalanceMonth(monthInput?: string): Promise<Temim
     const depositTotal = week
       ? money(depositByWeek.get(Number(week.id)) || 0)
       : money(days.reduce((sum, day) => sum + day.deposit, 0));
+    const cashDepositTotal = money(days.reduce((sum, day) => sum + day.cashDeposit, 0));
+    const approvedDiscountTotal = money(days.reduce((sum, day) => sum + day.approvedDiscount, 0));
     return {
       index: index + 1,
       from: meta.from,
@@ -489,6 +506,8 @@ export async function loadTemimaBalanceMonth(monthInput?: string): Promise<Temim
       openingBalance: week ? money(week.openingBalance) : 0,
       issuedTotal,
       depositTotal,
+      cashDepositTotal,
+      approvedDiscountTotal,
       netIssuedTotal: money(Math.max(0, issuedTotal - depositTotal)),
       shippingFeeTotal: money(days.reduce((sum, day) => sum + day.shippingFee, 0)),
       cashSettledTotal: week ? money(week.cashSettledTotal) : 0,
@@ -501,6 +520,8 @@ export async function loadTemimaBalanceMonth(monthInput?: string): Promise<Temim
 
   const issuedTotal = money(periods.reduce((sum, period) => sum + period.issuedTotal, 0));
   const depositTotal = money(periods.reduce((sum, period) => sum + period.depositTotal, 0));
+  const cashDepositTotal = money(periods.reduce((sum, period) => sum + period.cashDepositTotal, 0));
+  const approvedDiscountTotal = money(periods.reduce((sum, period) => sum + period.approvedDiscountTotal, 0));
   const netIssuedTotal = money(periods.reduce((sum, period) => sum + period.netIssuedTotal, 0));
   const shippingFeeTotal = money(periods.reduce((sum, period) => sum + period.shippingFeeTotal, 0));
   const cashSettledTotal = money(periods.reduce((sum, period) => sum + period.cashSettledTotal, 0));
@@ -525,6 +546,8 @@ export async function loadTemimaBalanceMonth(monthInput?: string): Promise<Temim
       openingBalance: periods[0]?.openingBalance ?? 0,
       issuedTotal,
       depositTotal,
+      cashDepositTotal,
+      approvedDiscountTotal,
       netIssuedTotal,
       shippingFeeTotal,
       cashSettledTotal,

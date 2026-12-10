@@ -29,6 +29,7 @@ import {
   type TemimaCutoff,
   type TemimaSheetEdit,
 } from "@/lib/cs/temima-sheet";
+import { temimaDisplayMoneyOf } from "@/lib/cs/temima-money-display";
 
 export type CsQueueItem = {
   id: number;
@@ -53,6 +54,8 @@ export type CsQueueItem = {
   depositAmount?: number | null;
   depositPaid?: boolean;
   depositApprovalStatus?: string | null;
+  orderTotalDelta?: number | null;
+  discountApprovalStatus?: string | null;
   invoiceNumber?: string | null;
   invoiceNumberAt?: string | null;
   bostaStatus?: string | null;
@@ -180,9 +183,20 @@ function sheetDepositNet(item: CsQueueItem) {
   });
 }
 
+function temimaSheetMoney(item: CsQueueItem) {
+  return temimaDisplayMoneyOf({
+    customerSnapshot: item.customerSnapshot,
+    depositAmount: item.depositAmount,
+    depositPaid: item.depositPaid,
+    depositApprovalStatus: item.depositApprovalStatus,
+    orderTotalDelta: item.orderTotalDelta,
+    discountApprovalStatus: item.discountApprovalStatus,
+  });
+}
+
 function temimaMoney(item: CsQueueItem) {
-  const split = sheetDepositNet(item);
-  return { paid: split.deposit, remainder: split.net };
+  const money = temimaSheetMoney(item);
+  return { paid: money.prepaidTotal, remainder: money.net };
 }
 
 function parseOrderTotal(value: string | null | undefined, kind?: string | null) {
@@ -1795,7 +1809,7 @@ export function CsQueueClient({
     return map;
   }, [items]);
   const sheetDayTotal = isCourierSupervisor
-    ? filtered.reduce((sum, item) => sum + parseOrderTotal(item.customerSnapshot?.total, item.fulfillmentKind), 0)
+    ? filtered.reduce((sum, item) => sum + temimaSheetMoney(item).net, 0)
     : 0;
 
   function rememberEdits(next: TemimaSheetEdit[]) {
@@ -1971,7 +1985,7 @@ export function CsQueueClient({
             </p>
             {isCourierSupervisor ? (
               <p className="shrink-0 text-[#14213D]">
-                {sheetDay ? "قيمة اليوم" : "إجمالي القيمة"}:{" "}
+                {sheetDay ? "قيمة اليوم (صافي)" : "إجمالي الصافي"}:{" "}
                 <span className="rounded bg-[#14213D] px-2 py-0.5 text-[#FCA311]">
                   {sheetDayTotal.toLocaleString("ar-EG")} ج.م
                 </span>
@@ -2892,9 +2906,15 @@ export function CsQueueClient({
                       </span>
                     ) : null}
                     {isCourierSupervisor ? (
-                      <span className="w-fit rounded bg-[#FCA311]/30 px-1.5 py-0.5 text-[10px] font-extrabold text-[#14213D]">
-                        تم تحصيل {temimaMoney(item).paid.toLocaleString("ar-EG")} · باقي {temimaMoney(item).remainder.toLocaleString("ar-EG")}
-                      </span>
+                      (() => {
+                        const m = temimaSheetMoney(item);
+                        return (
+                          <span className="w-fit rounded bg-[#FCA311]/30 px-1.5 py-0.5 text-[10px] font-extrabold text-[#14213D]">
+                            صادر {m.issued.toLocaleString("ar-EG")} · ديبوزت {m.cashDeposit.toLocaleString("ar-EG")} · خصم{" "}
+                            {m.approvedDiscount.toLocaleString("ar-EG")} · صافي {m.net.toLocaleString("ar-EG")}
+                          </span>
+                        );
+                      })()
                     ) : null}
                     {isCourierSupervisor ? (
                       <span className="w-fit rounded bg-[#14213D] px-1.5 py-0.5 text-[10px] font-extrabold text-[#FCA311]">
@@ -3170,19 +3190,21 @@ export function CsQueueClient({
           <table className="w-full border-collapse text-[10px]">
             <thead>
               <tr>
-                {["مسلسل", "الرقم", "الاسم", "الموبايل", "العنوان", "المنتجات", "عدد القطع", "رقم الفاتورة", "ديبوزت", "الصافي"].map(
-                  (h) => (
-                    <th key={h} className="border border-black px-1 py-1 text-right">
-                      {h}
-                    </th>
-                  ),
-                )}
+                {(printMode === "bosta_sheet"
+                  ? ["مسلسل", "الرقم", "الاسم", "الموبايل", "العنوان", "المنتجات", "عدد القطع", "رقم الفاتورة", "ديبوزت", "الصافي"]
+                  : ["مسلسل", "الرقم", "الاسم", "الموبايل", "العنوان", "المنتجات", "عدد القطع", "رقم الفاتورة", "صادر", "ديبوزت", "خصم معتمد", "الصافي"]
+                ).map((h) => (
+                  <th key={h} className="border border-black px-1 py-1 text-right">
+                    {h}
+                  </th>
+                ))}
               </tr>
             </thead>
             <tbody>
               {printRows.map((item, index) => {
                 const dup = dupMeta.get(item.id);
-                const money = sheetDepositNet(item);
+                const money = printMode === "bosta_sheet" ? sheetDepositNet(item) : null;
+                const temima = printMode === "bosta_sheet" ? null : temimaSheetMoney(item);
                 return (
                   <tr key={item.id} className={dup ? dup.colorClass : undefined}>
                     <td className="border border-black px-1 py-1 text-center">{item.sheetSerial && item.sheetSerial > 0 ? item.sheetSerial : index + 1}</td>
@@ -3203,8 +3225,19 @@ export function CsQueueClient({
                     <td className="border border-black px-1 py-1" dir="ltr">
                       {item.invoiceNumber || ""}
                     </td>
-                    <td className="border border-black px-1 py-1">{money.deposit ? money.deposit : ""}</td>
-                    <td className="border border-black px-1 py-1">{money.net}</td>
+                    {printMode === "bosta_sheet" ? (
+                      <>
+                        <td className="border border-black px-1 py-1">{money?.deposit ? money.deposit : ""}</td>
+                        <td className="border border-black px-1 py-1">{money?.net}</td>
+                      </>
+                    ) : (
+                      <>
+                        <td className="border border-black px-1 py-1">{temima?.issued || ""}</td>
+                        <td className="border border-black px-1 py-1">{temima?.cashDeposit ? temima.cashDeposit : ""}</td>
+                        <td className="border border-black px-1 py-1">{temima?.approvedDiscount ? temima.approvedDiscount : ""}</td>
+                        <td className="border border-black px-1 py-1">{temima?.net}</td>
+                      </>
+                    )}
                   </tr>
                 );
               })}
@@ -3214,12 +3247,31 @@ export function CsQueueClient({
                 <td className="border border-black px-1 py-1 font-bold" colSpan={8}>
                   المجموع
                 </td>
-                <td className="border border-black px-1 py-1 font-bold">
-                  {printRows.reduce((sum, row) => sum + sheetDepositNet(row).deposit, 0).toLocaleString("ar-EG")}
-                </td>
-                <td className="border border-black px-1 py-1 font-bold">
-                  {printRows.reduce((sum, row) => sum + sheetDepositNet(row).net, 0).toLocaleString("ar-EG")}
-                </td>
+                {printMode === "bosta_sheet" ? (
+                  <>
+                    <td className="border border-black px-1 py-1 font-bold">
+                      {printRows.reduce((sum, row) => sum + sheetDepositNet(row).deposit, 0).toLocaleString("ar-EG")}
+                    </td>
+                    <td className="border border-black px-1 py-1 font-bold">
+                      {printRows.reduce((sum, row) => sum + sheetDepositNet(row).net, 0).toLocaleString("ar-EG")}
+                    </td>
+                  </>
+                ) : (
+                  <>
+                    <td className="border border-black px-1 py-1 font-bold">
+                      {printRows.reduce((sum, row) => sum + temimaSheetMoney(row).issued, 0).toLocaleString("ar-EG")}
+                    </td>
+                    <td className="border border-black px-1 py-1 font-bold">
+                      {printRows.reduce((sum, row) => sum + temimaSheetMoney(row).cashDeposit, 0).toLocaleString("ar-EG")}
+                    </td>
+                    <td className="border border-black px-1 py-1 font-bold">
+                      {printRows.reduce((sum, row) => sum + temimaSheetMoney(row).approvedDiscount, 0).toLocaleString("ar-EG")}
+                    </td>
+                    <td className="border border-black px-1 py-1 font-bold">
+                      {printRows.reduce((sum, row) => sum + temimaSheetMoney(row).net, 0).toLocaleString("ar-EG")}
+                    </td>
+                  </>
+                )}
               </tr>
             </tfoot>
           </table>
