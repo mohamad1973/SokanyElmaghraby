@@ -148,34 +148,43 @@ export async function refreshTemimaBalanceLedger() {
   await rebuildTemimaBalanceCarry();
 }
 
-/** Drop issue rows for confirmations no longer on the Sayed sheet (e.g. after exclude). */
-export async function removeTemimaBalanceIssueForConfirmation(
-  confirmationId: number,
-  sheetDay?: string,
-) {
+/** Drop all issue rows for a confirmation (ignore sheetDay mismatches / orphans). */
+export async function removeTemimaBalanceIssueForConfirmation(confirmationId: number, _sheetDay?: string) {
   const prisma = getPrismaClient();
   if (!prisma || !Number.isInteger(confirmationId) || confirmationId <= 0) {
     return { ok: false as const, message: "أوردر غير صالح.", removed: 0 };
   }
   await ensureTemimaBalanceTables();
-  const rows = sheetDay && isYmd(sheetDay)
-    ? await prisma.$queryRawUnsafe<Array<{ id: number; weekId: number }>>(
-        `SELECT id, weekId FROM CsTemimaBalanceMovement
-         WHERE kind = 'issue' AND confirmationId = ? AND sheetDay = ?`,
-        confirmationId,
-        sheetDay,
-      )
-    : await prisma.$queryRawUnsafe<Array<{ id: number; weekId: number }>>(
-        `SELECT id, weekId FROM CsTemimaBalanceMovement
-         WHERE kind = 'issue' AND confirmationId = ?`,
-        confirmationId,
-      );
+  const rows = await prisma.$queryRawUnsafe<Array<{ id: number; weekId: number }>>(
+    `SELECT id, weekId FROM CsTemimaBalanceMovement
+     WHERE kind = 'issue' AND confirmationId = ?`,
+    confirmationId,
+  );
   if (!rows.length) return { ok: true as const, removed: 0 };
   for (const row of rows) {
     await prisma.$executeRawUnsafe(`DELETE FROM CsTemimaBalanceMovement WHERE id = ? AND kind = 'issue'`, row.id);
   }
   await rebuildTemimaBalanceCarry();
   return { ok: true as const, removed: rows.length };
+}
+
+/** Cheap exclude keys `confirmationId:dayYmd` for filtering ledger sums without sheet maps. */
+export async function loadExcludedTemimaSheetKeys(from: string, to: string) {
+  const prisma = getPrismaClient();
+  const keys = new Set<string>();
+  if (!prisma || !isYmd(from) || !isYmd(to) || from > to) return keys;
+  const rows = await prisma.$queryRawUnsafe<Array<{ confirmationId: number; dayYmd: string }>>(
+    `SELECT confirmationId, dayYmd FROM CsTemimaSheetEdit
+     WHERE kind = 'exclude' AND dayYmd >= ? AND dayYmd <= ?`,
+    from,
+    to,
+  );
+  for (const row of rows) {
+    const id = Number(row.confirmationId || 0);
+    const day = ymdText(row.dayYmd);
+    if (id > 0 && day) keys.add(`${id}:${day}`);
+  }
+  return keys;
 }
 
 /** Remove issue rows that still sit on a day marked exclude on the Sayed sheet. */
@@ -186,8 +195,8 @@ async function pruneExcludedTemimaBalanceIssues() {
     DELETE m FROM CsTemimaBalanceMovement m
     INNER JOIN CsTemimaSheetEdit e
       ON e.confirmationId = m.confirmationId
-     AND e.dayYmd = m.sheetDay
      AND e.kind = 'exclude'
+     AND (e.dayYmd = m.sheetDay OR m.sheetDay IS NULL OR m.sheetDay = '')
     WHERE m.kind = 'issue'
   `);
   return Number(result) || 0;
@@ -1253,7 +1262,6 @@ export async function loadTemimaBalanceWeek(weekStartInput?: string) {
   }
 
   await refreshTemimaBalanceLedger();
-  await pruneTemimaIssuesNotOnSheet(week.sunday, week.saturday);
 
   const header = await prisma.$queryRawUnsafe<
     Array<{
@@ -1298,7 +1306,14 @@ export async function loadTemimaBalanceWeek(weekStartInput?: string) {
     week.weekId,
   );
 
-  const issues = moves.filter((m) => m.kind === "issue");
+  const excludedKeys = await loadExcludedTemimaSheetKeys(week.sunday, week.saturday);
+  const issues = moves.filter((m) => {
+    if (m.kind !== "issue") return false;
+    const confirmationId = Number(m.confirmationId || 0);
+    const sheetDay = ymdText(m.sheetDay);
+    if (!confirmationId || !sheetDay) return false;
+    return !excludedKeys.has(`${confirmationId}:${sheetDay}`);
+  });
   const returnsByConf = new Map<number, number>();
   for (const m of moves) {
     if (m.kind !== "return" || !m.confirmationId) continue;

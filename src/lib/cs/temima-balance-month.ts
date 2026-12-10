@@ -2,7 +2,7 @@ import "server-only";
 
 import { cairoTodayYmd, cairoYmdBounds, cairoYmdFromIso, eachCairoYmdInclusive } from "@/lib/cs/order-window";
 import {
-  pruneTemimaIssuesNotOnSheet,
+  loadExcludedTemimaSheetKeys,
   refreshTemimaBalanceLedger,
   temimaIssueCollectByConfirmation,
   temimaIssueNet,
@@ -216,7 +216,6 @@ export async function loadTemimaBalanceMonth(monthInput?: string): Promise<Temim
   if (!bounds) return { ok: false, message: "الشهر غير صحيح." };
 
   await refreshTemimaBalanceLedger();
-  await pruneTemimaIssuesNotOnSheet(bounds.from, bounds.to);
 
   const periodsMeta: Array<{ from: string; to: string }> = [];
   let cursor = bounds.from;
@@ -274,15 +273,23 @@ export async function loadTemimaBalanceMonth(monthInput?: string): Promise<Temim
   const weekStartById = new Map(
     weeks.map((week) => [Number(week.id), ymdText(week.sundayYmd) || String(week.sundayYmd).slice(0, 10)]),
   );
+  const excludedKeys = await loadExcludedTemimaSheetKeys(bounds.from, bounds.to);
+  const visibleIssueMoves = movements.filter((move) => {
+    if (move.kind !== "issue") return true;
+    const confirmationId = Number(move.confirmationId || 0);
+    const sheetDay = ymdText(move.sheetDay);
+    if (!confirmationId || !sheetDay) return false;
+    return !excludedKeys.has(`${confirmationId}:${sheetDay}`);
+  });
   const issueCollect = await temimaIssueCollectByConfirmation(
-    movements
+    visibleIssueMoves
       .filter((move) => move.kind === "issue")
       .map((move) => Number(move.confirmationId || 0))
       .filter((id) => id > 0),
   );
   const depositByWeek = new Map<number, number>();
 
-  for (const move of movements) {
+  for (const move of visibleIssueMoves) {
     const weekStart = weekStartById.get(Number(move.weekId)) || bounds.from;
     const period = resolveTemimaBalancePeriodBounds(weekStart);
     const amount = money(move.amount);

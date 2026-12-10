@@ -244,7 +244,7 @@ async function pinOrderToSaveDay(
     await markTemimaSheetHandedToCarrier([confirmationId]);
   }
   const { removeTemimaBalanceIssueForConfirmation, syncTemimaBalanceIssues } = await import("@/lib/cs/temima-balance");
-  await removeTemimaBalanceIssueForConfirmation(confirmationId, today);
+  await removeTemimaBalanceIssueForConfirmation(confirmationId);
   await syncTemimaBalanceIssues(saveDay);
 }
 
@@ -766,7 +766,7 @@ export async function placeSayedOrderOnChosenDay(
     await markTemimaSheetHandedToCarrier([confirmationId]);
   }
   const { removeTemimaBalanceIssueForConfirmation, syncTemimaBalanceIssues } = await import("@/lib/cs/temima-balance");
-  await removeTemimaBalanceIssueForConfirmation(confirmationId, closedDay);
+  await removeTemimaBalanceIssueForConfirmation(confirmationId);
   await syncTemimaBalanceIssues(today);
 }
 
@@ -812,7 +812,7 @@ export async function includeTemimaOrders(dayYmd: string, confirmationIds: numbe
   const { removeTemimaBalanceIssueForConfirmation, syncTemimaBalanceIssues } = await import("@/lib/cs/temima-balance");
   for (const edit of edits) {
     if (edit.kind === "exclude") {
-      await removeTemimaBalanceIssueForConfirmation(edit.confirmationId, edit.dayYmd);
+      await removeTemimaBalanceIssueForConfirmation(edit.confirmationId);
     }
   }
   await syncTemimaBalanceIssues(dayYmd);
@@ -842,9 +842,9 @@ export async function excludeTemimaOrder(dayYmd: string, confirmationId: number)
     where: { id: confirmationId },
     data: { courierAgentId: null, courierAssignedAt: null, courierOutcome: null, courierRefusalReason: null },
   });
-  // Keep Temima balance issued rows aligned with the visible sheet.
+  // Drop every ledger issue for this confirmation (no sheetDay match required).
   const { removeTemimaBalanceIssueForConfirmation, syncTemimaBalanceIssues } = await import("@/lib/cs/temima-balance");
-  await removeTemimaBalanceIssueForConfirmation(confirmationId, dayYmd);
+  await removeTemimaBalanceIssueForConfirmation(confirmationId);
   await syncTemimaBalanceIssues(dayYmd);
   return { ok: true as const, edit: { dayYmd, confirmationId, kind: "exclude" as const } };
 }
