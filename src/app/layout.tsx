@@ -21,7 +21,7 @@ const dmSans = DM_Sans({
 export const dynamic = "force-dynamic";
 
 export const metadata: Metadata = {
-  metadataBase: new URL("https://sokany-eg.com"),
+  metadataBase: new URL("https://tooliano.com"),
   manifest: "/manifest.webmanifest",
   applicationName: "Tooliano",
   title: {
@@ -36,7 +36,7 @@ export const metadata: Metadata = {
       { url: "/icon-192.png", sizes: "192x192", type: "image/png" },
       { url: "/icon-512.png", sizes: "512x512", type: "image/png" },
     ],
-    shortcut: ["/favicon.ico"],
+    shortcut: ["/icon-192.png", "/favicon.ico"],
     apple: [{ url: "/apple-touch-icon.png", sizes: "180x180", type: "image/png" }],
   },
   appleWebApp: {
