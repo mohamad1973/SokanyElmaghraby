@@ -138,8 +138,69 @@ async function backfillOpenApprovedDiscountIssues() {
 /** Rebuild open-period openings and totals so monthly and weekly screens match. */
 export async function refreshTemimaBalanceLedger() {
   await ensureTemimaBalanceTables();
+  await pruneAndSyncOpenTemimaBalanceIssues();
   await backfillOpenApprovedDiscountIssues();
   await rebuildTemimaBalanceCarry();
+}
+
+/** Drop issue rows for confirmations no longer on the Sayed sheet (e.g. after exclude). */
+export async function removeTemimaBalanceIssueForConfirmation(
+  confirmationId: number,
+  sheetDay?: string,
+) {
+  const prisma = getPrismaClient();
+  if (!prisma || !Number.isInteger(confirmationId) || confirmationId <= 0) {
+    return { ok: false as const, message: "أوردر غير صالح.", removed: 0 };
+  }
+  await ensureTemimaBalanceTables();
+  const rows = sheetDay && isYmd(sheetDay)
+    ? await prisma.$queryRawUnsafe<Array<{ id: number; weekId: number }>>(
+        `SELECT id, weekId FROM CsTemimaBalanceMovement
+         WHERE kind = 'issue' AND confirmationId = ? AND sheetDay = ?`,
+        confirmationId,
+        sheetDay,
+      )
+    : await prisma.$queryRawUnsafe<Array<{ id: number; weekId: number }>>(
+        `SELECT id, weekId FROM CsTemimaBalanceMovement
+         WHERE kind = 'issue' AND confirmationId = ?`,
+        confirmationId,
+      );
+  if (!rows.length) return { ok: true as const, removed: 0 };
+  for (const row of rows) {
+    await prisma.$executeRawUnsafe(`DELETE FROM CsTemimaBalanceMovement WHERE id = ? AND kind = 'issue'`, row.id);
+  }
+  await rebuildTemimaBalanceCarry();
+  return { ok: true as const, removed: rows.length };
+}
+
+/** Remove issue rows that still sit on a day marked exclude on the Sayed sheet. */
+async function pruneExcludedTemimaBalanceIssues() {
+  const prisma = getPrismaClient();
+  if (!prisma) return 0;
+  const result = await prisma.$executeRawUnsafe(`
+    DELETE FROM CsTemimaBalanceMovement
+    WHERE kind = 'issue'
+      AND confirmationId IS NOT NULL
+      AND EXISTS (
+        SELECT 1 FROM CsTemimaSheetEdit e
+        WHERE e.confirmationId = CsTemimaBalanceMovement.confirmationId
+          AND e.dayYmd = CsTemimaBalanceMovement.sheetDay
+          AND e.kind = 'exclude'
+      )
+  `);
+  return Number(result) || 0;
+}
+
+async function pruneAndSyncOpenTemimaBalanceIssues() {
+  const prisma = getPrismaClient();
+  if (!prisma) return;
+  await pruneExcludedTemimaBalanceIssues();
+  const weeks = await prisma.$queryRawUnsafe<Array<{ sundayYmd: string }>>(
+    `SELECT sundayYmd FROM CsTemimaBalanceWeek WHERE status <> 'closed' ORDER BY sundayYmd ASC`,
+  );
+  for (const week of weeks) {
+    await syncTemimaBalanceIssues(ymdText(week.sundayYmd));
+  }
 }
 
 export function resolveTemimaBalanceWeekBounds(weekStartInput?: string) {
@@ -734,7 +795,7 @@ export async function getOrCreateTemimaBalanceWeek(weekStartInput?: string) {
 /** Sync issue movements from Sayed Temima sheet for the week (idempotent per confirmation). */
 export async function syncTemimaBalanceIssues(weekStartInput?: string) {
   const prisma = getPrismaClient();
-  if (!prisma) return { ok: false as const, message: "قاعدة البيانات غير متصلة.", created: 0, updated: 0 };
+  if (!prisma) return { ok: false as const, message: "قاعدة البيانات غير متصلة.", created: 0, updated: 0, removed: 0 };
   const week = await getOrCreateTemimaBalanceWeek(weekStartInput);
   if (!week.ok) return week;
 
@@ -742,15 +803,64 @@ export async function syncTemimaBalanceIssues(weekStartInput?: string) {
     `SELECT status FROM CsTemimaBalanceWeek WHERE id = ? LIMIT 1`,
     week.weekId,
   );
-  if (weekRow[0]?.status === "closed") {
-    return { ok: false as const, message: "الأسبوع مقفل — لا مزامنة إصدار.", created: 0, updated: 0 };
-  }
+  const weekClosed = weekRow[0]?.status === "closed";
 
   const dayMap = await sayedSheetDayMap(week.sunday, week.saturday);
   const ids = [...dayMap.keys()];
+
+  // Drop issued rows that are no longer on the visible sheet (exclude / cancelled off-sheet).
+  const existingIssues = await prisma.$queryRawUnsafe<
+    Array<{ id: number; confirmationId: number | null; sheetDay: string | null }>
+  >(
+    `SELECT id, confirmationId, sheetDay FROM CsTemimaBalanceMovement WHERE weekId = ? AND kind = 'issue'`,
+    week.weekId,
+  );
+  let removed = 0;
+  let updated = 0;
+  for (const row of existingIssues) {
+    const confirmationId = Number(row.confirmationId || 0);
+    if (!confirmationId || !dayMap.has(confirmationId)) {
+      await prisma.$executeRawUnsafe(`DELETE FROM CsTemimaBalanceMovement WHERE id = ? AND kind = 'issue'`, row.id);
+      removed += 1;
+      continue;
+    }
+    if (weekClosed) continue;
+    const sheetDay = dayMap.get(confirmationId) || week.sunday;
+    if (String(row.sheetDay || "") !== sheetDay) {
+      await prisma.$executeRawUnsafe(
+        `UPDATE CsTemimaBalanceMovement SET sheetDay = ? WHERE id = ? AND kind = 'issue'`,
+        sheetDay,
+        row.id,
+      );
+      updated += 1;
+    }
+  }
+
+  if (weekClosed) {
+    if (removed > 0) await rebuildTemimaBalanceCarry();
+    return {
+      ok: true as const,
+      weekId: week.weekId,
+      sunday: week.sunday,
+      saturday: week.saturday,
+      created: 0,
+      updated: 0,
+      removed,
+      closed: true as const,
+    };
+  }
+
   if (!ids.length) {
     await rebuildTemimaBalanceCarry();
-    return { ok: true as const, weekId: week.weekId, sunday: week.sunday, saturday: week.saturday, created: 0, updated: 0 };
+    return {
+      ok: true as const,
+      weekId: week.weekId,
+      sunday: week.sunday,
+      saturday: week.saturday,
+      created: 0,
+      updated,
+      removed,
+    };
   }
 
   const orders = await prisma.csOrderConfirmation.findMany({
@@ -779,7 +889,6 @@ export async function syncTemimaBalanceIssues(weekStartInput?: string) {
   );
 
   let created = 0;
-  let updated = 0;
   for (const order of orders) {
     const sheetDay = dayMap.get(order.id) || week.sunday;
     const priced = {
@@ -832,6 +941,7 @@ export async function syncTemimaBalanceIssues(weekStartInput?: string) {
     saturday: week.saturday,
     created,
     updated,
+    removed,
   };
 }
 
