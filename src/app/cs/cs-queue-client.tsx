@@ -3257,24 +3257,8 @@ export function CsQueueClient({
             </div>
           )}
           <table
-            className={`w-full border-collapse text-[10px]${printMode === "bosta_sheet" ? "" : " table-fixed"}`}
+            className={`w-full border-collapse ${printMode === "bosta_sheet" ? "text-[10px]" : "print-temima-sheet text-[12px]"}`}
           >
-            {printMode !== "bosta_sheet" ? (
-              <colgroup>
-                <col style={{ width: "3%" }} />
-                <col style={{ width: "6%" }} />
-                <col style={{ width: "9%" }} />
-                <col style={{ width: "7%" }} />
-                <col style={{ width: "22%" }} />
-                <col style={{ width: "20%" }} />
-                <col style={{ width: "4%" }} />
-                <col style={{ width: "7%" }} />
-                <col style={{ width: "5.5%" }} />
-                <col style={{ width: "5.5%" }} />
-                <col style={{ width: "5.5%" }} />
-                <col style={{ width: "5.5%" }} />
-              </colgroup>
-            ) : null}
             <thead>
               <tr>
                 {(printMode === "bosta_sheet"
@@ -3310,7 +3294,7 @@ export function CsQueueClient({
                         {dup ? ` (×${dup.count})` : ""}
                       </td>
                     ) : (
-                      <td className="border border-black px-0.5 py-1 text-center leading-tight whitespace-nowrap" dir="ltr">
+                      <td className="border border-black px-1 py-1 text-center leading-tight" dir="ltr">
                         {phones.map((phone, phoneIdx) => (
                           <span key={`${phone}-${phoneIdx}`} className="block">
                             {phone}
@@ -3445,9 +3429,21 @@ export function CsQueueClient({
             top: 0;
             right: 0;
             left: 0;
+            width: 100%;
             height: auto;
-            padding: 6mm;
+            padding: 8mm;
             background: white;
+            box-sizing: border-box;
+          }
+          .print-temima-sheet {
+            width: 100% !important;
+            table-layout: auto !important;
+            font-size: 12px !important;
+          }
+          .print-temima-sheet th,
+          .print-temima-sheet td {
+            font-size: 12px !important;
+            padding: 3px 4px !important;
           }
           .no-print {
             display: none !important;
@@ -3458,7 +3454,7 @@ export function CsQueueClient({
           }
           @page {
             size: A4;
-            margin: 10mm;
+            margin: 8mm;
           }
         }
       `}</style>

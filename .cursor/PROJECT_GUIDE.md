@@ -538,6 +538,7 @@
 
 | الموضوع | ماذا فُعل | Commit / ملفات |
 |---------|-----------|----------------|
+| طباعة شيت سيد تملى A4 | رجّع عرض الجدول بدون table-fixed/أعمدة ضيقة؛ فونت 12px وهوامش طباعة أوضح عشان الشيت يملى الورقة زي الأول مع الإبقاء على الموبايل النظيف وملخص الصادر | `cs-queue-client.tsx` |
 | كشف شهر = شيت يومي بالمللي | أعمدة يوم الكشف (صادر/ديبوزت/خصم/صافي/شيت) من عضوية sayedSheetDayMap + temimaDisplayMoneyOf زي شيت سيد؛ السداد/المرتجع من الدفتر | `temima-balance-month.ts` |
 | تخفيف GET رصيد تميمة | refresh على التحميل = ensure+prune فقط (من غير backfill/rebuild/sync)؛ الكشف يستخدم settlement map خفيف؛ الاستبعاد بيحذف issue من غير sync | `temima-balance.ts`, `temima-balance-month.ts`, `temima-sheet-edits.ts` |
 | فك تعليق شيت/كشف تميمة | شيل pruneTemimaIssuesNotOnSheet من كل GET؛ فلتر المستبعدين من CsTemimaSheetEdit خفيف؛ حذف كل issue عند الاستبعاد | `temima-balance.ts`, `temima-balance-month.ts`, `temima-sheet-edits.ts` |
