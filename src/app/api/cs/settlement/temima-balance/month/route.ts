@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 
-import { isShippingRole } from "@/lib/cs/agents";
+import { canAccessTemimaLedgerAccounts } from "@/lib/cs/agents";
 import { resolveCsViewer } from "@/lib/cs/confirmations";
 import { loadTemimaBalanceMonth } from "@/lib/cs/temima-balance-month";
 import { requireCsSession } from "@/lib/session-guards";
@@ -11,11 +11,12 @@ async function allowed() {
   const session = await requireCsSession();
   if (!session?.user.csAgentId) return false;
   const viewer = await resolveCsViewer(session.user.csAgentId);
-  const shipping =
-    viewer.isAdmin || viewer.isShipping || isShippingRole(viewer.role) || isShippingRole(session.user.csRole);
-  const accounting = Boolean(viewer.isAdmin || viewer.isAccounting || viewer.isSupervisor);
-  const follow = viewer.isSupervisor || viewer.isAdmin || Boolean(session.user.csIsSupervisor);
-  return shipping || follow || accounting;
+  return canAccessTemimaLedgerAccounts({
+    isAdmin: viewer.isAdmin,
+    isSupervisor: viewer.isSupervisor,
+    isAccounting: viewer.isAccounting,
+    csIsSupervisor: session.user.csIsSupervisor,
+  });
 }
 
 export async function GET(request: Request) {

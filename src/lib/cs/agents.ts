@@ -18,7 +18,8 @@ export type CsRole =
   | "mona_courier"
   | "sc_manager"
   | "sc_staff"
-  | "home_confirm";
+  | "home_confirm"
+  | "staff";
 
 export const CS_ROLES: CsRole[] = [
   "agent",
@@ -35,6 +36,7 @@ export const CS_ROLES: CsRole[] = [
   "sc_manager",
   "sc_staff",
   "home_confirm",
+  "staff",
 ];
 
 export function normalizeCsUsername(value: string) {
@@ -63,6 +65,16 @@ export function isShippingRole(role: string | null | undefined) {
 
 export function isAccountingRole(role: string | null | undefined) {
   return role === "accounting";
+}
+
+/** رصيد تميمة / قيمة شحن أوردرات: أدمن · مشرف · حسابات — مش حساب سيد تميمة (shipping فقط). */
+export function canAccessTemimaLedgerAccounts(input: {
+  isAdmin?: boolean;
+  isSupervisor?: boolean;
+  isAccounting?: boolean;
+  csIsSupervisor?: boolean;
+}) {
+  return Boolean(input.isAdmin || input.isSupervisor || input.isAccounting || input.csIsSupervisor);
 }
 
 export function parseCsRoles(raw: {
@@ -117,7 +129,24 @@ export function csFlagsFromRoles(roles: CsRole[]) {
     isScManager: hasAdmin || list.includes("sc_manager"),
     isScStaff: list.includes("sc_staff"),
     isHomeConfirm,
+    isStaff: list.includes("staff"),
     isHomeConfirmOnly: isHomeConfirm && !hasAdmin && !isSupervisor && !isAgent,
+    isStaffOnly:
+      list.includes("staff") &&
+      !hasAdmin &&
+      !isSupervisor &&
+      !isAgent &&
+      !isHomeConfirm &&
+      !list.includes("transfers") &&
+      !list.includes("shipping") &&
+      !list.includes("accounting") &&
+      !list.includes("maintenance") &&
+      !list.includes("maintenance_tech") &&
+      !list.includes("courier") &&
+      !list.includes("courier_supervisor") &&
+      !list.includes("mona_courier") &&
+      !list.includes("sc_manager") &&
+      !list.includes("sc_staff"),
     canAccessScCenters: hasAdmin || list.includes("sc_manager") || list.includes("sc_staff"),
     canAccessTransfers: hasAdmin || list.includes("transfers") || list.includes("supervisor"),
     canSeeOrders:
@@ -172,6 +201,8 @@ function roleFromLegacy(agent: { isSupervisor?: boolean; username?: string | nul
 
 let ensureCsTablesPromise: Promise<void> | null = null;
 let bootstrapCsAdminPromise: Promise<void> | null = null;
+/** After first successful light ensure in this process, skip ALTER/index probes. */
+let csSchemaLightReady = false;
 
 async function ensureCsSpeedIndexes(prisma: NonNullable<ReturnType<typeof getPrismaClient>>) {
   const wanted = [
@@ -265,14 +296,22 @@ async function runEnsureCsTables() {
      LIMIT 1`,
   );
   if (ready.length) {
-    await ensureCriticalCsOrderConfirmationColumns(prisma);
-    await ensureCarrierWeekExtraColumns(prisma);
-    await ensureCsSpeedIndexes(prisma);
+    const t0 = Date.now();
+    if (!csSchemaLightReady) {
+      await ensureCriticalCsOrderConfirmationColumns(prisma);
+      await ensureCarrierWeekExtraColumns(prisma);
+      await ensureCsSpeedIndexes(prisma);
+      csSchemaLightReady = true;
+    }
+    // KPI tables are lazy — only from /cs/my-tasks, /cs/daily-report, job-profile APIs.
     await ensureSokanyAwbTables();
     const { ensureScCenterTables } = await import("@/lib/cs/sc-centers");
     await ensureScCenterTables();
     const { ensureHomeConfirmTables } = await import("@/lib/cs/home-confirm");
     await ensureHomeConfirmTables();
+    if (process.env.CS_PERF_LOG === "1") {
+      console.info("[cs-perf] ensureCsTables fast-path ms=", Date.now() - t0);
+    }
     return;
   }
 
@@ -579,6 +618,21 @@ async function runEnsureCsTables() {
     ) DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
   `);
 
+  await prisma.$executeRawUnsafe(`
+    CREATE TABLE IF NOT EXISTS \`CsAdSpendEntry\` (
+      \`id\` INT NOT NULL AUTO_INCREMENT,
+      \`dateFrom\` VARCHAR(10) NOT NULL,
+      \`dateTo\` VARCHAR(10) NOT NULL,
+      \`amountEgp\` DECIMAL(12,2) NOT NULL,
+      \`channel\` VARCHAR(64) NOT NULL DEFAULT '',
+      \`note\` VARCHAR(255) NOT NULL DEFAULT '',
+      \`createdBy\` INT NULL,
+      \`createdAt\` DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+      INDEX \`CsAdSpendEntry_dateFrom_dateTo_idx\`(\`dateFrom\`, \`dateTo\`),
+      PRIMARY KEY (\`id\`)
+    ) DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
+  `);
+
   const alters = [
     "ALTER TABLE `CsAgent` ADD COLUMN `isSupervisor` BOOLEAN NOT NULL DEFAULT false",
     "ALTER TABLE `CsAgent` ADD COLUMN `username` VARCHAR(191) NULL",
@@ -745,11 +799,13 @@ async function runEnsureCsTables() {
   await ensureScCenterTables();
   const { ensureHomeConfirmTables } = await import("@/lib/cs/home-confirm");
   await ensureHomeConfirmTables();
+  // Daily report / job profile: lazy via their own ensure* on feature routes only.
   const { ensureOrderActivityTables, cleanupGuessedOrderActivityAttribution } = await import(
     "@/lib/cs/order-activity"
   );
   await ensureOrderActivityTables();
   await cleanupGuessedOrderActivityAttribution();
+  csSchemaLightReady = true;
 }
 
 async function ensureCriticalCsOrderConfirmationColumns(
@@ -827,10 +883,14 @@ async function ensureCriticalCsOrderConfirmationColumns(
 
 /** Idempotent schema migration for CS tables — safe to call before every CS query. */
 export async function ensureCsTables(opts?: { force?: boolean }) {
-  if (opts?.force) ensureCsTablesPromise = null;
+  if (opts?.force) {
+    ensureCsTablesPromise = null;
+    csSchemaLightReady = false;
+  }
   if (!ensureCsTablesPromise) {
     ensureCsTablesPromise = runEnsureCsTables().catch((error) => {
       ensureCsTablesPromise = null;
+      csSchemaLightReady = false;
       throw error;
     });
   }

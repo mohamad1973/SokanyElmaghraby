@@ -538,6 +538,7 @@
 
 | الموضوع | ماذا فُعل | Commit / ملفات |
 |---------|-----------|----------------|
+| شيل الحسابات من سيد تميمة | حساب shipping (سيد تميمة) مش بيشوف قائمة الحسابات ولا رصيد تميمة ولا قيمة شحن أوردرات؛ الصفحات والـ API للأدمن/المشرف/الحسابات (وعيد لقيمة الشحن فقط) | `cs-shell.tsx`, `agents.ts`, settlement pages/APIs |
 | طباعة شيت سيد تملى A4 | رجّع عرض الجدول بدون table-fixed/أعمدة ضيقة؛ فونت 12px وهوامش طباعة أوضح عشان الشيت يملى الورقة زي الأول مع الإبقاء على الموبايل النظيف وملخص الصادر | `cs-queue-client.tsx` |
 | كشف شهر = شيت يومي بالمللي | أعمدة يوم الكشف (صادر/ديبوزت/خصم/صافي/شيت) من عضوية sayedSheetDayMap + temimaDisplayMoneyOf زي شيت سيد؛ السداد/المرتجع من الدفتر | `temima-balance-month.ts` |
 | تخفيف GET رصيد تميمة | refresh على التحميل = ensure+prune فقط (من غير backfill/rebuild/sync)؛ الكشف يستخدم settlement map خفيف؛ الاستبعاد بيحذف issue من غير sync | `temima-balance.ts`, `temima-balance-month.ts`, `temima-sheet-edits.ts` |

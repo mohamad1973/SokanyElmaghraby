@@ -1602,9 +1602,11 @@ function CsHeader() {
     !isAdmin;
   const isTransfersOnly = isTransfers && !canSeeOrders && !isShipping;
   const canSettlement = isShipping || isSupervisor || isAdmin;
+  /** حسابات رصيد/شحن تميمة: مش لسيد تميمة (shipping فقط) — للأدمن/المشرف/الحسابات. */
+  const canTemimaLedgerAccounts = isSupervisor || isAdmin || isAccounting;
   const eidName = agentName.replace(/\s+/g, "");
   const isEidCourier = isMonaCourier && eidName.includes("عيد") && !eidName.includes("بورسعيد");
-  const canTemimaShippingValue = canSettlement || isEidCourier;
+  const canTemimaShippingValue = canTemimaLedgerAccounts || isEidCourier;
   const canTransfers = isTransfers || isSupervisor || isAdmin || Boolean(session?.user?.csCanAccessTransfers);
   const showOrdersQueue = (roles.length ? canSeeOrders : !isTransfersOnly && !isShipping) || isCourierSupervisor;
   const canBosta = isAdmin || (isSupervisor && !isCourierSupervisor);
@@ -1750,7 +1752,7 @@ function CsHeader() {
           },
         ]
       : []),
-    ...(canSettlement
+    ...(canTemimaLedgerAccounts
       ? [
           {
             id: "temima-balance",
@@ -1837,7 +1839,7 @@ function CsHeader() {
                   : isTransfersOnly
                 ? "التحويلات · مخزون الموقع وحد الطلب"
                 : isShipping
-                  ? "حساب شحن · رصيد تميمة"
+                  ? "حساب شحن · شيت سيد تميمة"
                   : isScManager && !canSeeOrders
                     ? "مدير مراكز الصيانة"
                     : isScStaff && !canSeeOrders

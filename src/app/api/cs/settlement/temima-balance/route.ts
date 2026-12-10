@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 
-import { isShippingRole } from "@/lib/cs/agents";
+import { canAccessTemimaLedgerAccounts } from "@/lib/cs/agents";
 import { resolveCsViewer } from "@/lib/cs/confirmations";
 import {
   closeTemimaBalanceWeek,
@@ -19,11 +19,16 @@ async function accessOf() {
   const session = await requireCsSession();
   if (!session?.user.csAgentId) return null;
   const viewer = await resolveCsViewer(session.user.csAgentId);
-  const shipping =
-    viewer.isAdmin || viewer.isShipping || isShippingRole(viewer.role) || isShippingRole(session.user.csRole);
-  const accounting = Boolean(viewer.isAdmin || viewer.isAccounting || viewer.isSupervisor);
-  const follow = viewer.isSupervisor || viewer.isAdmin || Boolean(session.user.csIsSupervisor);
-  if (!shipping && !follow && !accounting) return null;
+  if (
+    !canAccessTemimaLedgerAccounts({
+      isAdmin: viewer.isAdmin,
+      isSupervisor: viewer.isSupervisor,
+      isAccounting: viewer.isAccounting,
+      csIsSupervisor: session.user.csIsSupervisor,
+    })
+  ) {
+    return null;
+  }
   return {
     agentId: session.user.csAgentId,
     canEdit: Boolean(viewer.isAdmin || viewer.isAccounting),

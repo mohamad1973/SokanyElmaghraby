@@ -56,7 +56,7 @@ export default async function CsHomePage({
       redirect("/cs/transfers");
     }
     if (!viewer.canSeeOrders && (viewer.isShipping || isShippingRole(session.user.csRole))) {
-      redirect("/cs/settlement/temima-balance");
+      redirect("/cs/daily-report");
     }
     if (!viewer.canSeeOrders && viewer.isScStaff && !viewer.isScManager && !viewer.isAdmin) {
       redirect("/cs/centers/desk");

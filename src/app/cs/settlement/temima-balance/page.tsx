@@ -1,6 +1,6 @@
 import { redirect } from "next/navigation";
 
-import { ensureCsTables, isShippingRole } from "@/lib/cs/agents";
+import { canAccessTemimaLedgerAccounts, ensureCsTables } from "@/lib/cs/agents";
 import { resolveCsViewer } from "@/lib/cs/confirmations";
 import { ensureTemimaBalanceTables } from "@/lib/cs/temima-balance";
 import { requireCsSession } from "@/lib/session-guards";
@@ -14,11 +14,16 @@ export default async function TemimaBalancePage() {
   await ensureCsTables();
   await ensureTemimaBalanceTables();
   const viewer = await resolveCsViewer(session.user.csAgentId);
-  const shipping =
-    viewer.isAdmin || viewer.isShipping || isShippingRole(viewer.role) || isShippingRole(session.user.csRole);
-  const accounting = Boolean(viewer.isAdmin || viewer.isAccounting || viewer.isSupervisor);
-  const follow = viewer.isSupervisor || viewer.isAdmin || Boolean(session.user.csIsSupervisor);
-  if (!shipping && !follow && !accounting) redirect("/cs");
+  if (
+    !canAccessTemimaLedgerAccounts({
+      isAdmin: viewer.isAdmin,
+      isSupervisor: viewer.isSupervisor,
+      isAccounting: viewer.isAccounting,
+      csIsSupervisor: session.user.csIsSupervisor,
+    })
+  ) {
+    redirect("/cs");
+  }
 
   return (
     <div>
