@@ -421,6 +421,32 @@ function phoneDigits(value: string | null | undefined) {
   return String(value || "").replace(/\D/g, "");
 }
 
+/** Digits-only mobiles for Temima sheet print — never dates or other text. */
+function temimaPrintPhones(phone?: string | null, phone2?: string | null) {
+  const out: string[] = [];
+  for (const raw of [phone, phone2]) {
+    const text = String(raw || "").trim();
+    if (!text) continue;
+    const matches = text.match(/(?:\+?20)?0?1[0125]\d{8}/g);
+    const candidates = matches?.length
+      ? matches
+      : (() => {
+          const digits = phoneDigits(text);
+          // Reject short digit runs (e.g. YYYYMMDD dates) that are not mobiles.
+          if (digits.length < 10 || digits.length > 13) return [] as string[];
+          return [digits];
+        })();
+    for (const candidate of candidates) {
+      let digits = phoneDigits(candidate);
+      if (digits.startsWith("20") && digits.length >= 12) digits = digits.slice(2);
+      if (digits.length === 10 && digits.startsWith("1")) digits = `0${digits}`;
+      if (digits.length < 10 || digits.length > 12) continue;
+      if (!out.includes(digits)) out.push(digits);
+    }
+  }
+  return out;
+}
+
 function phoneKey(item: CsQueueItem) {
   const digits = phoneDigits(item.customerSnapshot?.phone);
   if (digits.length >= 10) return `p:${digits.slice(-10)}`;
@@ -3199,7 +3225,7 @@ export function CsQueueClient({
           ) : (
             <div className="mb-2 text-center text-xs">
               <p>
-                {new Date().toLocaleString("ar-EG")} · عدد الصفوف: {printRows.length}
+                عدد الصفوف: {printRows.length}
                 {printCopyCount > 1 && !printingCourierId ? ` · نسخة ${copy + 1}` : ""}
               </p>
               <div className="mt-1.5 flex flex-wrap items-center justify-center gap-x-4 gap-y-1 font-bold">
@@ -3266,9 +3292,10 @@ export function CsQueueClient({
                 const dup = dupMeta.get(item.id);
                 const money = printMode === "bosta_sheet" ? sheetDepositNet(item) : null;
                 const temima = printMode === "bosta_sheet" ? null : temimaSheetMoney(item);
-                const phones = [item.customerSnapshot?.phone, item.customerSnapshot?.phone2]
-                  .map((p) => phoneDigits(p))
-                  .filter(Boolean);
+                const phones = temimaPrintPhones(
+                  item.customerSnapshot?.phone,
+                  item.customerSnapshot?.phone2,
+                );
                 return (
                   <tr key={item.id} className={dup ? dup.colorClass : undefined}>
                     <td className="border border-black px-1 py-1 text-center">{item.sheetSerial && item.sheetSerial > 0 ? item.sheetSerial : index + 1}</td>
@@ -3284,13 +3311,11 @@ export function CsQueueClient({
                       </td>
                     ) : (
                       <td className="border border-black px-0.5 py-1 text-center leading-tight whitespace-nowrap" dir="ltr">
-                        {phones.length
-                          ? phones.map((phone, phoneIdx) => (
-                              <span key={`${phone}-${phoneIdx}`} className="block">
-                                {phone}
-                              </span>
-                            ))
-                          : ""}
+                        {phones.map((phone, phoneIdx) => (
+                          <span key={`${phone}-${phoneIdx}`} className="block">
+                            {phone}
+                          </span>
+                        ))}
                       </td>
                     )}
                     <td className="border border-black px-1 py-1 break-words">
