@@ -1278,6 +1278,21 @@ export function CsQueueClient({
     return sortWarehouseSheetRows(source);
   }, [filtered, printingCourierId, sheetPrintRows]);
 
+  const printTemimaTotals = useMemo(() => {
+    let issued = 0;
+    let cashDeposit = 0;
+    let approvedDiscount = 0;
+    let net = 0;
+    for (const row of printRows) {
+      const money = temimaSheetMoney(row);
+      issued += money.issued;
+      cashDeposit += money.cashDeposit;
+      approvedDiscount += money.approvedDiscount;
+      net += money.net;
+    }
+    return { issued, cashDeposit, approvedDiscount, net };
+  }, [printRows]);
+
   const latePrintRows = useMemo(
     () =>
       [...visibleLateRows].sort(
@@ -3182,12 +3197,58 @@ export function CsQueueClient({
               </p>
             </div>
           ) : (
-            <p className="mb-2 text-center text-xs">
-              {new Date().toLocaleString("ar-EG")} · عدد الصفوف: {printRows.length}
-              {printCopyCount > 1 && !printingCourierId ? ` · نسخة ${copy + 1}` : ""}
-            </p>
+            <div className="mb-2 text-center text-xs">
+              <p>
+                {new Date().toLocaleString("ar-EG")} · عدد الصفوف: {printRows.length}
+                {printCopyCount > 1 && !printingCourierId ? ` · نسخة ${copy + 1}` : ""}
+              </p>
+              <div className="mt-1.5 flex flex-wrap items-center justify-center gap-x-4 gap-y-1 font-bold">
+                <span className="inline-flex items-center gap-1.5">
+                  صادر{" "}
+                  <span className="rounded bg-black px-2 py-0.5 text-white">
+                    {printTemimaTotals.issued.toLocaleString("ar-EG")}
+                  </span>
+                </span>
+                <span className="inline-flex items-center gap-1.5">
+                  ديبوزت{" "}
+                  <span className="rounded bg-black px-2 py-0.5 text-white">
+                    {printTemimaTotals.cashDeposit.toLocaleString("ar-EG")}
+                  </span>
+                </span>
+                <span className="inline-flex items-center gap-1.5">
+                  خصم{" "}
+                  <span className="rounded bg-black px-2 py-0.5 text-white">
+                    {printTemimaTotals.approvedDiscount.toLocaleString("ar-EG")}
+                  </span>
+                </span>
+                <span className="inline-flex items-center gap-1.5">
+                  صافي{" "}
+                  <span className="rounded bg-black px-2 py-0.5 text-white">
+                    {printTemimaTotals.net.toLocaleString("ar-EG")}
+                  </span>
+                </span>
+              </div>
+            </div>
           )}
-          <table className="w-full border-collapse text-[10px]">
+          <table
+            className={`w-full border-collapse text-[10px]${printMode === "bosta_sheet" ? "" : " table-fixed"}`}
+          >
+            {printMode !== "bosta_sheet" ? (
+              <colgroup>
+                <col style={{ width: "3%" }} />
+                <col style={{ width: "6%" }} />
+                <col style={{ width: "9%" }} />
+                <col style={{ width: "7%" }} />
+                <col style={{ width: "22%" }} />
+                <col style={{ width: "20%" }} />
+                <col style={{ width: "4%" }} />
+                <col style={{ width: "7%" }} />
+                <col style={{ width: "5.5%" }} />
+                <col style={{ width: "5.5%" }} />
+                <col style={{ width: "5.5%" }} />
+                <col style={{ width: "5.5%" }} />
+              </colgroup>
+            ) : null}
             <thead>
               <tr>
                 {(printMode === "bosta_sheet"
@@ -3205,22 +3266,37 @@ export function CsQueueClient({
                 const dup = dupMeta.get(item.id);
                 const money = printMode === "bosta_sheet" ? sheetDepositNet(item) : null;
                 const temima = printMode === "bosta_sheet" ? null : temimaSheetMoney(item);
+                const phones = [item.customerSnapshot?.phone, item.customerSnapshot?.phone2]
+                  .map((p) => phoneDigits(p))
+                  .filter(Boolean);
                 return (
                   <tr key={item.id} className={dup ? dup.colorClass : undefined}>
                     <td className="border border-black px-1 py-1 text-center">{item.sheetSerial && item.sheetSerial > 0 ? item.sheetSerial : index + 1}</td>
                     <td className="border border-black px-1 py-1">#{item.wooOrderNumber}</td>
-                    <td className="border border-black px-1 py-1">{item.customerSnapshot?.customerName}</td>
-                    <td className="border border-black px-1 py-1" dir="ltr">
-                      {[item.customerSnapshot?.phone, item.customerSnapshot?.phone2]
-                        .map((p) => String(p || "").trim())
-                        .filter(Boolean)
-                        .join(" · ")}
-                      {dup ? ` (×${dup.count})` : ""}
-                    </td>
-                    <td className="border border-black px-1 py-1">
+                    <td className="border border-black px-1 py-1 break-words">{item.customerSnapshot?.customerName}</td>
+                    {printMode === "bosta_sheet" ? (
+                      <td className="border border-black px-1 py-1" dir="ltr">
+                        {[item.customerSnapshot?.phone, item.customerSnapshot?.phone2]
+                          .map((p) => String(p || "").trim())
+                          .filter(Boolean)
+                          .join(" · ")}
+                        {dup ? ` (×${dup.count})` : ""}
+                      </td>
+                    ) : (
+                      <td className="border border-black px-0.5 py-1 text-center leading-tight whitespace-nowrap" dir="ltr">
+                        {phones.length
+                          ? phones.map((phone, phoneIdx) => (
+                              <span key={`${phone}-${phoneIdx}`} className="block">
+                                {phone}
+                              </span>
+                            ))
+                          : ""}
+                      </td>
+                    )}
+                    <td className="border border-black px-1 py-1 break-words">
                       {item.customerSnapshot?.addressFull || item.customerSnapshot?.address || ""}
                     </td>
-                    <td className="border border-black px-1 py-1 whitespace-pre-line">{formatOrderNames(item)}</td>
+                    <td className="border border-black px-1 py-1 whitespace-pre-line break-words">{formatOrderNames(item)}</td>
                     <td className="border border-black px-1 py-1 text-center">{sheetPieceCount(item)}</td>
                     <td className="border border-black px-1 py-1" dir="ltr">
                       {item.invoiceNumber || ""}
@@ -3259,16 +3335,16 @@ export function CsQueueClient({
                 ) : (
                   <>
                     <td className="border border-black px-1 py-1 font-bold">
-                      {printRows.reduce((sum, row) => sum + temimaSheetMoney(row).issued, 0).toLocaleString("ar-EG")}
+                      {printTemimaTotals.issued.toLocaleString("ar-EG")}
                     </td>
                     <td className="border border-black px-1 py-1 font-bold">
-                      {printRows.reduce((sum, row) => sum + temimaSheetMoney(row).cashDeposit, 0).toLocaleString("ar-EG")}
+                      {printTemimaTotals.cashDeposit.toLocaleString("ar-EG")}
                     </td>
                     <td className="border border-black px-1 py-1 font-bold">
-                      {printRows.reduce((sum, row) => sum + temimaSheetMoney(row).approvedDiscount, 0).toLocaleString("ar-EG")}
+                      {printTemimaTotals.approvedDiscount.toLocaleString("ar-EG")}
                     </td>
                     <td className="border border-black px-1 py-1 font-bold">
-                      {printRows.reduce((sum, row) => sum + temimaSheetMoney(row).net, 0).toLocaleString("ar-EG")}
+                      {printTemimaTotals.net.toLocaleString("ar-EG")}
                     </td>
                   </>
                 )}
@@ -3345,7 +3421,7 @@ export function CsQueueClient({
             right: 0;
             left: 0;
             height: auto;
-            padding: 12mm;
+            padding: 6mm;
             background: white;
           }
           .no-print {
