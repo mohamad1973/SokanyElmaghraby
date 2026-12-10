@@ -538,6 +538,7 @@
 
 | الموضوع | ماذا فُعل | Commit / ملفات |
 |---------|-----------|----------------|
+| كشف شهر = شيت يومي بالمللي | أعمدة يوم الكشف (صادر/ديبوزت/خصم/صافي/شيت) من عضوية sayedSheetDayMap + temimaDisplayMoneyOf زي شيت سيد؛ السداد/المرتجع من الدفتر | `temima-balance-month.ts` |
 | تخفيف GET رصيد تميمة | refresh على التحميل = ensure+prune فقط (من غير backfill/rebuild/sync)؛ الكشف يستخدم settlement map خفيف؛ الاستبعاد بيحذف issue من غير sync | `temima-balance.ts`, `temima-balance-month.ts`, `temima-sheet-edits.ts` |
 | فك تعليق شيت/كشف تميمة | شيل pruneTemimaIssuesNotOnSheet من كل GET؛ فلتر المستبعدين من CsTemimaSheetEdit خفيف؛ حذف كل issue عند الاستبعاد | `temima-balance.ts`, `temima-balance-month.ts`, `temima-sheet-edits.ts` |
 | مطابقة صافي الشيت مع كشف الشهر | قبل تجميع الأسبوع/الشهر: حذف إصدارات الدفتر اللي مش على شيت سيد الظاهر (زي #156084) عشان صافي يوم 26-11 = 73823 | `temima-balance.ts`, `temima-balance-month.ts` |

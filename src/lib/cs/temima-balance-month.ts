@@ -1,19 +1,14 @@
 import "server-only";
 
 import { cairoTodayYmd, cairoYmdBounds, cairoYmdFromIso, eachCairoYmdInclusive } from "@/lib/cs/order-window";
-import {
-  loadExcludedTemimaSheetKeys,
-  refreshTemimaBalanceLedger,
-  temimaIssueCollectByConfirmation,
-  temimaIssueNet,
-  temimaShippingFeeOf,
-} from "@/lib/cs/temima-balance";
-import { splitPrepaidForDisplay } from "@/lib/cs/temima-money-display";
+import { refreshTemimaBalanceLedger, temimaShippingFeeOf } from "@/lib/cs/temima-balance";
+import { temimaDisplayMoneyOf } from "@/lib/cs/temima-money-display";
 import {
   addTemimaBalanceDays,
   isTemimaBalanceYmd,
   resolveTemimaBalancePeriodBounds,
 } from "@/lib/cs/temima-balance-period";
+import { sayedSheetDayMap } from "@/lib/cs/temima-sheet-edits";
 import { TEMIMA_COMPANY } from "@/lib/cs/temima-settlement";
 import { getPrismaClient } from "@/lib/db";
 
@@ -189,6 +184,23 @@ function placeDay(day: string, from: string, to: string, fallback: string) {
   return fallback;
 }
 
+/** Same Sayed sheet membership as the daily sheet, chunked by week inside the month. */
+async function monthSheetDayMap(from: string, to: string) {
+  const map = new Map<number, string>();
+  let cursor = from;
+  while (cursor <= to) {
+    const chunkEnd = addTemimaBalanceDays(cursor, 7);
+    const end = chunkEnd < to ? chunkEnd : to;
+    const chunk = await sayedSheetDayMap(cursor, end);
+    for (const [id, day] of chunk) {
+      if (day < from || day > to || map.has(id)) continue;
+      map.set(id, day);
+    }
+    cursor = addTemimaBalanceDays(end, 1);
+  }
+  return map;
+}
+
 export async function loadTemimaBalanceMonth(monthInput?: string): Promise<TemimaMonthStatement | { ok: false; message: string }> {
   const prisma = getPrismaClient();
   if (!prisma) return { ok: false, message: "قاعدة البيانات غير متصلة." };
@@ -256,48 +268,21 @@ export async function loadTemimaBalanceMonth(monthInput?: string): Promise<Temim
   const weekStartById = new Map(
     weeks.map((week) => [Number(week.id), ymdText(week.sundayYmd) || String(week.sundayYmd).slice(0, 10)]),
   );
-  const excludedKeys = await loadExcludedTemimaSheetKeys(bounds.from, bounds.to);
-  const visibleIssueMoves = movements.filter((move) => {
-    if (move.kind !== "issue") return true;
-    const confirmationId = Number(move.confirmationId || 0);
-    const sheetDay = ymdText(move.sheetDay);
-    if (!confirmationId || !sheetDay) return false;
-    return !excludedKeys.has(`${confirmationId}:${sheetDay}`);
-  });
-  const issueCollect = await temimaIssueCollectByConfirmation(
-    visibleIssueMoves
-      .filter((move) => move.kind === "issue")
-      .map((move) => Number(move.confirmationId || 0))
-      .filter((id) => id > 0),
-  );
-  const depositByWeek = new Map<number, number>();
 
-  for (const move of visibleIssueMoves) {
+  // Cash / returns only from ledger. Day issued/net/sheet come from live Sayed sheet below.
+  for (const move of movements) {
+    if (move.kind !== "cash" && move.kind !== "return") continue;
     const weekStart = weekStartById.get(Number(move.weekId)) || bounds.from;
     const period = resolveTemimaBalancePeriodBounds(weekStart);
     const amount = money(move.amount);
-    if (move.kind === "issue") {
-      const day = placeDay(String(move.sheetDay || ""), period.sunday, period.saturday, period.sunday);
-      const row = dayMap.get(day);
-      if (!row) continue;
-      const collected = move.confirmationId ? issueCollect.get(Number(move.confirmationId)) : undefined;
-      const deposit = Math.min(amount, Math.max(0, money(collected?.deposit || 0)));
-      const parts = splitPrepaidForDisplay(deposit, collected?.discount || 0);
-      row.issued = money(row.issued + amount);
-      row.deposit = money(row.deposit + deposit);
-      row.cashDeposit = money(row.cashDeposit + parts.cashDeposit);
-      row.approvedDiscount = money(row.approvedDiscount + parts.approvedDiscount);
-      row.net = money(row.net + temimaIssueNet(amount, deposit));
-      row.issueCount += 1;
-      depositByWeek.set(Number(move.weekId), money((depositByWeek.get(Number(move.weekId)) || 0) + deposit));
-    } else if (move.kind === "cash") {
+    if (move.kind === "cash") {
       const cashDay = ymdText(move.paidAt) || ymdText(move.createdAt);
       const day = placeDay(cashDay, period.sunday, period.saturday, period.sunday);
       const row = dayMap.get(day);
       if (!row) continue;
       row.cash = money(row.cash + amount);
       row.cashCount += 1;
-    } else if (move.kind === "return") {
+    } else {
       const returnDay = ymdText(move.createdAt);
       const day = placeDay(returnDay, period.sunday, period.saturday, period.sunday);
       const row = dayMap.get(day);
@@ -307,14 +292,8 @@ export async function loadTemimaBalanceMonth(monthInput?: string): Promise<Temim
     }
   }
 
-  // Build sheet membership from ledger issues only — never call sayedSheetDayMap here (Vercel timeout).
-  const sheetDays = new Map<number, string>();
-  for (const move of visibleIssueMoves) {
-    if (move.kind !== "issue") continue;
-    const confirmationId = Number(move.confirmationId || 0);
-    const sheetDay = ymdText(move.sheetDay);
-    if (confirmationId > 0 && sheetDay && !sheetDays.has(confirmationId)) sheetDays.set(confirmationId, sheetDay);
-  }
+  // Exact same membership + money formula as the daily Sayed sheet.
+  const sheetDays = await monthSheetDayMap(bounds.from, bounds.to);
   const sheetIds = [...sheetDays.keys()];
   const orders = sheetIds.length
     ? await prisma.csOrderConfirmation.findMany({
@@ -328,10 +307,46 @@ export async function loadTemimaBalanceMonth(monthInput?: string): Promise<Temim
           customerSnapshot: true,
           depositAmount: true,
           depositPaid: true,
+          depositApprovalStatus: true,
+          orderTotalDelta: true,
+          discountApprovalStatus: true,
         },
       })
     : [];
+  const overrideRows = sheetIds.length
+    ? await prisma.$queryRawUnsafe<Array<{ id: number; settlementDepositOverride: unknown }>>(
+        `SELECT id, settlementDepositOverride FROM CsOrderConfirmation WHERE id IN (${sheetIds.join(",")})`,
+      )
+    : [];
+  const overrideMap = new Map(
+    overrideRows.map((row) => {
+      const n = row.settlementDepositOverride == null ? null : Number(row.settlementDepositOverride);
+      return [Number(row.id), n != null && Number.isFinite(n) ? n : null] as const;
+    }),
+  );
   const orderById = new Map(orders.map((row) => [row.id, row]));
+
+  for (const [id, sheetDay] of sheetDays) {
+    const order = orderById.get(id);
+    if (!order || String(order.shippingCompany || "") !== TEMIMA_COMPANY) continue;
+    const dayRow = dayMap.get(sheetDay);
+    if (!dayRow) continue;
+    const moneyRow = temimaDisplayMoneyOf({
+      customerSnapshot: order.customerSnapshot,
+      depositAmount: order.depositAmount,
+      depositPaid: order.depositPaid,
+      depositApprovalStatus: order.depositApprovalStatus,
+      orderTotalDelta: order.orderTotalDelta,
+      discountApprovalStatus: order.discountApprovalStatus,
+      settlementDepositOverride: overrideMap.get(id) ?? null,
+    });
+    dayRow.issued = money(dayRow.issued + moneyRow.issued);
+    dayRow.deposit = money(dayRow.deposit + moneyRow.prepaidTotal);
+    dayRow.cashDeposit = money(dayRow.cashDeposit + moneyRow.cashDeposit);
+    dayRow.approvedDiscount = money(dayRow.approvedDiscount + moneyRow.approvedDiscount);
+    dayRow.net = money(dayRow.net + moneyRow.net);
+    dayRow.issueCount += 1;
+  }
 
   const lines = sheetIds.length
     ? await prisma.csCarrierWeekLine.findMany({
@@ -492,12 +507,12 @@ export async function loadTemimaBalanceMonth(monthInput?: string): Promise<Temim
   const periods: TemimaMonthPeriod[] = periodsMeta.map((meta, index) => {
     const week = weekByStart.get(meta.from);
     const days = eachCairoYmdInclusive(meta.from, meta.to).map((ymd) => dayMap.get(ymd) || emptyDay(ymd));
-    const issuedTotal = week ? money(week.issuedTotal) : money(days.reduce((sum, day) => sum + day.issued, 0));
-    const depositTotal = week
-      ? money(depositByWeek.get(Number(week.id)) || 0)
-      : money(days.reduce((sum, day) => sum + day.deposit, 0));
+    // Period issued/deposit/discount/net = sum of daily sheet columns (same as Sayed daily sheet).
+    const issuedTotal = money(days.reduce((sum, day) => sum + day.issued, 0));
+    const depositTotal = money(days.reduce((sum, day) => sum + day.deposit, 0));
     const cashDepositTotal = money(days.reduce((sum, day) => sum + day.cashDeposit, 0));
     const approvedDiscountTotal = money(days.reduce((sum, day) => sum + day.approvedDiscount, 0));
+    const netIssuedTotal = money(days.reduce((sum, day) => sum + day.net, 0));
     return {
       index: index + 1,
       from: meta.from,
@@ -507,7 +522,7 @@ export async function loadTemimaBalanceMonth(monthInput?: string): Promise<Temim
       depositTotal,
       cashDepositTotal,
       approvedDiscountTotal,
-      netIssuedTotal: money(Math.max(0, issuedTotal - depositTotal)),
+      netIssuedTotal,
       shippingFeeTotal: money(days.reduce((sum, day) => sum + day.shippingFee, 0)),
       cashSettledTotal: week ? money(week.cashSettledTotal) : 0,
       returnedTotal: week ? money(week.returnedTotal) : 0,

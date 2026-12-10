@@ -5,7 +5,7 @@ import { resolveCsViewer } from "@/lib/cs/confirmations";
 import { loadTemimaBalanceMonth } from "@/lib/cs/temima-balance-month";
 import { requireCsSession } from "@/lib/session-guards";
 
-export const maxDuration = 120;
+export const maxDuration = 300;
 
 async function allowed() {
   const session = await requireCsSession();
