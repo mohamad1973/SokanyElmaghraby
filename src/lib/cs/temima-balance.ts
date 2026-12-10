@@ -138,7 +138,12 @@ async function backfillOpenApprovedDiscountIssues() {
 /** Rebuild open-period openings and totals so monthly and weekly screens match. */
 export async function refreshTemimaBalanceLedger() {
   await ensureTemimaBalanceTables();
-  await pruneAndSyncOpenTemimaBalanceIssues();
+  // Light cleanup only — never sync every open week on GET (Vercel timeout).
+  try {
+    await pruneExcludedTemimaBalanceIssues();
+  } catch {
+    // Exclude prune must not block weekly/monthly load.
+  }
   await backfillOpenApprovedDiscountIssues();
   await rebuildTemimaBalanceCarry();
 }
@@ -189,18 +194,6 @@ async function pruneExcludedTemimaBalanceIssues() {
       )
   `);
   return Number(result) || 0;
-}
-
-async function pruneAndSyncOpenTemimaBalanceIssues() {
-  const prisma = getPrismaClient();
-  if (!prisma) return;
-  await pruneExcludedTemimaBalanceIssues();
-  const weeks = await prisma.$queryRawUnsafe<Array<{ sundayYmd: string }>>(
-    `SELECT sundayYmd FROM CsTemimaBalanceWeek WHERE status <> 'closed' ORDER BY sundayYmd ASC`,
-  );
-  for (const week of weeks) {
-    await syncTemimaBalanceIssues(ymdText(week.sundayYmd));
-  }
 }
 
 export function resolveTemimaBalanceWeekBounds(weekStartInput?: string) {
