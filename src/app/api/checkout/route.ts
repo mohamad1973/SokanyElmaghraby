@@ -1,10 +1,8 @@
 import { NextResponse } from "next/server";
 
-import { enqueueOrderFromWebhook } from "@/lib/cs/confirmations";
 import { getCustomerSession } from "@/lib/customer-account";
 import { createFawryPaymentRedirect } from "@/lib/fawry";
-import { getAdminOrder } from "@/lib/orders";
-import { createWooStoreOrder } from "@/lib/woocommerce-orders";
+import { createToolianoOrder } from "@/lib/tooliano-orders";
 
 export const dynamic = "force-dynamic";
 
@@ -69,7 +67,7 @@ export async function POST(request: Request) {
     return NextResponse.json({ message: "السلة فارغة. أضف منتجات قبل إتمام الطلب." }, { status: 400 });
   }
 
-  const orderResult = await createWooStoreOrder({
+  const orderResult = await createToolianoOrder({
     customerId: session.customerId,
     customerEmail: customer.email || session.email,
     name: customer.name.trim(),
@@ -77,9 +75,9 @@ export async function POST(request: Request) {
     governorate: customer.governorate.trim(),
     area: customer.area.trim(),
     address: customer.address.trim(),
-    customerNote: customer.note?.trim() || "",
+    note: customer.note?.trim() || "",
     paymentMethod,
-    items: items.map((item) => ({ productId: item.productId, quantity: item.quantity })),
+    items,
   });
 
   if (!orderResult.ok) {
@@ -88,32 +86,14 @@ export async function POST(request: Request) {
 
   const { order } = orderResult;
 
-  try {
-    const full = await getAdminOrder(String(order.id));
-    if (full) await enqueueOrderFromWebhook(full);
-  } catch (error) {
-    console.error("[checkout] cs enqueue failed", error);
-  }
-
   if (paymentMethod === "cod") {
     return NextResponse.json({
       ok: true,
       paymentMethod: "cod",
       orderId: order.id,
-      orderNumber: order.number,
+      orderNumber: order.orderNumber,
       total: order.total,
-      redirectUrl: `/checkout/thank-you?order=${encodeURIComponent(order.number)}`,
-    });
-  }
-
-  if (order.paymentUrl) {
-    return NextResponse.json({
-      ok: true,
-      paymentMethod: "fawry",
-      orderId: order.id,
-      orderNumber: order.number,
-      total: order.total,
-      redirectUrl: order.paymentUrl,
+      redirectUrl: `/checkout/thank-you?order=${encodeURIComponent(order.orderNumber)}`,
     });
   }
 
@@ -121,11 +101,11 @@ export async function POST(request: Request) {
   const amount = Number.isFinite(amountFromOrder) && amountFromOrder > 0 ? amountFromOrder : parseCartSubtotal(items);
   const fawry = createFawryPaymentRedirect({
     orderId: order.id,
-    orderNumber: order.number,
+    orderNumber: order.orderNumber,
     amount,
     customerName: customer.name.trim(),
     customerPhone: customer.phone.trim(),
-    customerEmail: customer.email || session.email || "customer@sokany-eg.com",
+    customerEmail: customer.email || session.email || "customer@tooliano.com",
   });
 
   if (!fawry.ok) {
@@ -134,10 +114,10 @@ export async function POST(request: Request) {
         ok: true,
         paymentMethod: "fawry",
         orderId: order.id,
-        orderNumber: order.number,
+        orderNumber: order.orderNumber,
         total: order.total,
-        message: `${fawry.message} تم إنشاء الطلب #${order.number} ويمكن إكمال الدفع من حسابك أو لوحة ووردبريس.`,
-        redirectUrl: `/checkout/thank-you?order=${encodeURIComponent(order.number)}&payment=fawry-pending`,
+        message: `${fawry.message} تم إنشاء الطلب ${order.orderNumber}.`,
+        redirectUrl: `/checkout/thank-you?order=${encodeURIComponent(order.orderNumber)}&payment=fawry-pending`,
       },
       { status: 200 },
     );
@@ -147,7 +127,7 @@ export async function POST(request: Request) {
     ok: true,
     paymentMethod: "fawry",
     orderId: order.id,
-    orderNumber: order.number,
+    orderNumber: order.orderNumber,
     total: order.total,
     redirectUrl: fawry.redirectUrl,
   });

@@ -2,7 +2,7 @@ import { getServerSession } from "next-auth";
 import { NextResponse } from "next/server";
 
 import { authOptions } from "@/lib/auth";
-import { getAdminOrder } from "@/lib/orders";
+import { getToolianoOrderById, toolianoOrderToAdminOrder } from "@/lib/tooliano-orders";
 
 type OrderRouteProps = {
   params: Promise<{ id: string }>;
@@ -16,12 +16,11 @@ export async function GET(_: Request, { params }: OrderRouteProps) {
   }
 
   const { id } = await params;
-  const order = await getAdminOrder(id);
+  const order = await getToolianoOrderById(id);
 
   if (!order) {
     return NextResponse.json({ message: "Order not found" }, { status: 404 });
   }
 
-  return NextResponse.json(order);
+  return NextResponse.json(toolianoOrderToAdminOrder(order));
 }
-

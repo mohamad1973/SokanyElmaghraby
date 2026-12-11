@@ -538,6 +538,8 @@
 
 | الموضوع | ماذا فُعل | Commit / ملفات |
 |---------|-----------|----------------|
+| خط Tooliano/CST منفصل عن CS | أوردرات موقع Tooliano في Prisma (`ToolianoOrder`)؛ checkout مش بيكتب Woo ولا CS؛ `/admin/orders` و`/cst` على بيانات توليانو فقط؛ CS وWoo sokany-eg كما هما بدون مساس | `tooliano-orders.ts`, checkout, admin/orders, `/cst`, middleware |
+| قفل CS إصدار نهائي | CS على Tooliano مقفول؛ أي تعديل (إيجاب/سلب) ممنوع إلا بطلب صريح في الرسالة الحالية مثل «عدّل في CS» | `cs-hands-off.mdc`, `post-v1-change-control.mdc` |
 | شيل الحسابات من سيد تميمة | حساب shipping (سيد تميمة) مش بيشوف قائمة الحسابات ولا رصيد تميمة ولا قيمة شحن أوردرات؛ الصفحات والـ API للأدمن/المشرف/الحسابات (وعيد لقيمة الشحن فقط) | `cs-shell.tsx`, `agents.ts`, settlement pages/APIs |
 | طباعة شيت سيد تملى A4 | رجّع عرض الجدول بدون table-fixed/أعمدة ضيقة؛ فونت 12px وهوامش طباعة أوضح عشان الشيت يملى الورقة زي الأول مع الإبقاء على الموبايل النظيف وملخص الصادر | `cs-queue-client.tsx` |
 | كشف شهر = شيت يومي بالمللي | أعمدة يوم الكشف (صادر/ديبوزت/خصم/صافي/شيت) من عضوية sayedSheetDayMap + temimaDisplayMoneyOf زي شيت سيد؛ السداد/المرتجع من الدفتر | `temima-balance-month.ts` |

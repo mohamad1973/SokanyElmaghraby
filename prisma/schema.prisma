@@ -969,3 +969,44 @@ model AdminMediaAsset {
   @@index([purpose])
   @@index([createdAt])
 }
+
+// ——— Tooliano native storefront orders (separate from CS / Woo sokany-eg) ———
+
+model ToolianoOrder {
+  id             Int                 @id @default(autoincrement())
+  orderNumber    String              @unique @db.VarChar(32)
+  status         String              @default("NEW") @db.VarChar(32)
+  customerName   String              @db.VarChar(191)
+  phone          String              @db.VarChar(32)
+  email          String?             @db.VarChar(191)
+  governorate    String              @db.VarChar(128)
+  area           String              @db.VarChar(128)
+  address        String              @db.Text
+  note           String?             @db.Text
+  paymentMethod  String              @default("cod") @db.VarChar(32)
+  currency       String              @default("EGP") @db.VarChar(8)
+  total          Decimal             @db.Decimal(12, 2)
+  customerId     Int?
+  createdAt      DateTime            @default(now())
+  updatedAt      DateTime            @updatedAt
+  items          ToolianoOrderItem[]
+
+  @@index([status, createdAt])
+  @@index([phone])
+  @@index([createdAt])
+}
+
+model ToolianoOrderItem {
+  id         Int           @id @default(autoincrement())
+  orderId    Int
+  order      ToolianoOrder @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  productId  Int
+  name       String        @db.VarChar(255)
+  sku        String?       @db.VarChar(64)
+  quantity   Int
+  unitPrice  Decimal       @db.Decimal(12, 2)
+  lineTotal  Decimal       @db.Decimal(12, 2)
+
+  @@index([orderId])
+  @@index([productId])
+}

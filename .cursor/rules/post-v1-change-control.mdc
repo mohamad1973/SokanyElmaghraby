@@ -10,7 +10,7 @@ The release is frozen as **`v1.0.0`**. Treat later work as intentional patches, 
 ## Before coding
 
 1. **Classify** the change: Storefront | Admin | CS | Vendor/GB | Shared (`orders.ts`, auth, webhooks, schema, etc.).
-2. **CS stays hands-off** unless the user explicitly asks in the *current* message (see `cs-hands-off.mdc`).
+2. **CS is a final freeze** — do not touch it (add/remove/fix/improve) unless the *current* message explicitly unlocks CS (e.g. «عدّل في CS» or names a CS route/screen). See `cs-hands-off.mdc`.
 3. **Shared files:** if the fix would touch CS paths or CS-facing behavior, stop and ask first.
 
 ## Before shipping

@@ -26,6 +26,10 @@ function isCsPath(pathname: string) {
   return pathname.startsWith("/cs") || pathname.startsWith("/api/cs");
 }
 
+function isCstPath(pathname: string) {
+  return pathname.startsWith("/cst") || pathname.startsWith("/api/cst");
+}
+
 function isCsAppHost(hostname: string) {
   const host = hostname.toLowerCase().split(":")[0];
   return host === "cs.tooliano.com" || host === "cs.localhost" || host.startsWith("cs.");
@@ -113,7 +117,46 @@ export async function middleware(req: NextRequest) {
     return NextResponse.redirect(url);
   }
 
-  if (pathname.startsWith("/api/") && !isAdminApiPath(pathname) && !pathname.startsWith("/api/driver") && !pathname.startsWith("/api/cs")) {
+  // FIRST: bare storefront paths must become /ar/... (fixes tooliano.com/ 404).
+  // Skip CS/driver/API and already-localized paths.
+  const isBareStorefrontPath =
+    !pathname.startsWith("/api") &&
+    !pathname.startsWith("/cs") &&
+    !pathname.startsWith("/cst") &&
+    !pathname.startsWith("/driver") &&
+    pathname !== "/en" &&
+    !pathname.startsWith("/en/") &&
+    pathname !== "/ar" &&
+    !pathname.startsWith("/ar/");
+  if (isBareStorefrontPath) {
+    const url = req.nextUrl.clone();
+    url.pathname = pathname === "/" ? "/ar" : `/ar${pathname}`;
+    return applyLocaleCookie(NextResponse.redirect(url), "ar");
+  }
+
+  if (
+    pathname.startsWith("/api/") &&
+    !isAdminApiPath(pathname) &&
+    !pathname.startsWith("/api/driver") &&
+    !pathname.startsWith("/api/cs") &&
+    !pathname.startsWith("/api/cst")
+  ) {
+    return nextWithLocale(req, "ar");
+  }
+
+  if (isCstPath(pathname)) {
+    const token = await getToken({ req, secret });
+    const role = token?.role as "admin" | "driver" | "cs" | undefined;
+
+    if (!token || role !== "admin") {
+      if (pathname.startsWith("/api/")) {
+        return NextResponse.json({ message: "Unauthorized" }, { status: 401 });
+      }
+      const login = new URL("/admin/login", req.url);
+      login.searchParams.set("next", pathname);
+      return NextResponse.redirect(login);
+    }
+
     return nextWithLocale(req, "ar");
   }
 
@@ -234,18 +277,28 @@ export async function middleware(req: NextRequest) {
     }
   }
 
-  const requestHeaders = new Headers(req.headers);
-  requestHeaders.set("x-locale", urlLocale);
-  const localizedRequest = new NextRequest(req.url, {
-    headers: requestHeaders,
-    method: req.method,
-  });
-
   // When storefront is ar-only and cookie was en but path is already ar, force ar cookie.
   const responseLocale =
     isStorefrontPath && preferredLocale === "en" && urlLocale === "ar" ? "ar" : urlLocale;
 
-  const response = applyLocaleCookie(intlMiddleware(localizedRequest), responseLocale);
+  // localePrefix "as-needed" is broken for this app on Vercel: unprefixed paths
+  // hit [locale] with invalid values (shop/outlet) or /_not-found for "/".
+  // Redirect unprefixed storefront/admin paths to explicit /ar/... which already works.
+  const hasExplicitLocalePrefix =
+    pathname === "/en" ||
+    pathname.startsWith("/en/") ||
+    pathname === "/ar" ||
+    pathname.startsWith("/ar/");
+  if (!hasExplicitLocalePrefix && !pathWithoutLocale.startsWith("/api")) {
+    const target = req.nextUrl.clone();
+    target.pathname = pathname === "/" ? "/ar" : `/ar${pathname}`;
+    const redirect = applyLocaleCookie(NextResponse.redirect(target), "ar");
+    return rememberLocaleModeOnResponse ? rememberLocaleMode(redirect, resolvedLocaleMode) : redirect;
+  }
+
+  // Prefixed locales: pass the original request into next-intl (do not rebuild NextRequest).
+  req.headers.set("x-locale", responseLocale);
+  const response = applyLocaleCookie(intlMiddleware(req), responseLocale);
   return rememberLocaleModeOnResponse ? rememberLocaleMode(response, resolvedLocaleMode) : response;
 }
 

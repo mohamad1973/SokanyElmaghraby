@@ -1,27 +1,39 @@
 ---
-description: Never modify CS (customer service) or related features unless the user explicitly asks in the current message
+description: CS final freeze on Tooliano — never change CS unless the current message explicitly unlocks it
 alwaysApply: true
 ---
 
-# Hands off CS unless explicitly requested
+# CS final freeze (Tooliano)
 
-Do **not** edit, refactor, “drive-by fix,” or expand anything related to Customer Service (CS) unless the user explicitly asks to change CS in the **current** message.
+Customer Service (**CS**) on Tooliano is a **final locked release**. Do **not** change it in any way — positive or negative — unless the user unlocks it in the **current** message.
 
-## In scope (forbidden without explicit ask)
+## Unlock (required)
 
-- UI routes: `src/app/cs/**`
-- API routes: `src/app/api/cs/**`
-- CS / Temima / courier dispatch libs under `src/lib/dispatch/**` and CS-related files under `src/lib/` (e.g. confirmations, temima, mona, call-sheet, `cs-*`)
-- CS-related notes or changelog rows in `.cursor/PROJECT_GUIDE.md` unless the user asked for a CS change
+Only proceed with CS work when the **current** message explicitly asks to change CS, for example:
 
-## Allowed without CS permission
+- «عدّل في CS» / «عدل فى cs» / «غيّر في CS»
+- Or a request that clearly names a CS screen, route, or feature to change (e.g. `/cs/...`, شيت تميمة, رصيد تميمة)
 
-Storefront, non-CS admin, vendor, group-buy, WordPress plugins, and other Tooliano work — as long as CS paths/files above are untouched.
+**غير كده وغير الكلمة دي لا تعدل خالص لا بالإيجاب ولا بالسلب.**
+
+Prior chat history, implied bugs, “while you’re here,” or storefront work does **not** unlock CS.
+
+## Forbidden without unlock
+
+- Any edit, refactor, fix, cleanup, harden, expand, or shrink of CS behavior or UI
+- UI: `src/app/cs/**`
+- API: `src/app/api/cs/**`
+- CS / Temima / courier libs under `src/lib/dispatch/**` and CS-related files under `src/lib/` (e.g. confirmations, temima, mona, call-sheet, `cs-*`)
+- CS-related notes or changelog rows in `.cursor/PROJECT_GUIDE.md` unless CS was unlocked in this message
+
+## Allowed without CS unlock
+
+Storefront, non-CS admin, vendor, group-buy, WordPress plugins, and other Tooliano work — **only** if CS paths/files and CS-facing behavior stay untouched.
 
 ## Shared files
 
-If a non-CS task touches a shared file used by CS: change only the non-CS parts. If a correct fix requires CS changes → **stop and ask**; do not edit CS.
+If a non-CS task would touch a shared file used by CS: change **only** the non-CS parts. If a correct fix requires CS changes → **stop and ask**; do not edit CS.
 
-## Not permission for CS
+## Not an unlock
 
-Vague requests (“fix the site”, “improve performance”, “fix errors”, “clean up”) are **not** permission to modify CS.
+Vague requests (“fix the site”, “improve performance”, “fix errors”, “clean up”, “Tooliano”, “الموقع”) are **not** permission to modify CS.
