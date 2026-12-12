@@ -40,7 +40,7 @@ export async function GET(request: Request) {
   const url = new URL(request.url);
   const inbox = url.searchParams.get("inbox");
   const ticketId = Number(url.searchParams.get("ticketId") || 0);
-  const phone = url.searchParams.get("phone") || "";
+  const query = (url.searchParams.get("q") || url.searchParams.get("phone") || "").trim();
 
   if (inbox === "1") {
     if (!ctx.access.isManager) return NextResponse.json({ message: "غير مصرح." }, { status: 403 });
@@ -64,8 +64,8 @@ export async function GET(request: Request) {
     centers: org.centers.map((center) => ({ id: center.id, name: center.name })),
   };
 
-  if (!phone) return NextResponse.json(meta);
-  const found = await searchScCustomer(ctx.access, phone);
+  if (!query) return NextResponse.json(meta);
+  const found = await searchScCustomer(ctx.access, query);
   if (!found.ok) return NextResponse.json({ message: found.message }, { status: 400 });
   return NextResponse.json({ ...meta, ...found });
 }

@@ -554,7 +554,7 @@ export function ScDeskClient() {
     const keepId = selected?.id;
     setLoading(true);
     setMessage("");
-    const res = await fetch(`/api/cs/centers/intake?phone=${encodeURIComponent(phone)}`);
+    const res = await fetch(`/api/cs/centers/intake?q=${encodeURIComponent(phone)}`);
     const data = (await res.json()) as {
       message?: string;
       found?: boolean;
@@ -713,7 +713,9 @@ export function ScDeskClient() {
       <div>
         <h1 className="text-2xl font-extrabold text-[#14213D]">استقبال المركز</h1>
         <p className="text-sm font-bold text-[#14213D]/70">
-          {access?.centerName ? `فرع ${access.centerName}` : "بحث بالموبايل: أوردرات الموقع والشحنات ثم تسجيل الشكوى."}
+          {access?.centerName
+            ? `فرع ${access.centerName}`
+            : "بحث بموبايل أو رقم أوردر أو اسم العميل: أوردرات الموقع والشحنات ثم تسجيل الشكوى."}
         </p>
       </div>
       <div className="flex flex-wrap gap-2">
@@ -768,7 +770,13 @@ export function ScDeskClient() {
               void search();
             }}
           >
-            <input className={`${FIELD} max-w-xs`} dir="ltr" placeholder="رقم الموبايل" value={phone} onChange={(e) => setPhone(e.target.value)} />
+            <input
+              className={`${FIELD} max-w-md`}
+              dir="auto"
+              placeholder="موبايل / رقم أوردر / اسم العميل"
+              value={phone}
+              onChange={(e) => setPhone(e.target.value)}
+            />
             <button disabled={loading} className="h-10 rounded-xl bg-[#FCA311] px-4 text-sm font-extrabold text-black disabled:opacity-60">
               بحث
             </button>

@@ -538,6 +538,7 @@
 
 | الموضوع | ماذا فُعل | Commit / ملفات |
 |---------|-----------|----------------|
+| بحث استقبال المركز موسّع | استقبال المركز يبحث بموبايل أو رقم أوردر أو اسم العميل (مش الموبايل فقط) | `sc-intake.ts`, intake API, `desk-client.tsx` |
 | خط Tooliano/CST منفصل عن CS | أوردرات موقع Tooliano في Prisma (`ToolianoOrder`)؛ checkout مش بيكتب Woo ولا CS؛ `/admin/orders` و`/cst` على بيانات توليانو فقط؛ CS وWoo sokany-eg كما هما بدون مساس | `tooliano-orders.ts`, checkout, admin/orders, `/cst`, middleware |
 | قفل CS إصدار نهائي | CS على Tooliano مقفول؛ أي تعديل (إيجاب/سلب) ممنوع إلا بطلب صريح في الرسالة الحالية مثل «عدّل في CS» | `cs-hands-off.mdc`, `post-v1-change-control.mdc` |
 | شيل الحسابات من سيد تميمة | حساب shipping (سيد تميمة) مش بيشوف قائمة الحسابات ولا رصيد تميمة ولا قيمة شحن أوردرات؛ الصفحات والـ API للأدمن/المشرف/الحسابات (وعيد لقيمة الشحن فقط) | `cs-shell.tsx`, `agents.ts`, settlement pages/APIs |

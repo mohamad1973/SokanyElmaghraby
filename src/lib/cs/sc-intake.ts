@@ -266,12 +266,80 @@ const TICKET_SELECT = `
   c.name AS centerName
 `;
 
+async function resolveDeskSearchPhone(queryRaw: string): Promise<
+  { ok: true; phone: string } | { ok: false; message: string }
+> {
+  const prisma = getPrismaClient();
+  if (!prisma) return { ok: false, message: "قاعدة البيانات غير متصلة." };
+  const query = String(queryRaw || "").trim();
+  if (query.length < 2) {
+    return { ok: false, message: "اكتب موبايل أو رقم أوردر أو اسم أوضح." };
+  }
+
+  const digits = normalizeScPhone(query);
+  const stripped = query.replace(/[\s#]/g, "");
+  const mostlyDigits = digits.length > 0 && digits.length >= Math.ceil(stripped.length * 0.7);
+
+  // Phone-first when enough digits (Egyptian mobiles are typically 10–11).
+  if (mostlyDigits && digits.length >= 8) {
+    return { ok: true, phone: digits };
+  }
+
+  // Order number (e.g. 161193 or #161193).
+  if (mostlyDigits && digits.length >= 3) {
+    const orderRows = await prisma.$queryRawUnsafe<Array<{ phone: string | null }>>(
+      `SELECT COALESCE(JSON_UNQUOTE(JSON_EXTRACT(\`customerSnapshot\`, '$.phone')), '') AS phone
+       FROM \`CsOrderConfirmation\`
+       WHERE \`wooOrderNumber\` = ? OR \`wooOrderNumber\` LIKE ? OR CAST(\`wooOrderId\` AS CHAR) = ?
+       ORDER BY \`id\` DESC
+       LIMIT 1`,
+      digits,
+      `%${digits}%`,
+      digits,
+    );
+    const orderPhone = normalizeScPhone(String(orderRows[0]?.phone || ""));
+    if (orderPhone.length >= 8) return { ok: true, phone: orderPhone };
+
+    // Short digit strings may still be a partial phone.
+    if (digits.length >= 4) return { ok: true, phone: digits };
+  }
+
+  // Customer name (ScCustomer + CS snapshot).
+  const like = `%${query}%`;
+  const named = await prisma.$queryRawUnsafe<Array<{ phone: string }>>(
+    `SELECT phone FROM ScCustomer
+     WHERE name LIKE ?
+     ORDER BY id DESC
+     LIMIT 1`,
+    like,
+  );
+  const namedPhone = normalizeScPhone(String(named[0]?.phone || ""));
+  if (namedPhone.length >= 8) return { ok: true, phone: namedPhone };
+
+  const snapNamed = await prisma.$queryRawUnsafe<Array<{ phone: string | null }>>(
+    `SELECT COALESCE(JSON_UNQUOTE(JSON_EXTRACT(\`customerSnapshot\`, '$.phone')), '') AS phone
+     FROM \`CsOrderConfirmation\`
+     WHERE COALESCE(JSON_UNQUOTE(JSON_EXTRACT(\`customerSnapshot\`, '$.customerName')), '') LIKE ?
+     ORDER BY \`id\` DESC
+     LIMIT 1`,
+    like,
+  );
+  const snapPhone = normalizeScPhone(String(snapNamed[0]?.phone || ""));
+  if (snapPhone.length >= 8) return { ok: true, phone: snapPhone };
+
+  if (mostlyDigits && digits.length >= 4) return { ok: true, phone: digits };
+
+  return { ok: false, message: "مفيش نتيجة. جرّب موبايل أو رقم أوردر أو اسم أوضح." };
+}
+
 export async function searchScCustomer(access: ScAccess, phoneQuery: string) {
   const prisma = getPrismaClient();
   if (!prisma) return { ok: false as const, message: "قاعدة البيانات غير متصلة." };
   await ensureScCenterTables();
-  const digits = normalizeScPhone(phoneQuery);
-  if (digits.length < 4) return { ok: false as const, message: "اكتب رقم موبايل أوضح." };
+  const resolved = await resolveDeskSearchPhone(phoneQuery);
+  if (!resolved.ok) return { ok: false as const, message: resolved.message };
+  const digits = resolved.phone;
+  if (digits.length < 4) return { ok: false as const, message: "اكتب موبايل أو رقم أوردر أو اسم أوضح." };
   const tail = last10(digits);
   const customers = await prisma.$queryRawUnsafe<Array<{ id: number; phone: string; name: string; address: string }>>(
     `SELECT id, phone, name, address FROM ScCustomer
