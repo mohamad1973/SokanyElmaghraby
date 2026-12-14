@@ -117,6 +117,11 @@ function snapshotFromOrder(order: AdminOrder, trackingNumber?: string | null) {
   };
 }
 
+/** Keep the distributed assignee; only claim unassigned orders for the acting agent. */
+function preserveAssignedAgentId(existingAssigneeId: number | null | undefined, actorAgentId: number) {
+  return existingAssigneeId != null && existingAssigneeId > 0 ? existingAssigneeId : actorAgentId;
+}
+
 function sortByOrderNumberDesc<T extends { wooOrderNumber: string }>(rows: T[]) {
   return [...rows].sort(
     (a, b) => parseWooOrderNumber(b.wooOrderNumber) - parseWooOrderNumber(a.wooOrderNumber),
@@ -1351,7 +1356,7 @@ export async function startCsConfirmation(id: number, agentId: number) {
     where: { id },
     data: {
       status: CS_CONFIRMATION_STATUS.IN_PROGRESS,
-      assignedAgentId: agentId,
+      assignedAgentId: preserveAssignedAgentId(row.assignedAgentId, agentId),
       startedAt,
       customerSnapshot: snapshot ?? undefined,
     },
@@ -1716,7 +1721,7 @@ export async function saveCsConfirmation(input: {
         data: {
           status: CS_CONFIRMATION_STATUS.FAILED_CONTACT,
           failReason: note || "تأجيل",
-          assignedAgentId: input.agentId,
+          assignedAgentId: preserveAssignedAgentId(row.assignedAgentId, input.agentId),
           customerSnapshot: nextSnap,
         } as never,
       });
@@ -1741,7 +1746,7 @@ export async function saveCsConfirmation(input: {
         data: {
           status: CS_CONFIRMATION_STATUS.CANCELLED,
           failReason: note || "لاغى",
-          assignedAgentId: input.agentId,
+          assignedAgentId: preserveAssignedAgentId(row.assignedAgentId, input.agentId),
           customerSnapshot: nextSnap,
         } as never,
       });
@@ -1764,7 +1769,7 @@ export async function saveCsConfirmation(input: {
         where: { id: input.id },
         data: {
           status: CS_CONFIRMATION_STATUS.IN_PROGRESS,
-          assignedAgentId: input.agentId,
+          assignedAgentId: preserveAssignedAgentId(row.assignedAgentId, input.agentId),
           customerSnapshot: nextSnap,
         } as never,
       });
@@ -1782,7 +1787,7 @@ export async function saveCsConfirmation(input: {
           ? { confirmationEditedAt: savedAt, confirmedByAgentId: input.agentId }
           : { confirmedAt: savedAt, confirmedByAgentId: input.agentId }),
         failReason: null,
-        assignedAgentId: input.agentId,
+        assignedAgentId: preserveAssignedAgentId(row.assignedAgentId, input.agentId),
         customerSnapshot: homeSnap,
       } as never,
     });
@@ -2063,7 +2068,7 @@ export async function saveCsConfirmation(input: {
         postCancelRefundPaid: false,
         postCancelInvoice: null,
         postCancelSystemNo: null,
-        assignedAgentId: input.agentId,
+        assignedAgentId: preserveAssignedAgentId(row.assignedAgentId, input.agentId),
       } as never,
     });
     try {
@@ -2257,7 +2262,7 @@ export async function saveCsConfirmation(input: {
       data: {
         ...shippingMetaPatch,
         ...salesOrderPatch,
-        assignedAgentId: input.agentId,
+        assignedAgentId: preserveAssignedAgentId(row.assignedAgentId, input.agentId),
       } as never,
     });
     await applySheetChoice();
@@ -2285,7 +2290,7 @@ export async function saveCsConfirmation(input: {
       data: {
         status: CS_CONFIRMATION_STATUS.FAILED_CONTACT,
         failReason: detail,
-        assignedAgentId: input.agentId,
+        assignedAgentId: preserveAssignedAgentId(row.assignedAgentId, input.agentId),
         customerSnapshot: mergeCustomerNote(snap),
         ...pendingDiscountClear,
       } as never,
@@ -2323,7 +2328,7 @@ export async function saveCsConfirmation(input: {
       data: {
         status: CS_CONFIRMATION_STATUS.CANCELLED,
         failReason: detail,
-        assignedAgentId: input.agentId,
+        assignedAgentId: preserveAssignedAgentId(row.assignedAgentId, input.agentId),
         customerSnapshot: mergeCustomerNote(snap),
         ...pendingDiscountClear,
       } as never,
@@ -2376,7 +2381,7 @@ export async function saveCsConfirmation(input: {
       where: { id: input.id },
       data: {
         status: CS_CONFIRMATION_STATUS.IN_PROGRESS,
-        assignedAgentId: input.agentId,
+        assignedAgentId: preserveAssignedAgentId(row.assignedAgentId, input.agentId),
         ...shippingMetaPatch,
         ...salesOrderPatch,
         customerSnapshot: nextSnapshot,
@@ -2503,7 +2508,7 @@ export async function saveCsConfirmation(input: {
       ...(alreadySaved
         ? { confirmationEditedAt: savedAt, confirmedByAgentId: input.agentId }
         : { confirmedAt: savedAt, confirmedByAgentId: input.agentId }),
-      assignedAgentId: input.agentId,
+      assignedAgentId: preserveAssignedAgentId(row.assignedAgentId, input.agentId),
       shippingCompany,
       ...(shippingChanged ? { shippingAssignedAt: savedAt } : {}),
       failReason: null,
