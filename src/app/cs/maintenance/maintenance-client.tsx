@@ -2026,28 +2026,28 @@ export function MaintenanceClient({
             </header>
             {tabError ? <p className="px-4 py-3 text-sm font-bold text-red-700">{tabError}</p> : null}
             {tabMissing ? <p className="px-4 py-3 text-sm font-bold text-[#14213D]/60">{tabMissing}</p> : null}
-            <div className="min-w-0 w-full overflow-x-auto md:overflow-x-clip">
-              <table className="w-full table-fixed border-collapse text-right text-[11px] leading-snug">
+            <div className="min-w-0 w-full overflow-x-auto">
+              <table className="w-full min-w-[1100px] border-collapse text-right text-[11px] leading-normal">
                 <thead className="bg-[#F5F5F0] text-[10px] font-extrabold text-[#14213D]">
                   <tr>
-                    <th className="w-8 border border-black/20 px-1 py-1">مسلسل</th>
-                    <th className="w-[5.5rem] border border-black/20 px-1 py-1">اليوم</th>
-                    <th className="w-[7rem] border border-black/20 px-1 py-1">البوليصة</th>
-                    <th className="w-12 border border-black/20 px-1 py-1">المسار</th>
-                    <th className="w-[6.5rem] border border-black/20 px-1 py-1">الأوردر</th>
-                    <th className="border border-black/20 px-1 py-1">العميل</th>
-                    <th className="w-[6.5rem] border border-black/20 px-1 py-1">الموبايل</th>
-                    <th className="border border-black/20 px-1 py-1">المنتج</th>
-                    <th className="w-[5.5rem] border border-black/20 px-1 py-1">
+                    <th className="w-8 border border-black/20 px-1.5 py-1">مسلسل</th>
+                    <th className="whitespace-nowrap border border-black/20 px-1.5 py-1">اليوم</th>
+                    <th className="min-w-[7rem] border border-black/20 px-1.5 py-1">البوليصة</th>
+                    <th className="border border-black/20 px-1.5 py-1">المسار</th>
+                    <th className="min-w-[5rem] border border-black/20 px-1.5 py-1">الأوردر</th>
+                    <th className="min-w-[9rem] border border-black/20 px-1.5 py-1">العميل</th>
+                    <th className="min-w-[6.5rem] border border-black/20 px-1.5 py-1">الموبايل</th>
+                    <th className="min-w-[12rem] border border-black/20 px-1.5 py-1">المنتج</th>
+                    <th className="min-w-[5.5rem] border border-black/20 px-1.5 py-1">
                       <button type="button" onClick={() => setGrouped((value) => !value)} className="font-extrabold">
                         التصنيف{grouped ? " (مجمّع)" : ""}
                       </button>
                     </th>
-                    <th className="w-[5.5rem] border border-black/20 px-1 py-1">الفتح</th>
-                    <th className="w-[5.5rem] border border-black/20 px-1 py-1">التسليم</th>
-                    <th className="w-[4.5rem] border border-black/20 px-1 py-1">ملاحظة</th>
-                    <th className="w-[4.5rem] border border-black/20 px-1 py-1">أولوية</th>
-                    <th className="w-[4.5rem] border border-black/20 px-1 py-1">الفحص</th>
+                    <th className="whitespace-nowrap border border-black/20 px-1.5 py-1">الفتح</th>
+                    <th className="whitespace-nowrap border border-black/20 px-1.5 py-1">التسليم</th>
+                    <th className="border border-black/20 px-1.5 py-1">ملاحظة</th>
+                    <th className="border border-black/20 px-1.5 py-1">أولوية</th>
+                    <th className="border border-black/20 px-1.5 py-1">الفحص</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -2058,19 +2058,19 @@ export function MaintenanceClient({
                         onClick={() => void openReview(row)}
                         className="cursor-pointer hover:bg-[#F5F5F0]"
                       >
-                        <td className="border border-black/20 px-1 py-1 text-center font-extrabold">{index + 1}</td>
-                        <td className="border border-black/20 px-1 py-1 whitespace-nowrap">{row.day || "—"}</td>
-                        <td className="border border-black/20 px-1 py-1 font-bold break-all" dir="ltr">
+                        <td className="border border-black/20 px-1.5 py-1 text-center font-extrabold">{index + 1}</td>
+                        <td className="border border-black/20 px-1.5 py-1 whitespace-nowrap">{row.day || "—"}</td>
+                        <td className="border border-black/20 px-1.5 py-1 font-bold whitespace-nowrap" dir="ltr">
                           {row.trackingNumber}
                         </td>
-                        <td className="border border-black/20 px-1 py-1" onClick={(event) => event.stopPropagation()}>
+                        <td className="border border-black/20 px-1.5 py-1" onClick={(event) => event.stopPropagation()}>
                           <ReturnTrackDrawer
                             trackingNumber={row.trackingNumber}
                             confirmationId={row.confirmationId}
                             forceShow
                           />
                         </td>
-                        <td className="border border-black/20 px-1 py-1 font-extrabold">
+                        <td className="border border-black/20 px-1.5 py-1 font-extrabold">
                           <span className="inline-flex flex-wrap items-center gap-1">
                             {row.deskTicket ? (
                               <button
@@ -2086,28 +2086,32 @@ export function MaintenanceClient({
                                 تكت
                               </button>
                             ) : null}
-                            <span className="break-all">{row.wooOrderNumber || "—"}</span>
+                            <span className="whitespace-nowrap">{row.wooOrderNumber || "—"}</span>
                           </span>
                         </td>
-                        <td className="border border-black/20 px-1 py-1 break-words">{row.customerName || "—"}</td>
-                        <td className="border border-black/20 px-1 py-1 break-all" dir="ltr">
+                        <td className="border border-black/20 px-1.5 py-1 font-bold [overflow-wrap:anywhere] [word-break:normal]">
+                          {row.customerName || "—"}
+                        </td>
+                        <td className="border border-black/20 px-1.5 py-1 whitespace-nowrap" dir="ltr">
                           {row.phone || "—"}
                         </td>
-                        <td className="border border-black/20 px-1 py-1" onClick={(event) => event.stopPropagation()}>
-                          <div className="flex flex-wrap items-center gap-0.5">
+                        <td className="border border-black/20 px-1.5 py-1 align-top" onClick={(event) => event.stopPropagation()}>
+                          <div className="flex flex-col items-stretch gap-1">
                             {row.linkedProducts.length
                               ? row.linkedProducts.map((item) => (
                                   <span
                                     key={item.productId}
-                                    className="inline-flex max-w-full items-center gap-0.5 rounded-full bg-[#F5F5F0] px-1.5 py-0.5 text-[10px] font-bold text-[#14213D]"
+                                    className="inline-flex w-full items-center gap-1 rounded-lg bg-[#F5F5F0] px-1.5 py-1 text-[11px] font-bold text-[#14213D]"
                                   >
-                                    <span className="max-w-[9rem] truncate">{productText(item)}</span>
+                                    <span className="min-w-0 flex-1 [overflow-wrap:anywhere] [word-break:normal]">
+                                      {productText(item)}
+                                    </span>
                                     {item.destination ? (
-                                      <span className="rounded-full bg-white px-1 py-0.5 text-[9px] font-extrabold ring-1 ring-black/10">
+                                      <span className="shrink-0 rounded-full bg-white px-1 py-0.5 text-[9px] font-extrabold ring-1 ring-black/10">
                                         {DEST_BADGE[item.destination]}
                                       </span>
                                     ) : (
-                                      <span className="rounded-full bg-amber-50 px-1 py-0.5 text-[9px] font-extrabold text-amber-900 ring-1 ring-amber-200">
+                                      <span className="shrink-0 rounded-full bg-amber-50 px-1 py-0.5 text-[9px] font-extrabold text-amber-900 ring-1 ring-amber-200">
                                         —
                                       </span>
                                     )}
@@ -2122,7 +2126,7 @@ export function MaintenanceClient({
                                   </span>
                                 ))
                               : row.orderProduct
-                                ? <span className="break-words text-[11px] font-bold text-[#14213D]">{row.orderProduct}</span>
+                                ? <span className="text-[11px] font-bold text-[#14213D] [overflow-wrap:anywhere] [word-break:normal]">{row.orderProduct}</span>
                                 : null}
                             <button
                               type="button"
@@ -2134,7 +2138,9 @@ export function MaintenanceClient({
                             </button>
                           </div>
                         </td>
-                        <td className="border border-black/20 px-1 py-1 break-words">{row.statusLabel}</td>
+                        <td className="border border-black/20 px-1.5 py-1 align-top [overflow-wrap:anywhere] [word-break:normal]">
+                          {row.statusLabel}
+                        </td>
                         <td className="border border-black/20 px-1 py-1 text-[10px] leading-tight">
                           {formatCairoOrderDateTime(row.openedAt).absolute}
                         </td>
@@ -2405,35 +2411,45 @@ export function MaintenanceClient({
         </div>
       ) : null}
       {printMode === "handoff" ? (
-        <div className="print-only">
+        <div className="print-only print-handoff-sheet">
           <h1 className="text-center text-lg font-extrabold">شيت استلام مرتجعات · {TAB_PRINT[tab]}</h1>
-          <p className="mb-2 text-center text-xs font-bold">
+          <p className="mb-3 text-center text-sm font-bold">
             {from} — {to} · عدد الأوردرات: {handoffPrintRows.length}
           </p>
-          <table className="w-full border-collapse text-right text-xs">
+          <table className="print-handoff-table w-full border-collapse text-right text-[12px] leading-normal">
+            <colgroup>
+              <col style={{ width: "4%" }} />
+              <col style={{ width: "16%" }} />
+              <col style={{ width: "22%" }} />
+              <col style={{ width: "14%" }} />
+              <col style={{ width: "38%" }} />
+              <col style={{ width: "6%" }} />
+            </colgroup>
             <thead>
               <tr>
-                <th className="border border-black px-1 py-1">مسلسل</th>
-                <th className="border border-black px-1 py-1">رقم التراك</th>
-                <th className="border border-black px-1 py-1">اسم العميل</th>
-                <th className="border border-black px-1 py-1">موبايل العميل</th>
-                <th className="border border-black px-1 py-1">المنتجات</th>
-                <th className="border border-black px-1 py-1">أولوية</th>
+                <th className="border border-black px-2 py-1.5">مسلسل</th>
+                <th className="border border-black px-2 py-1.5">رقم التراك</th>
+                <th className="border border-black px-2 py-1.5">اسم العميل</th>
+                <th className="border border-black px-2 py-1.5">موبايل العميل</th>
+                <th className="border border-black px-2 py-1.5">المنتجات</th>
+                <th className="border border-black px-2 py-1.5">أولوية</th>
               </tr>
             </thead>
             <tbody>
               {handoffPrintRows.map((item, index) => (
                 <tr key={item.trackingNumber}>
-                  <td className="border border-black px-1 py-1 text-center">{index + 1}</td>
-                  <td className="border border-black px-1 py-1" dir="ltr">
+                  <td className="border border-black px-2 py-1.5 text-center">{index + 1}</td>
+                  <td className="border border-black px-2 py-1.5 whitespace-nowrap" dir="ltr">
                     {item.trackingNumber}
                   </td>
-                  <td className="border border-black px-1 py-1">{item.customerName || ""}</td>
-                  <td className="border border-black px-1 py-1" dir="ltr">
+                  <td className="border border-black px-2 py-1.5 print-handoff-name">{item.customerName || ""}</td>
+                  <td className="border border-black px-2 py-1.5 whitespace-nowrap" dir="ltr">
                     {item.phone || ""}
                   </td>
-                  <td className="border border-black px-1 py-1">{item.product || ""}</td>
-                  <td className="border border-black px-1 py-1 text-center font-extrabold">
+                  <td className="border border-black px-2 py-1.5 print-handoff-product">
+                    {productsLabel(item.linkedProducts || [], item.orderProduct || item.product || "")}
+                  </td>
+                  <td className="border border-black px-2 py-1.5 text-center font-extrabold">
                     {rowHasPriority(item) ? "✓" : ""}
                   </td>
                 </tr>
@@ -2473,6 +2489,25 @@ export function MaintenanceClient({
             padding: 8mm !important;
             background: white !important;
             color: black !important;
+          }
+          .print-handoff-table {
+            table-layout: auto !important;
+            width: 100% !important;
+            font-size: 12px !important;
+            line-height: 1.45 !important;
+          }
+          .print-handoff-table th,
+          .print-handoff-table td {
+            word-break: normal !important;
+            overflow-wrap: break-word !important;
+            white-space: normal !important;
+            vertical-align: top !important;
+          }
+          .print-handoff-name,
+          .print-handoff-product {
+            word-break: keep-all !important;
+            overflow-wrap: anywhere !important;
+            white-space: normal !important;
           }
           @page {
             size: A4 landscape;

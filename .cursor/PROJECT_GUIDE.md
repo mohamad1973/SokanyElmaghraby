@@ -538,6 +538,7 @@
 
 | الموضوع | ماذا فُعل | Commit / ملفات |
 |---------|-----------|----------------|
+| شكل شيت الاستلام (صيانة) | طباعة شيت الاستلام + جدول الشاشة أوضح للعميل/المنتج بدون تكسير حرف/سطر؛ عرض فقط بدون تغيير محاسبي | `maintenance-client.tsx` |
 | بحث استقبال المركز موسّع | استقبال المركز يبحث بموبايل أو رقم أوردر أو اسم العميل (مش الموبايل فقط) | `sc-intake.ts`, intake API, `desk-client.tsx` |
 | خط Tooliano/CST منفصل عن CS | أوردرات موقع Tooliano في Prisma (`ToolianoOrder`)؛ checkout مش بيكتب Woo ولا CS؛ `/admin/orders` و`/cst` على بيانات توليانو فقط؛ CS وWoo sokany-eg كما هما بدون مساس | `tooliano-orders.ts`, checkout, admin/orders, `/cst`, middleware |
 | قفل CS إصدار نهائي | CS على Tooliano مقفول؛ أي تعديل (إيجاب/سلب) ممنوع إلا بطلب صريح في الرسالة الحالية مثل «عدّل في CS» | `cs-hands-off.mdc`, `post-v1-change-control.mdc` |
