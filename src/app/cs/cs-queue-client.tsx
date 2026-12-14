@@ -3259,11 +3259,26 @@ export function CsQueueClient({
           <table
             className={`w-full border-collapse ${printMode === "bosta_sheet" ? "text-[10px]" : "print-temima-sheet text-[12px]"}`}
           >
+            {printMode !== "bosta_sheet" ? (
+              <colgroup>
+                <col className="print-temima-col-serial" />
+                <col className="print-temima-col-equal" />
+                <col className="print-temima-col-equal" />
+                <col className="print-temima-col-equal" />
+                <col className="print-temima-col-address" />
+                <col className="print-temima-col-products" />
+                <col className="print-temima-col-narrow" />
+                <col className="print-temima-col-narrow" />
+                <col className="print-temima-col-narrow" />
+                <col className="print-temima-col-narrow" />
+                <col className="print-temima-col-narrow" />
+              </colgroup>
+            ) : null}
             <thead>
               <tr>
                 {(printMode === "bosta_sheet"
                   ? ["مسلسل", "الرقم", "الاسم", "الموبايل", "العنوان", "المنتجات", "عدد القطع", "رقم الفاتورة", "ديبوزت", "الصافي"]
-                  : ["مسلسل", "الرقم", "الاسم", "الموبايل", "العنوان", "المنتجات", "عدد القطع", "رقم الفاتورة", "صادر", "ديبوزت", "خصم معتمد", "الصافي"]
+                  : ["م", "الرقم", "الاسم", "الموبايل", "المنطقة", "المنتجات", "رقم الفاتورة", "صادر", "ديبوزت", "خصم معتمد", "الصافي"]
                 ).map((h) => (
                   <th key={h} className="border border-black px-1 py-1 text-right">
                     {h}
@@ -3303,11 +3318,15 @@ export function CsQueueClient({
                       </td>
                     )}
                     <td className="border border-black px-1 py-1 break-words">
-                      {item.customerSnapshot?.addressFull || item.customerSnapshot?.address || ""}
+                      {printMode === "bosta_sheet"
+                        ? item.customerSnapshot?.addressFull || item.customerSnapshot?.address || ""
+                        : String(item.customerSnapshot?.area || "").trim()}
                     </td>
                     <td className="border border-black px-1 py-1 whitespace-pre-line break-words">{formatOrderNames(item)}</td>
-                    <td className="border border-black px-1 py-1 text-center">{sheetPieceCount(item)}</td>
-                    <td className="border border-black px-1 py-1" dir="ltr">
+                    {printMode === "bosta_sheet" ? (
+                      <td className="border border-black px-1 py-1 text-center">{sheetPieceCount(item)}</td>
+                    ) : null}
+                    <td className="border border-black px-1 py-1 print-temima-money" dir="ltr">
                       {item.invoiceNumber || ""}
                     </td>
                     {printMode === "bosta_sheet" ? (
@@ -3317,10 +3336,10 @@ export function CsQueueClient({
                       </>
                     ) : (
                       <>
-                        <td className="border border-black px-1 py-1">{temima?.issued || ""}</td>
-                        <td className="border border-black px-1 py-1">{temima?.cashDeposit ? temima.cashDeposit : ""}</td>
-                        <td className="border border-black px-1 py-1">{temima?.approvedDiscount ? temima.approvedDiscount : ""}</td>
-                        <td className="border border-black px-1 py-1">{temima?.net}</td>
+                        <td className="border border-black px-1 py-1 print-temima-money">{temima?.issued || ""}</td>
+                        <td className="border border-black px-1 py-1 print-temima-money">{temima?.cashDeposit ? temima.cashDeposit : ""}</td>
+                        <td className="border border-black px-1 py-1 print-temima-money">{temima?.approvedDiscount ? temima.approvedDiscount : ""}</td>
+                        <td className="border border-black px-1 py-1 print-temima-money">{temima?.net}</td>
                       </>
                     )}
                   </tr>
@@ -3329,7 +3348,10 @@ export function CsQueueClient({
             </tbody>
             <tfoot>
               <tr>
-                <td className="border border-black px-1 py-1 font-bold" colSpan={8}>
+                <td
+                  className="border border-black px-1 py-1 font-bold"
+                  colSpan={printMode === "bosta_sheet" ? 8 : 7}
+                >
                   المجموع
                 </td>
                 {printMode === "bosta_sheet" ? (
@@ -3343,16 +3365,16 @@ export function CsQueueClient({
                   </>
                 ) : (
                   <>
-                    <td className="border border-black px-1 py-1 font-bold">
+                    <td className="border border-black px-1 py-1 font-bold print-temima-money">
                       {printTemimaTotals.issued.toLocaleString("ar-EG")}
                     </td>
-                    <td className="border border-black px-1 py-1 font-bold">
+                    <td className="border border-black px-1 py-1 font-bold print-temima-money">
                       {printTemimaTotals.cashDeposit.toLocaleString("ar-EG")}
                     </td>
-                    <td className="border border-black px-1 py-1 font-bold">
+                    <td className="border border-black px-1 py-1 font-bold print-temima-money">
                       {printTemimaTotals.approvedDiscount.toLocaleString("ar-EG")}
                     </td>
-                    <td className="border border-black px-1 py-1 font-bold">
+                    <td className="border border-black px-1 py-1 font-bold print-temima-money">
                       {printTemimaTotals.net.toLocaleString("ar-EG")}
                     </td>
                   </>
@@ -3437,13 +3459,36 @@ export function CsQueueClient({
           }
           .print-temima-sheet {
             width: 100% !important;
-            table-layout: auto !important;
+            table-layout: fixed !important;
             font-size: 12px !important;
           }
           .print-temima-sheet th,
           .print-temima-sheet td {
             font-size: 12px !important;
             padding: 3px 4px !important;
+            overflow-wrap: anywhere;
+            word-break: break-word;
+          }
+          .print-temima-col-serial {
+            width: 3% !important;
+          }
+          .print-temima-col-equal {
+            width: 9% !important;
+          }
+          .print-temima-col-address {
+            width: 14% !important;
+          }
+          .print-temima-col-products {
+            width: 30% !important;
+          }
+          .print-temima-col-narrow {
+            width: 5.2% !important;
+          }
+          .print-temima-sheet .print-temima-money {
+            padding: 2px 2px !important;
+            white-space: nowrap;
+            font-size: 11px !important;
+            text-align: center;
           }
           .no-print {
             display: none !important;
