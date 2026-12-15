@@ -10,7 +10,7 @@ import {
   reallocateWaybillPackageCodsFromLiveMoney,
   saveWaybillPackages,
 } from "@/lib/cs/waybill-packages";
-import { waybillOrSettlementCollectSplit } from "@/lib/cs/order-window";
+import { csCardCollectSplit } from "@/lib/cs/order-window";
 import { getPrismaClient } from "@/lib/db";
 import { requireCsSession } from "@/lib/session-guards";
 
@@ -57,15 +57,13 @@ export async function GET(_request: Request, context: Context) {
   };
   const snap = (typed.customerSnapshot || {}) as Record<string, unknown>;
   const lines = extractOrderLines(snap);
-  const split = waybillOrSettlementCollectSplit({
+  const split = csCardCollectSplit({
     customerSnapshot: snap,
     depositAmount: typed.depositAmount,
     depositPaid: typed.depositPaid,
     depositApprovalStatus: typed.depositApprovalStatus,
     orderTotalDelta: typed.orderTotalDelta,
     discountApprovalStatus: typed.discountApprovalStatus,
-    keepCancelledValue: true,
-    freshPaymentState: true,
   });
   let packages = await listWaybillPackages(confirmationId);
   if (packages.length >= 2) {

@@ -1,7 +1,7 @@
 import "server-only";
 
 import { getPrismaClient } from "@/lib/db";
-import { waybillOrSettlementCollectSplit } from "@/lib/cs/order-window";
+import { csCardCollectSplit } from "@/lib/cs/order-window";
 import { usesSokanyWaybillPrint } from "@/lib/cs/sokany-waybill-types";
 import {
   buildSokanyTracking,
@@ -245,15 +245,13 @@ export async function reallocateWaybillPackageCodsFromLiveMoney(confirmationId: 
     invoiceNumber?: string | null;
   };
 
-  const split = waybillOrSettlementCollectSplit({
+  const split = csCardCollectSplit({
     customerSnapshot: typed.customerSnapshot,
     depositAmount: typed.depositAmount,
     depositPaid: typed.depositPaid,
     depositApprovalStatus: typed.depositApprovalStatus,
     orderTotalDelta: typed.orderTotalDelta,
     discountApprovalStatus: typed.discountApprovalStatus,
-    keepCancelledValue: true,
-    freshPaymentState: true,
   });
   const net = split.net;
   const deposit = Math.max(0, Math.round(Number(split.deposit || 0) * 100) / 100);
@@ -689,15 +687,13 @@ export async function saveWaybillPackages(input: {
     }
   }
 
-  const split = waybillOrSettlementCollectSplit({
+  const split = csCardCollectSplit({
     customerSnapshot: snap,
     depositAmount: typed.depositAmount,
     depositPaid: typed.depositPaid,
     depositApprovalStatus: typed.depositApprovalStatus,
     orderTotalDelta: typed.orderTotalDelta,
     discountApprovalStatus: typed.discountApprovalStatus,
-    keepCancelledValue: true,
-    freshPaymentState: true,
   });
   const net = split.net;
   const deposit = Math.max(0, Math.round(Number(split.deposit || 0) * 100) / 100);
@@ -1211,15 +1207,13 @@ export async function loadSokanyPackagePrint(confirmationId: number, packageInde
   };
 
   const packagesBefore = await queryWaybillPackages(confirmationId);
-  const liveSplit = waybillOrSettlementCollectSplit({
+  const liveSplit = csCardCollectSplit({
     customerSnapshot: typedConf.customerSnapshot,
     depositAmount: typedConf.depositAmount,
     depositPaid: typedConf.depositPaid,
     depositApprovalStatus: typedConf.depositApprovalStatus,
     orderTotalDelta: typedConf.orderTotalDelta,
     discountApprovalStatus: typedConf.discountApprovalStatus,
-    keepCancelledValue: true,
-    freshPaymentState: true,
   });
   const liveDeposit = Math.max(0, Math.round(Number(liveSplit.deposit || 0) * 100) / 100);
   const liveCods =

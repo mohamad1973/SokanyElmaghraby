@@ -505,6 +505,32 @@ export function applyWebsiteCollectRules(
   return split;
 }
 
+/**
+ * Same collectible math as the call-sheet card (قيمة الأوردر after deposit):
+ * goods total − approved/paid CS deposit. Skips website online/Fawry undo rules
+ * so split/waybill package COD matches the card (e.g. 7750 not 8250).
+ */
+export function csCardCollectSplit(input: {
+  customerSnapshot: unknown;
+  depositAmount?: unknown;
+  depositPaid?: boolean | null;
+  depositApprovalStatus?: string | null;
+  orderTotalDelta?: unknown;
+  discountApprovalStatus?: string | null;
+}) {
+  return sheetCollectedSplit(
+    sheetSplitFromConfirmation({
+      customerSnapshot: input.customerSnapshot,
+      depositAmount: input.depositAmount,
+      depositPaid: input.depositPaid,
+      depositApprovalStatus: input.depositApprovalStatus,
+      orderTotalDelta: input.orderTotalDelta,
+      discountApprovalStatus: input.discountApprovalStatus,
+      keepCancelledValue: true,
+    }),
+  );
+}
+
 /** Waybill + settlement COD split with cancelled/completed-only prepaid rules. */
 export function waybillOrSettlementCollectSplit(input: {
   customerSnapshot: unknown;
