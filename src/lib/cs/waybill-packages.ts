@@ -1149,19 +1149,81 @@ export async function createWaybillPackageDelivery(input: {
 export async function loadSokanyPackagePrint(confirmationId: number, packageIndex: number) {
   const prisma = getPrismaClient();
   if (!prisma) return { ok: false as const, message: "قاعدة البيانات غير متصلة." };
+
+  // Sticker COD comes from live card money (total − deposit), not frozen package.cod.
+  await reallocateWaybillPackageCodsFromLiveMoney(confirmationId);
   await alignWaybillPackagesToShippingCompany(confirmationId);
+
+  const confirmation = await prisma.csOrderConfirmation.findUnique({
+    where: { id: confirmationId },
+    select: {
+      wooOrderNumber: true,
+      customerSnapshot: true,
+      invoiceNumber: true,
+      depositAmount: true,
+      depositPaid: true,
+      depositApprovalStatus: true,
+      orderTotalDelta: true,
+      discountApprovalStatus: true,
+    } as never,
+  });
+  if (!confirmation) return { ok: false as const, message: "الأوردر غير موجود." };
+  const typedConf = confirmation as {
+    wooOrderNumber: string;
+    customerSnapshot: unknown;
+    invoiceNumber?: string | null;
+    depositAmount?: unknown;
+    depositPaid?: boolean | null;
+    depositApprovalStatus?: string | null;
+    orderTotalDelta?: unknown;
+    discountApprovalStatus?: string | null;
+  };
+
+  const packagesBefore = await queryWaybillPackages(confirmationId);
+  const liveSplit = waybillOrSettlementCollectSplit({
+    customerSnapshot: typedConf.customerSnapshot,
+    depositAmount: typedConf.depositAmount,
+    depositPaid: typedConf.depositPaid,
+    depositApprovalStatus: typedConf.depositApprovalStatus,
+    orderTotalDelta: typedConf.orderTotalDelta,
+    discountApprovalStatus: typedConf.discountApprovalStatus,
+    keepCancelledValue: true,
+    freshPaymentState: true,
+  });
+  const liveDeposit = Math.max(0, Math.round(Number(liveSplit.deposit || 0) * 100) / 100);
+  const liveCods =
+    packagesBefore.length >= 2
+      ? allocatePackageCods(
+          packagesBefore.map((row) => ({ lines: row.lines })),
+          liveSplit.net,
+          {
+            deposit: liveDeposit,
+            depositPackageIndex: liveDeposit > 0 ? 0 : undefined,
+          },
+        )
+      : packagesBefore.map((row) => row.cod);
+
   const created = await createWaybillPackageDelivery({ confirmationId, packageIndex });
   if (!created.ok) return created;
 
   const packages = await listWaybillPackages(confirmationId);
-  const pkg = packages.find((row) => row.packageIndex === packageIndex);
-  if (!pkg) return { ok: false as const, message: "الحزمة غير موجودة." };
+  const pkgRow = packages.find((row) => row.packageIndex === packageIndex);
+  if (!pkgRow) return { ok: false as const, message: "الحزمة غير موجودة." };
 
-  const confirmation = await prisma.csOrderConfirmation.findUnique({
-    where: { id: confirmationId },
-    select: { wooOrderNumber: true, customerSnapshot: true, invoiceNumber: true },
-  });
-  if (!confirmation) return { ok: false as const, message: "الأوردر غير موجود." };
+  const liveCodIndex = packages.findIndex((row) => row.packageIndex === packageIndex);
+  const liveCod =
+    liveCodIndex >= 0 && liveCods[liveCodIndex] != null
+      ? Math.max(0, Math.round(Number(liveCods[liveCodIndex]) * 100) / 100)
+      : pkgRow.cod;
+  const pkg = { ...pkgRow, cod: liveCod };
+
+  if (Math.abs(pkgRow.cod - liveCod) >= 0.02) {
+    await prisma.$executeRawUnsafe(
+      `UPDATE \`CsWaybillPackage\` SET \`cod\` = ?, \`updatedAt\` = NOW(3) WHERE \`id\` = ?`,
+      liveCod,
+      pkgRow.id,
+    );
+  }
 
   const carrier = (await getCsCarrierByCode(pkg.carrierCode)) || {
     id: 0,
@@ -1176,11 +1238,21 @@ export async function loadSokanyPackagePrint(confirmationId: number, packageInde
     isActive: true,
   };
 
-  const snap = (confirmation.customerSnapshot || {}) as Record<string, unknown>;
+  const snap = (typedConf.customerSnapshot || {}) as Record<string, unknown>;
+  if (pkg.provider === "sokany") {
+    await upsertSokanyPackageWaybill({
+      confirmationId,
+      pkg,
+      snap,
+      invoiceNumber: String(typedConf.invoiceNumber || "").trim() || null,
+      packageCount: packages.length,
+    });
+  }
+
   const waybill = {
     tracking: pkg.tracking,
     kind: "delivery",
-    cod: pkg.cod,
+    cod: liveCod,
     returnFee: carrier.defaultReturnFee,
     description: `${pkg.description} · مقسّم جزء ${pkg.packageIndex} من ${packages.length}`,
     itemsCount: pkg.itemsCount,
@@ -1196,18 +1268,18 @@ export async function loadSokanyPackagePrint(confirmationId: number, packageInde
       waybillPackageCount: packages.length,
       waybillPackageLabel: `مقسّم · جزء ${pkg.packageIndex} من ${packages.length}`,
     },
-    invoiceNumber: (confirmation as { invoiceNumber?: string | null }).invoiceNumber || null,
+    invoiceNumber: typedConf.invoiceNumber || null,
     barcodePayload: pkg.tracking,
     createdAt: new Date().toISOString(),
   };
 
-  const payload = toSokanyPrintPayload(waybill, carrier, confirmation.wooOrderNumber);
+  const payload = toSokanyPrintPayload(waybill, carrier, typedConf.wooOrderNumber);
   payload.notes = [payload.notes, `مقسّم · جزء ${pkg.packageIndex} من ${packages.length}`]
     .filter(Boolean)
     .join(" · ");
   payload.barcodeSvg = code128Svg(pkg.tracking);
   payload.tracking = pkg.tracking;
-  payload.cod = pkg.cod;
+  payload.cod = liveCod;
   payload.description = waybill.description;
   payload.itemsCount = pkg.itemsCount;
 
