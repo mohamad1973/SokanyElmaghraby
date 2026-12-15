@@ -290,6 +290,16 @@ function sortWarehouseSheetRows(rows: CsQueueItem[]) {
   );
 }
 
+/** Sayed Temima print: serial ascending 1→N (missing serial last). */
+function sortSayedSheetPrintRows(rows: CsQueueItem[]) {
+  return [...rows].sort((a, b) => {
+    const sa = a.sheetSerial && a.sheetSerial > 0 ? a.sheetSerial : Number.POSITIVE_INFINITY;
+    const sb = b.sheetSerial && b.sheetSerial > 0 ? b.sheetSerial : Number.POSITIVE_INFINITY;
+    if (sa !== sb) return sa - sb;
+    return parseWooOrderNumber(a.wooOrderNumber) - parseWooOrderNumber(b.wooOrderNumber);
+  });
+}
+
 type DraftFilters = {
   query: string;
   status: string;
@@ -1304,8 +1314,11 @@ export function CsQueueClient({
       : printingCourierId
         ? filtered.filter((item) => item.courierAgentId === printingCourierId)
         : filtered;
-    return sortWarehouseSheetRows(source);
-  }, [filtered, printingCourierId, sheetPrintRows]);
+    const isSayedPrint =
+      printMode === "sheet" ||
+      (printMode !== "bosta_sheet" && applied.shipping === "sayed_temima");
+    return isSayedPrint ? sortSayedSheetPrintRows(source) : sortWarehouseSheetRows(source);
+  }, [filtered, printingCourierId, sheetPrintRows, printMode, applied.shipping]);
 
   const printTemimaTotals = useMemo(() => {
     let issued = 0;
@@ -3267,8 +3280,7 @@ export function CsQueueClient({
                 <col className="print-temima-col-serial" />
                 <col className="print-temima-col-equal" />
                 <col className="print-temima-col-equal" />
-                <col className="print-temima-col-equal" />
-                <col className="print-temima-col-address" />
+                <col className="print-temima-col-phone" />
                 <col className="print-temima-col-products" />
                 <col className="print-temima-col-narrow" />
                 <col className="print-temima-col-narrow" />
@@ -3281,7 +3293,7 @@ export function CsQueueClient({
               <tr>
                 {(printMode === "bosta_sheet"
                   ? ["مسلسل", "الرقم", "الاسم", "الموبايل", "العنوان", "المنتجات", "عدد القطع", "رقم الفاتورة", "ديبوزت", "الصافي"]
-                  : ["م", "الرقم", "الاسم", "الموبايل", "المنطقة", "المنتجات", "رقم الفاتورة", "صادر", "ديبوزت", "خصم معتمد", "الصافي"]
+                  : ["م", "الرقم", "الاسم", "الموبايل", "المنتجات", "رقم الفاتورة", "صادر", "ديبوزت", "خصم معتمد", "الصافي"]
                 ).map((h) => (
                   <th key={h} className="border border-black px-1 py-1 text-right">
                     {h}
@@ -3320,11 +3332,11 @@ export function CsQueueClient({
                         ))}
                       </td>
                     )}
-                    <td className="border border-black px-1 py-1 break-words">
-                      {printMode === "bosta_sheet"
-                        ? item.customerSnapshot?.addressFull || item.customerSnapshot?.address || ""
-                        : String(item.customerSnapshot?.area || "").trim()}
-                    </td>
+                    {printMode === "bosta_sheet" ? (
+                      <td className="border border-black px-1 py-1 break-words">
+                        {item.customerSnapshot?.addressFull || item.customerSnapshot?.address || ""}
+                      </td>
+                    ) : null}
                     <td className="border border-black px-1 py-1 whitespace-pre-line break-words">{formatOrderNames(item)}</td>
                     {printMode === "bosta_sheet" ? (
                       <td className="border border-black px-1 py-1 text-center">{sheetPieceCount(item)}</td>
@@ -3353,7 +3365,7 @@ export function CsQueueClient({
               <tr>
                 <td
                   className="border border-black px-1 py-1 font-bold"
-                  colSpan={printMode === "bosta_sheet" ? 8 : 7}
+                  colSpan={printMode === "bosta_sheet" ? 8 : 6}
                 >
                   المجموع
                 </td>
@@ -3473,19 +3485,19 @@ export function CsQueueClient({
             word-break: break-word;
           }
           .print-temima-col-serial {
-            width: 3% !important;
+            width: 3.5% !important;
           }
           .print-temima-col-equal {
             width: 9% !important;
           }
-          .print-temima-col-address {
-            width: 14% !important;
+          .print-temima-col-phone {
+            width: 12% !important;
           }
           .print-temima-col-products {
-            width: 30% !important;
+            width: 41.5% !important;
           }
           .print-temima-col-narrow {
-            width: 5.2% !important;
+            width: 5% !important;
           }
           .print-temima-sheet .print-temima-money {
             padding: 2px 2px !important;
