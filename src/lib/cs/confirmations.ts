@@ -2266,6 +2266,29 @@ export async function saveCsConfirmation(input: {
       } as never,
     });
     await applySheetChoice();
+    const depositMetaTouched =
+      input.depositAmount !== undefined ||
+      input.depositPaid !== undefined ||
+      input.depositPayMethod !== undefined;
+    if (depositMetaTouched) {
+      try {
+        const { reallocateWaybillPackageCodsFromLiveMoney } = await import("@/lib/cs/waybill-packages");
+        await reallocateWaybillPackageCodsFromLiveMoney(input.id);
+      } catch (error) {
+        console.error("[confirmations] package COD reallocate failed", error);
+      }
+      try {
+        const { syncConfirmationMoneyToBosta } = await import("@/lib/cs/bosta-waybill");
+        await syncConfirmationMoneyToBosta(input.id);
+      } catch (error) {
+        console.error("[confirmations] bosta money sync after deposit meta failed", error);
+      }
+      try {
+        await ensureCsSokanyWaybill(input.id);
+      } catch (error) {
+        console.error("[confirmations] sokany money sync after deposit meta failed", error);
+      }
+    }
     return { ok: true as const, status: row.status, missing: [] as string[] };
   }
 

@@ -79,7 +79,9 @@ function pickLegacyRef(snapshot: Record<string, unknown>, confirmationTracking: 
   return "";
 }
 
-export async function ensureSokanyAwbTables() {
+let ensureSokanyAwbTablesPromise: Promise<void> | null = null;
+
+async function runEnsureSokanyAwbTables() {
   const prisma = getPrismaClient();
   if (!prisma) return;
   await prisma.$executeRawUnsafe(`
@@ -147,6 +149,16 @@ export async function ensureSokanyAwbTables() {
      SET \`waybillProvider\` = 'sokany', \`updatedAt\` = NOW(3)
      WHERE \`code\` IN ('sayed_temima', 'eid', 'momen') AND \`waybillProvider\` <> 'sokany'`,
   );
+}
+
+export async function ensureSokanyAwbTables() {
+  if (!ensureSokanyAwbTablesPromise) {
+    ensureSokanyAwbTablesPromise = runEnsureSokanyAwbTables().catch((error) => {
+      ensureSokanyAwbTablesPromise = null;
+      throw error;
+    });
+  }
+  await ensureSokanyAwbTablesPromise;
 }
 
 function mapCarrier(row: {
@@ -366,6 +378,12 @@ export async function ensureCsSokanyWaybill(confirmationId: number) {
   const prisma = getPrismaClient();
   if (!prisma) return { ok: false as const, message: "قاعدة البيانات غير متصلة." };
   await ensureSokanyAwbTables();
+  try {
+    const { reallocateWaybillPackageCodsFromLiveMoney } = await import("@/lib/cs/waybill-packages");
+    await reallocateWaybillPackageCodsFromLiveMoney(confirmationId);
+  } catch (error) {
+    console.error("[sokany-waybill] package COD reallocate failed", error);
+  }
   const row = await prisma.csOrderConfirmation.findUnique({
     where: { id: confirmationId },
     include: { answers: true },
@@ -413,7 +431,9 @@ export async function ensureCsSokanyWaybill(confirmationId: number) {
   const snap = await hydrateWaybillSnapshot((row.customerSnapshot || {}) as Record<string, unknown>, row.wooOrderId);
   Object.assign(
     snap,
-    moneySnapshotWithWaybillTotal(snapshotWithLiveMerchandiseTotal(snap), approvedDiscountDelta(row)),
+    moneySnapshotWithWaybillTotal(snapshotWithLiveMerchandiseTotal(snap), approvedDiscountDelta(row), {
+      keepExistingIfNoDelta: true,
+    }),
   );
   const answers = row.answers || [];
   const built = itemDescription(snap);
@@ -435,6 +455,19 @@ export async function ensureCsSokanyWaybill(confirmationId: number) {
       keepCancelledValue: true,
       freshPaymentState: true,
     }).net;
+    // Hard cap: approved discount must never print COD above post-discount total
+    // (full discount → COD 0 even when online "حاول الدفع" would otherwise reinflate).
+    const delta = approvedDiscountDelta(money);
+    if (delta != null) {
+      const woo = Number(String(snap.wooTotal ?? snap.total ?? "").replace(/[^\d.]/g, ""));
+      const afterDiscount = Number.isFinite(woo) ? Math.max(0, woo + delta) : Number.POSITIVE_INFINITY;
+      const waybillCap = Number(String(snap.waybillTotal ?? "").replace(/[^\d.]/g, ""));
+      const cap = Number.isFinite(waybillCap) ? Math.min(afterDiscount, Math.max(0, waybillCap)) : afterDiscount;
+      if (Number.isFinite(cap)) built.cod = Math.min(Math.max(0, Number(built.cod) || 0), cap);
+    }
+    // Never persist NaN/Infinity into CsSokanyWaybill.cod
+    const codNum = Number(built.cod);
+    built.cod = Number.isFinite(codNum) ? Math.max(0, codNum) : 0;
   }
   const legacyRef = pickLegacyRef(snap, String(row.trackingNumber || ""));
   if (legacyRef) snap.legacyRef = legacyRef;

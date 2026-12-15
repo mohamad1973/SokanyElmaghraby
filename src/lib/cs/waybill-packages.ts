@@ -197,6 +197,126 @@ export function allocatePackageCods(
   return codes;
 }
 
+/**
+ * Recompute frozen package COD from live deposit/net without deleting packages.
+ * Fixes splits saved before deposit was paid/approved (e.g. 4125+4125 instead of net 7750).
+ */
+export async function reallocateWaybillPackageCodsFromLiveMoney(confirmationId: number): Promise<{
+  ok: boolean;
+  changed: boolean;
+  netCollect: number | null;
+  message?: string;
+}> {
+  const prisma = getPrismaClient();
+  if (!prisma) return { ok: false, changed: false, netCollect: null, message: "قاعدة البيانات غير متصلة." };
+  if (!Number.isInteger(confirmationId) || confirmationId <= 0) {
+    return { ok: false, changed: false, netCollect: null, message: "الأوردر غير موجود." };
+  }
+
+  await ensureWaybillPackageTable();
+  const packages = await queryWaybillPackages(confirmationId);
+  if (packages.length < 2) {
+    return { ok: true, changed: false, netCollect: null };
+  }
+
+  const confirmation = await prisma.csOrderConfirmation.findUnique({
+    where: { id: confirmationId },
+    select: {
+      customerSnapshot: true,
+      depositAmount: true,
+      depositPaid: true,
+      depositApprovalStatus: true,
+      orderTotalDelta: true,
+      discountApprovalStatus: true,
+      invoiceNumber: true,
+    } as never,
+  });
+  if (!confirmation) {
+    return { ok: false, changed: false, netCollect: null, message: "الأوردر غير موجود." };
+  }
+  const typed = confirmation as {
+    customerSnapshot: unknown;
+    depositAmount?: unknown;
+    depositPaid?: boolean | null;
+    depositApprovalStatus?: string | null;
+    orderTotalDelta?: unknown;
+    discountApprovalStatus?: string | null;
+    invoiceNumber?: string | null;
+  };
+
+  const split = waybillOrSettlementCollectSplit({
+    customerSnapshot: typed.customerSnapshot,
+    depositAmount: typed.depositAmount,
+    depositPaid: typed.depositPaid,
+    depositApprovalStatus: typed.depositApprovalStatus,
+    orderTotalDelta: typed.orderTotalDelta,
+    discountApprovalStatus: typed.discountApprovalStatus,
+    keepCancelledValue: true,
+    freshPaymentState: true,
+  });
+  const net = split.net;
+  const deposit = Math.max(0, Math.round(Number(split.deposit || 0) * 100) / 100);
+  const currentSum = Math.round(packages.reduce((sum, pkg) => sum + pkg.cod, 0) * 100) / 100;
+  if (Math.abs(currentSum - net) < 0.02) {
+    return { ok: true, changed: false, netCollect: net };
+  }
+
+  const builtPkgs = packages.map((pkg) => ({ lines: pkg.lines }));
+  const grosses = packageGrosses(builtPkgs);
+  let depositPackageIndex: number | undefined;
+  if (deposit > 0) {
+    let bestIndex = 0;
+    let bestGap = -1;
+    for (let i = 0; i < packages.length; i += 1) {
+      const gap = Math.round((grosses[i] - packages[i].cod) * 100) / 100;
+      if (gap > bestGap) {
+        bestGap = gap;
+        bestIndex = i;
+      }
+    }
+    depositPackageIndex = Math.abs(bestGap - deposit) <= 1 || bestGap > 0 ? bestIndex : 0;
+  }
+
+  const cods = allocatePackageCods(builtPkgs, net, {
+    deposit,
+    depositPackageIndex,
+  });
+  const codSum = Math.round(cods.reduce((a, b) => a + b, 0) * 100) / 100;
+  if (Math.abs(codSum - net) > 0.02) {
+    return {
+      ok: false,
+      changed: false,
+      netCollect: net,
+      message: "تعذر إعادة توزيع قيم البوالص لتساوي صافي الأوردر.",
+    };
+  }
+
+  for (let i = 0; i < packages.length; i += 1) {
+    if (Math.abs(packages[i].cod - cods[i]) < 0.02) continue;
+    await prisma.$executeRawUnsafe(
+      `UPDATE \`CsWaybillPackage\` SET \`cod\` = ?, \`updatedAt\` = NOW(3) WHERE \`id\` = ?`,
+      cods[i],
+      packages[i].id,
+    );
+    packages[i] = { ...packages[i], cod: cods[i] };
+  }
+
+  const snap = (typed.customerSnapshot || {}) as Record<string, unknown>;
+  const invoiceNumber = String(typed.invoiceNumber || "").trim() || null;
+  for (const pkg of packages) {
+    if (pkg.provider !== "sokany") continue;
+    await upsertSokanyPackageWaybill({
+      confirmationId,
+      pkg,
+      snap,
+      invoiceNumber,
+      packageCount: packages.length,
+    });
+  }
+
+  return { ok: true, changed: true, netCollect: net };
+}
+
 function describeLines(lines: WaybillPackageLine[]) {
   const parts = lines.map((line) => (line.quantity > 1 ? `${line.name} ×${line.quantity}` : line.name));
   const count = lines.reduce((acc, line) => acc + line.quantity, 0);

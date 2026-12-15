@@ -1091,9 +1091,18 @@ export async function ensureBostaCodAligned(confirmationId: number): Promise<{
     return { ok: true, aligned: false, expectedCod: null, liveCod: null, message: null };
   }
   try {
-    const { listWaybillPackages, ensureSplitBostaCodAligned } = await import("@/lib/cs/waybill-packages");
+    const {
+      listWaybillPackages,
+      ensureSplitBostaCodAligned,
+      reallocateWaybillPackageCodsFromLiveMoney,
+    } = await import("@/lib/cs/waybill-packages");
     const packages = await listWaybillPackages(confirmationId);
     if (packages.length >= 2) {
+      try {
+        await reallocateWaybillPackageCodsFromLiveMoney(confirmationId);
+      } catch (error) {
+        console.error("[bosta-waybill] package COD reallocate failed", error);
+      }
       const split = await ensureSplitBostaCodAligned(confirmationId);
       const described = await ensureBostaDescriptionAligned(confirmationId);
       if (!described.ok) {

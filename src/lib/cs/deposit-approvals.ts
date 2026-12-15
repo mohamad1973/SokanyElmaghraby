@@ -275,6 +275,14 @@ export async function decideDepositApproval(input: {
     }
 
     let bostaWarning: string | null = null;
+    if (approved) {
+      try {
+        const { reallocateWaybillPackageCodsFromLiveMoney } = await import("@/lib/cs/waybill-packages");
+        await reallocateWaybillPackageCodsFromLiveMoney(input.id);
+      } catch (error) {
+        console.error("[deposit-approvals] package COD reallocate failed", error);
+      }
+    }
     try {
       const money = await syncConfirmationMoneyToBosta(input.id);
       if (money.message && !money.synced) {
