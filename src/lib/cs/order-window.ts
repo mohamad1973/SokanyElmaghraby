@@ -488,8 +488,18 @@ export function applyWebsiteCollectRules(
   // Approved discount already reduced (or zeroed) the collectible amount — honor it.
   if (input.discountApproved) return split;
 
-  // Not completed: undo website-"paid" zeroing so COD prints / settles as collectible.
+  // Not completed: undo website-"paid" full prepaid so COD stays collectible,
+  // but keep an approved/partial CS deposit (e.g. 500 → net 7750, not 8250).
   if (!hasOverride) {
+    const deposit = Math.round(Number(split.deposit || 0) * 100) / 100;
+    const net = Math.round(Number(split.net || 0) * 100) / 100;
+    const fullyPrepaidOnline = net <= 0.02 && deposit >= goodsTotal - 0.02 && goodsTotal > 0;
+    if (fullyPrepaidOnline) {
+      return { deposit: 0, net: goodsTotal };
+    }
+    if (deposit > 0.02 && deposit < goodsTotal - 0.02) {
+      return split;
+    }
     return { deposit: 0, net: goodsTotal };
   }
   return split;
