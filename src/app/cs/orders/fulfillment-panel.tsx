@@ -445,13 +445,15 @@ export function CsFulfillmentPanel({
       remaining?: SplitPackage[];
     };
     setSplitSaving(false);
+    const remaining = Array.isArray(data.remaining) ? data.remaining : [];
+    if (Array.isArray(data.remaining)) {
+      setSavedPackages(remaining);
+      setSplitBuckets(remaining.length ? remaining.map(() => ({})) : [{}, {}]);
+    }
     if (!res.ok) {
       tell(data.message || "تعذر مسح التقسيم.");
       return;
     }
-    const remaining = Array.isArray(data.remaining) ? data.remaining : [];
-    setSavedPackages(remaining);
-    setSplitBuckets(remaining.length ? remaining.map(() => ({})) : [{}, {}]);
     tell(data.message || "تم مسح التقسيم.");
   }
 

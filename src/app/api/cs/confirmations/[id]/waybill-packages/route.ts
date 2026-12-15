@@ -7,6 +7,7 @@ import {
   extractOrderLines,
   listWaybillPackages,
   markWaybillPackagePrinted,
+  reallocateWaybillPackageCodsFromLiveMoney,
   saveWaybillPackages,
 } from "@/lib/cs/waybill-packages";
 import { waybillOrSettlementCollectSplit } from "@/lib/cs/order-window";
@@ -66,7 +67,15 @@ export async function GET(_request: Request, context: Context) {
     keepCancelledValue: true,
     freshPaymentState: true,
   });
-  const packages = await listWaybillPackages(confirmationId);
+  let packages = await listWaybillPackages(confirmationId);
+  if (packages.length >= 2) {
+    try {
+      await reallocateWaybillPackageCodsFromLiveMoney(confirmationId);
+      packages = await listWaybillPackages(confirmationId);
+    } catch (error) {
+      console.error("[waybill-packages GET] package COD reallocate failed", error);
+    }
+  }
   return NextResponse.json({
     ok: true,
     lines,
@@ -104,7 +113,12 @@ export async function POST(request: Request, context: Context) {
 
   if (body?.action === "clear") {
     const cleared = await clearWaybillPackages(confirmationId);
-    if (!cleared.ok) return NextResponse.json({ message: cleared.message }, { status: 400 });
+    if (!cleared.ok) {
+      return NextResponse.json(
+        { message: cleared.message, remaining: "remaining" in cleared ? cleared.remaining : [] },
+        { status: 400 },
+      );
+    }
     return NextResponse.json(cleared);
   }
 

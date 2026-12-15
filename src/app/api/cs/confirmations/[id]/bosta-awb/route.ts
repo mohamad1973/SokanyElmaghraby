@@ -9,7 +9,11 @@ import {
 import { isHomeConfirmOnlyAgent } from "@/lib/cs/home-confirm";
 import { recordOrderActivity } from "@/lib/cs/order-activity";
 import { usesSokanyWaybillPrint } from "@/lib/cs/sokany-waybill-types";
-import { ensureSplitBostaCodAligned, listWaybillPackages } from "@/lib/cs/waybill-packages";
+import {
+  ensureSplitBostaCodAligned,
+  listWaybillPackages,
+  reallocateWaybillPackageCodsFromLiveMoney,
+} from "@/lib/cs/waybill-packages";
 import { getPrismaClient } from "@/lib/db";
 import { fetchBostaAwbPdf, fetchBostaAwbPdfMany } from "@/lib/shipping/bosta-client";
 import { requireCsSession } from "@/lib/session-guards";
@@ -136,6 +140,11 @@ export async function GET(request: Request, context: Context) {
   const packagesForAlign = await listWaybillPackages(numericId);
   const splitOrder = packagesForAlign.length >= 2 || Boolean("split" in resolved && resolved.split);
   if (splitOrder) {
+    try {
+      await reallocateWaybillPackageCodsFromLiveMoney(numericId);
+    } catch (error) {
+      console.error("[bosta-awb] package COD reallocate failed", error);
+    }
     await ensureSplitBostaCodAligned(numericId);
   } else {
     const codAlign = await ensureBostaCodAligned(numericId);

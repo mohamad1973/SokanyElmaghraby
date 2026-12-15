@@ -12,6 +12,7 @@ import {
 } from "@/lib/cs/sokany-waybill";
 import { stampCsActorOnNotes } from "@/lib/cs/bosta-waybill";
 import {
+  cancelBostaDelivery,
   createBostaDelivery,
   fetchCsBostaDelivery,
   findBostaDeliveryByBusinessReference,
@@ -779,27 +780,52 @@ export async function clearWaybillPackages(confirmationId: number) {
   if (!prisma) return { ok: false as const, message: "قاعدة البيانات غير متصلة." };
   await ensureWaybillPackageTable();
   const existing = await listWaybillPackages(confirmationId);
-  const created = existing.filter((pkg) => pkg.provider === "bosta" && Boolean(pkg.bostaDeliveryId));
-  const drafts = existing.filter((pkg) => !(pkg.provider === "bosta" && Boolean(pkg.bostaDeliveryId)));
-  if (!drafts.length && created.length) {
+  if (!existing.length) {
+    return { ok: true as const, remaining: [] as WaybillPackageRow[] };
+  }
+
+  const failedTrackings: string[] = [];
+  for (const pkg of existing) {
+    const isBostaLive =
+      pkg.provider === "bosta" && (Boolean(pkg.bostaDeliveryId) || isRealBostaTracking(pkg.tracking));
+    if (isBostaLive) {
+      const cancelled = await cancelBostaDelivery({
+        trackingNumber: isRealBostaTracking(pkg.tracking) ? pkg.tracking : null,
+        deliveryId: pkg.bostaDeliveryId,
+      });
+      if (!cancelled.ok) {
+        // Already terminated/cancelled on Bosta is fine to wipe locally.
+        const msg = String(cancelled.message || "").toLowerCase();
+        const alreadyGone = /terminat|cancel|already|not found|404|منتهي|ملغ/i.test(msg);
+        if (!alreadyGone) {
+          failedTrackings.push(pkg.tracking || String(pkg.bostaDeliveryId || pkg.packageIndex));
+          continue;
+        }
+      }
+    }
+    await prisma.$executeRawUnsafe(`DELETE FROM \`CsWaybillPackage\` WHERE \`id\` = ?`, pkg.id);
+  }
+
+  const remaining = await listWaybillPackages(confirmationId);
+  if (failedTrackings.length && remaining.length) {
     return {
       ok: false as const,
-      message: "فيه بوالص بوسطة متسجّلة. امسح التقسيم من بوسطة أولاً لو محتاج.",
-    };
-  }
-  if (created.length) {
-    for (const pkg of drafts) {
-      await prisma.$executeRawUnsafe(`DELETE FROM \`CsWaybillPackage\` WHERE \`id\` = ?`, pkg.id);
-    }
-    const remaining = await listWaybillPackages(confirmationId);
-    return {
-      ok: true as const,
+      message: `اتمسحت الأجزاء المتاحة. بوسطة رفضت إلغاء: ${failedTrackings.join(" · ")}. الغيها من بوسطة أو بعد ما حالتها تسمح بالإلغاء.`,
       remaining,
-      message: `اتمسحت المسودات. فيه ${created.length} بوليصة بوسطة لسه موجودة.`,
     };
   }
-  await prisma.$executeRawUnsafe(`DELETE FROM \`CsWaybillPackage\` WHERE \`confirmationId\` = ?`, confirmationId);
-  return { ok: true as const };
+  if (failedTrackings.length && !remaining.length) {
+    return {
+      ok: false as const,
+      message: `تعذر إلغاء بوالص بوسطة: ${failedTrackings.join(" · ")}.`,
+      remaining,
+    };
+  }
+  return {
+    ok: true as const,
+    remaining,
+    message: remaining.length ? `اتمسحت الأجزاء المتاحة. متبقي ${remaining.length}.` : undefined,
+  };
 }
 
 export async function markWaybillPackagePrinted(input: {
@@ -913,6 +939,11 @@ export async function createWaybillPackageDelivery(input: {
   if (!prisma) return { ok: false as const, message: "قاعدة البيانات غير متصلة." };
   await ensureWaybillPackageTable();
 
+  try {
+    await reallocateWaybillPackageCodsFromLiveMoney(input.confirmationId);
+  } catch (error) {
+    console.error("[waybill-packages] package COD reallocate before create failed", error);
+  }
   await alignWaybillPackagesToShippingCompany(input.confirmationId);
   const packages = await listWaybillPackages(input.confirmationId);
   const pkg = packages.find((row) => row.packageIndex === input.packageIndex);
