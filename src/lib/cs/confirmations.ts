@@ -927,6 +927,8 @@ export async function listCsQueuePage(opts: {
   }
   if (opts.warehouse === "down") {
     where.push("(invoiceNumber IS NOT NULL AND TRIM(invoiceNumber) <> '')");
+    where.push("status = ?");
+    params.push(CS_CONFIRMATION_STATUS.CONFIRMED);
   }
 
   const whereSql = where.length ? `WHERE ${where.join(" AND ")}` : "";
@@ -2105,9 +2107,52 @@ export async function saveCsConfirmation(input: {
     const now = new Date();
     const data: Record<string, unknown> = { ...shippingMetaPatch };
     const editSaved = Boolean(input.canEditSavedInfo);
-    if (row.status === CS_CONFIRMATION_STATUS.CONFIRMED) {
+    const post = input.postCancel;
+    const restoringAfterCancel =
+      row.status === CS_CONFIRMATION_STATUS.CANCELLED &&
+      Boolean(typed.postCancelAt) &&
+      !post?.refundPaid;
+    if (row.status === CS_CONFIRMATION_STATUS.CONFIRMED || restoringAfterCancel) {
       if (row.confirmedAt) data.confirmationEditedAt = now;
       else data.confirmedAt = now;
+    }
+    if (restoringAfterCancel) {
+      data.status = CS_CONFIRMATION_STATUS.CONFIRMED;
+      data.postCancelAt = null;
+      data.postCancelRefundPaid = false;
+      data.postCancelInvoice = null;
+      data.postCancelSystemNo = null;
+      data.failReason = null;
+      data.assignedAgentId = preserveAssignedAgentId(row.assignedAgentId, input.agentId);
+      try {
+        const { listTemimaCutoffs } = await import("@/lib/cs/temima-cutoff");
+        const { sayedSheetYmd } = await import("@/lib/cs/temima-sheet");
+        const { includeTemimaOrders } = await import("@/lib/cs/temima-sheet-edits");
+        const { cairoTodayYmd } = await import("@/lib/cs/order-window");
+        const cutoffs = await listTemimaCutoffs();
+        const sheetDay = sayedSheetYmd(
+          {
+            id: row.id,
+            confirmedAt: row.confirmedAt,
+            confirmationEditedAt: row.confirmationEditedAt,
+            shippingAssignedAt: row.shippingAssignedAt,
+            shippingCompany: row.shippingCompany,
+            status: CS_CONFIRMATION_STATUS.CONFIRMED,
+            handedToCarrier: typed.handedToCarrier,
+            handedToCarrierAt: row.handedToCarrierAt,
+            customerSnapshot: row.customerSnapshot,
+          } as never,
+          cutoffs,
+        );
+        const days = new Set<string>();
+        if (sheetDay) days.add(sheetDay);
+        days.add(cairoTodayYmd());
+        for (const day of days) {
+          await includeTemimaOrders(day, [input.id]);
+        }
+      } catch (error) {
+        console.error("[confirmations] restore-after-cancel temima include failed", error);
+      }
     }
     if (input.followUp) {
       data.handedToCarrier = Boolean(input.followUp.handedToCarrier);
@@ -2121,7 +2166,6 @@ export async function saveCsConfirmation(input: {
       data.customerFollowUpAt = input.followUp.customerFollowUp ? now : null;
     }
     Object.assign(data, salesOrderPatch);
-    const post = input.postCancel;
     if (post?.refundPaid) {
       const invoice = post.invoice === "after" ? "after" : post.invoice === "before" ? "before" : "";
       if (!invoice) {
@@ -2182,6 +2226,14 @@ export async function saveCsConfirmation(input: {
           actorAgentId: input.agentId,
           action: "cancel_after_save",
           detail: "الغاء بعد التأكيد (قديم)",
+          at: now,
+        });
+      } else if (restoringAfterCancel) {
+        await recordOrderActivity({
+          confirmationId: input.id,
+          actorAgentId: input.agentId,
+          action: "edit",
+          detail: "إرجاع بعد الإلغاء — حفظ مرة أخرى",
           at: now,
         });
       } else if (input.followUp) {
@@ -2606,6 +2658,9 @@ export async function setCsInvoiceNumber(input: { id: number; invoiceNumber: str
 
   const row = await prisma.csOrderConfirmation.findUnique({ where: { id: input.id } });
   if (!row) return { ok: false as const, message: "الطلب غير موجود." };
+  if (row.status === CS_CONFIRMATION_STATUS.CANCELLED) {
+    return { ok: false as const, message: "لا فاتورة لأوردر ملغي." };
+  }
 
   const invoiceNumber = String(input.invoiceNumber || "").replace(/\D/g, "").slice(0, 10) || null;
   const prevInvoice = String((row as { invoiceNumber?: string | null }).invoiceNumber || "").trim() || null;

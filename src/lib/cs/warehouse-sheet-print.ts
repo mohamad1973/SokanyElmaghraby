@@ -147,6 +147,7 @@ export async function summarizeWarehouseSheetDay(dayYmd: string, shippingCompany
        SUM(CASE WHEN warehouseSheetPrinted = 0 OR warehouseSheetPrinted IS NULL THEN 1 ELSE 0 END) AS unprinted
      FROM CsOrderConfirmation
      WHERE shippingCompany = ?
+       AND status = 'CONFIRMED'
        AND invoiceNumber IS NOT NULL AND TRIM(invoiceNumber) <> ''
        AND invoiceNumberAt >= ? AND invoiceNumberAt < ?`,
     ship,

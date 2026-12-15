@@ -1134,6 +1134,12 @@ export function CsCallSheet({
         : "";
 
     if (showFollowUp) {
+      if (cancelledAfterSave) {
+        setCancelledAfterSave(false);
+        setLiveStatus("CONFIRMED");
+        setMessage(("تم إرجاع الأوردر بعد الإلغاء." ) + bostaNote);
+        return;
+      }
       setMessage((data.bostaSyncError ? "تم حفظ المتابعة." : data.bostaMessage || "تم حفظ المتابعة.") + bostaNote);
       return;
     }
@@ -2153,7 +2159,7 @@ export function CsCallSheet({
               ) : null}
               {cancelledAfterSave ? (
                 <span className="rounded-xl bg-red-100 px-3 py-2 text-sm font-extrabold text-red-800">
-                  ملغى بعد الحفظ
+                  ملغى بعد الحفظ — احفظي لإرجاعه
                 </span>
               ) : null}
               {sheetLockedForViewer ? (
@@ -2163,11 +2169,11 @@ export function CsCallSheet({
               ) : null}
               <button
                 type="button"
-                disabled={saving || cancelledAfterSave || sheetLockedForViewer}
+                disabled={saving || sheetLockedForViewer}
                 onClick={() => void save(false)}
                 className="rounded-xl bg-[#14213D] px-3 py-2 text-sm font-extrabold text-white disabled:opacity-60"
               >
-                {saving ? "جاري التحميل" : "حفظ المتابعة"}
+                {saving ? "جاري التحميل" : cancelledAfterSave ? "حفظ وإرجاع" : "حفظ المتابعة"}
               </button>
             </>
           )}

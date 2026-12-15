@@ -654,7 +654,10 @@ function applyFilters(items: CsQueueItem[], f: DraftFilters, opts?: { isSupervis
         return false;
       }
       if (f.waybillFilter === "report_not_printed" && item.warehouseSheetPrinted) return false;
-      if (f.warehouseFilter === "down" && !String(item.invoiceNumber || "").trim()) return false;
+      if (f.warehouseFilter === "down") {
+        if (item.status === "CANCELLED") return false;
+        if (!String(item.invoiceNumber || "").trim()) return false;
+      }
       return true;
     })
     .sort((a, b) => parseWooOrderNumber(b.wooOrderNumber) - parseWooOrderNumber(a.wooOrderNumber));
@@ -3087,7 +3090,7 @@ export function CsQueueClient({
                       <InvoiceBox
                         confirmationId={item.id}
                         value={item.invoiceNumber || ""}
-                        disabled={sheetEditsLocked}
+                        disabled={sheetEditsLocked || item.status === "CANCELLED"}
                         onSaved={(next, invoiceNumberAt) =>
                           setItems((prev) =>
                             prev.map((row) =>
