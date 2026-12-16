@@ -53,7 +53,9 @@ export function GroupBuyOpportunityCard({ item }: { item: GroupBuyOpportunity })
           <p className="text-xs text-zinc-500">{item.vendorCompanyName}</p>
         )}
         {item.warrantyMonths ? (
-          <p className="text-xs font-bold text-emerald-800">ضمان أوتليت {item.warrantyMonths} شهر</p>
+          <p className="inline-flex rounded-md bg-zinc-950 px-2 py-1 text-xs font-bold text-emerald-400">
+            ضمان أوتليت {item.warrantyMonths} شهر
+          </p>
         ) : null}
         <p className="text-base font-bold">{item.suggestedGroupPrice ?? "-"} ج.م</p>
         {item.suggestedRetailPrice ? (

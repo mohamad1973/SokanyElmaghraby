@@ -4,24 +4,25 @@ import { useEffect, useState } from "react";
 
 function splitRemaining(ms: number) {
   if (ms <= 0) {
-    return { days: 0, hours: 0, minutes: 0, expired: true as const };
+    return { days: 0, hours: 0, minutes: 0, seconds: 0, expired: true as const };
   }
 
   const totalSeconds = Math.floor(ms / 1000);
   const days = Math.floor(totalSeconds / 86400);
   const hours = Math.floor((totalSeconds % 86400) / 3600);
   const minutes = Math.floor((totalSeconds % 3600) / 60);
+  const seconds = totalSeconds % 60;
 
-  return { days, hours, minutes, expired: false as const };
+  return { days, hours, minutes, seconds, expired: false as const };
 }
 
 function TimeBox({ value, label }: { value: number; label: string }) {
   return (
-    <div className="flex min-w-[3.25rem] flex-1 flex-col items-center rounded-xl bg-zinc-950 px-2 py-2 text-center shadow-sm sm:min-w-[3.75rem]">
-      <span className="text-lg font-extrabold tabular-nums text-brand-gold sm:text-xl" dir="ltr">
+    <div className="flex min-w-[2.75rem] flex-1 flex-col items-center rounded-xl bg-zinc-950 px-1.5 py-2 text-center shadow-sm sm:min-w-[3.25rem] sm:px-2">
+      <span className="text-base font-extrabold tabular-nums text-brand-gold sm:text-xl" dir="ltr">
         {String(value).padStart(2, "0")}
       </span>
-      <span className="mt-0.5 text-[10px] font-bold text-white/80 sm:text-[11px]">{label}</span>
+      <span className="mt-0.5 text-[9px] font-bold text-white/80 sm:text-[11px]">{label}</span>
     </div>
   );
 }
@@ -55,7 +56,7 @@ export function CampaignCountdown({
 
   if (parts.expired) {
     return (
-      <p className={`text-sm font-bold text-rose-700 ${className}`} dir="rtl">
+      <p className={`rounded-md bg-zinc-950 px-2 py-1 text-sm font-bold text-rose-400 ${className}`} dir="rtl">
         انتهى الوقت
       </p>
     );
@@ -64,10 +65,12 @@ export function CampaignCountdown({
   return (
     <div className={className} dir="rtl">
       <p className={`mb-1.5 font-bold text-zinc-700 ${compact ? "text-[11px]" : "text-xs"}`}>الوقت المتبقي</p>
-      <div className={`flex gap-1.5 ${compact ? "gap-1" : "gap-2"}`}>
+      {/* LTR so visual order is: days (left) → hours → minutes → seconds (right) */}
+      <div className={`flex gap-1.5 ${compact ? "gap-1" : "gap-2"}`} dir="ltr">
         <TimeBox value={parts.days} label="يوم" />
         <TimeBox value={parts.hours} label="ساعة" />
         <TimeBox value={parts.minutes} label="دقيقة" />
+        <TimeBox value={parts.seconds} label="ثانية" />
       </div>
     </div>
   );

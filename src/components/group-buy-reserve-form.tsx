@@ -74,7 +74,9 @@ export function GroupBuyReserveForm({
   if (pay) {
     return (
       <div className="mt-8 space-y-4 rounded-[2rem] bg-brand-cream p-6" dir="rtl">
-        <h2 className="text-xl font-bold text-emerald-900">ادفع العربون الآن</h2>
+        <h2 className="inline-flex rounded-lg bg-zinc-950 px-3 py-1.5 text-xl font-bold text-emerald-400">
+          ادفع العربون الآن
+        </h2>
         <p className="text-sm leading-7 text-zinc-700">{pay.message}</p>
         <div className="rounded-2xl bg-white p-4 text-sm shadow-sm">
           <p className="font-bold">مبلغ العربون: {pay.depositAmount.toLocaleString("ar-EG")} ج.م</p>
