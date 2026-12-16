@@ -19,7 +19,7 @@ export function GroupBuyOpportunityCard({ item }: { item: GroupBuyOpportunity })
       className="overflow-hidden rounded-[1.75rem] bg-white shadow-sm transition hover:-translate-y-0.5"
       dir="rtl"
     >
-      <div className="relative aspect-square bg-zinc-100">
+      <div className="relative aspect-[4/3] bg-zinc-100">
         {item.productImageUrl ? (
           // eslint-disable-next-line @next/next/no-img-element
           <img
@@ -34,7 +34,7 @@ export function GroupBuyOpportunityCard({ item }: { item: GroupBuyOpportunity })
               أوتليت
             </span>
           ) : (
-            <span className="rounded-full bg-zinc-900/80 px-2.5 py-1 text-[11px] font-bold text-white">
+            <span className="rounded-full bg-zinc-950 px-2.5 py-1 text-[11px] font-bold text-brand-gold">
               شراء جماعي
             </span>
           )}
@@ -45,7 +45,7 @@ export function GroupBuyOpportunityCard({ item }: { item: GroupBuyOpportunity })
           ) : null}
         </div>
       </div>
-      <div className="space-y-3 p-4">
+      <div className="space-y-2 p-3">
         <h3 className="line-clamp-2 text-sm font-bold text-zinc-950">{item.productName}</h3>
         {item.outletDefect ? (
           <p className="line-clamp-2 text-xs leading-5 text-amber-800">العيب: {item.outletDefect}</p>

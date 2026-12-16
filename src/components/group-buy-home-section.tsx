@@ -27,7 +27,9 @@ export async function GroupBuyHomeSection({
     <section id={id} className="mx-auto max-w-7xl px-4 py-12 sm:px-6 lg:px-8" dir="rtl">
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
-          <p className="text-sm font-bold text-brand-gold">شراء جماعي</p>
+          <p className="inline-flex rounded-md bg-zinc-950 px-2.5 py-1 text-sm font-bold text-brand-gold">
+            شراء جماعي
+          </p>
           <h2 className="mt-2 text-3xl font-bold text-zinc-950">{title}</h2>
           <p className="mt-2 max-w-2xl text-sm leading-7 text-zinc-600">{subtitle}</p>
         </div>

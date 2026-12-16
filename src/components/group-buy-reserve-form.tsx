@@ -7,7 +7,6 @@ type Props = {
   remaining: number;
   groupPrice: number;
   maxQtyPerOrder?: number;
-  orderNotePreview?: string | null;
 };
 
 type PaySuccess = {
@@ -30,7 +29,6 @@ export function GroupBuyReserveForm({
   remaining,
   groupPrice,
   maxQtyPerOrder = 3,
-  orderNotePreview,
 }: Props) {
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
@@ -201,13 +199,8 @@ export function GroupBuyReserveForm({
     <form onSubmit={onSubmit} className="mt-8 space-y-4 rounded-[2rem] bg-brand-cream p-6" dir="rtl">
       <h2 className="text-xl font-bold">احجز الآن</h2>
       <p className="text-sm text-zinc-600">
-        السعر {groupPrice} ج.م — المتبقي {remaining} قطعة — أقصى {maxQtyPerOrder} للفرد في الحجز الواحد
+        السعر {groupPrice} ج.م — المتبقي {remaining} قطعة
       </p>
-      {orderNotePreview ? (
-        <p className="rounded-2xl bg-amber-50 px-4 py-3 text-sm leading-7 text-amber-950">
-          سيُسجَّل على الطلب: {orderNotePreview}
-        </p>
-      ) : null}
       <label className="block text-sm font-bold">
         الكمية
         <input

@@ -6,7 +6,7 @@ import { CampaignQtyMeter } from "@/components/campaign-qty-meter";
 import { GroupBuyReserveForm } from "@/components/group-buy-reserve-form";
 import { getPrismaClient, isDatabaseConfigured } from "@/lib/db";
 import { GB_APPROVAL_STATUS } from "@/lib/group-buy/constants";
-import { buildOutletOrderNote, outletLotFromSubmission } from "@/lib/group-buy/outlet-lot";
+import { outletLotFromSubmission } from "@/lib/group-buy/outlet-lot";
 import { Link } from "@/i18n/navigation";
 
 type Props = { params: Promise<{ id: string }> };
@@ -45,14 +45,7 @@ export default async function GroupBuyOfferPage({ params }: Props) {
   const company = offer.vendor.vendorProfile?.companyName ?? offer.vendor.username;
   const groupPrice = offer.suggestedGroupPrice || 0;
   const outlet = outletLotFromSubmission(offer);
-  const orderNotePreview = buildOutletOrderNote({
-    isOutletLot: outlet.isOutletLot,
-    outletDefect: outlet.outletDefect,
-    warrantyMonths: outlet.warrantyMonths,
-    stampMethod: outlet.stampMethod,
-    outletKind: outlet.outletKind,
-    productName: offer.productName,
-  });
+
   return (
     <div className="py-12" dir="rtl">
       <div className="mx-auto grid max-w-6xl gap-8 px-4 sm:px-6 lg:grid-cols-2 lg:px-8">
@@ -66,7 +59,7 @@ export default async function GroupBuyOfferPage({ params }: Props) {
         </div>
 
         <div>
-          <p className="text-sm font-bold text-brand-gold">
+          <p className="inline-flex rounded-md bg-zinc-950 px-2.5 py-1 text-sm font-bold text-brand-gold">
             {outlet.isOutletLot ? "أوتليت — شراء جماعي" : "شراء جماعي"}
           </p>
           <h1 className="mt-2 text-4xl font-bold text-zinc-950">{offer.productName}</h1>
@@ -84,7 +77,6 @@ export default async function GroupBuyOfferPage({ params }: Props) {
               {outlet.warrantyMonths ? (
                 <p className="font-bold">ضمان أوتليت: {outlet.warrantyMonths} شهر ضد عيوب الصناعة</p>
               ) : null}
-              <p>البيع للأفراد بالقطعة — أقصى {outlet.maxQtyPerOrder} في الحجز الواحد (مش جملة).</p>
             </div>
           ) : null}
 
@@ -100,7 +92,6 @@ export default async function GroupBuyOfferPage({ params }: Props) {
             remaining={remaining}
             groupPrice={groupPrice}
             maxQtyPerOrder={outlet.maxQtyPerOrder}
-            orderNotePreview={orderNotePreview}
           />
 
           <Link href="/outlet" className="mt-6 inline-block text-sm font-bold underline">
