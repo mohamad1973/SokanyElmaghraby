@@ -8,6 +8,7 @@ import {
   GB_ORDER_STATUS,
   GB_ROLES,
 } from "@/lib/group-buy/constants";
+import { buildOutletOrderNote, outletLotFromSubmission } from "@/lib/group-buy/outlet-lot";
 import bcrypt from "bcryptjs";
 
 type Body = {
@@ -37,6 +38,7 @@ export async function POST(request: Request) {
   const submissionId = body.submissionId?.trim();
   const quantity = Math.floor(Number(body.quantity || 0));
   const buyerPhone = body.buyerPhone?.replace(/\D/g, "") || "";
+  const buyerName = String(body.buyerName || "").trim();
 
   if (!submissionId || quantity < 1 || buyerPhone.length < 10) {
     return NextResponse.json(
@@ -68,6 +70,16 @@ export async function POST(request: Request) {
     return NextResponse.json({ message: "انتهى وقت الحملة." }, { status: 400 });
   }
 
+  const outlet = outletLotFromSubmission(submission);
+  if (quantity > outlet.maxQtyPerOrder) {
+    return NextResponse.json(
+      {
+        message: `البيع للأفراد فقط — أقصى كمية للحجز الواحد ${outlet.maxQtyPerOrder} قطع.`,
+      },
+      { status: 400 },
+    );
+  }
+
   const remaining = submission.suggestedQuantity - submission.reservedQuantity;
   if (quantity > remaining) {
     return NextResponse.json(
@@ -84,6 +96,17 @@ export async function POST(request: Request) {
   const lineTotal = unit * quantity;
   const depositAmount = Math.round(lineTotal * (GB_DEPOSIT_PERCENT / 100));
   const codAmount = Math.max(0, lineTotal - depositAmount);
+  const orderNote = buildOutletOrderNote({
+    isOutletLot: outlet.isOutletLot,
+    outletDefect: outlet.outletDefect,
+    warrantyMonths: outlet.warrantyMonths,
+    stampMethod: outlet.stampMethod,
+    outletKind: outlet.outletKind,
+    productName: submission.productName,
+  });
+  const noteWithBuyer = [orderNote, buyerName ? `المشتري: ${buyerName}` : null, `موبايل: ${buyerPhone}`]
+    .filter(Boolean)
+    .join(" | ");
 
   const username = `buyer_${buyerPhone}`;
   let buyer = await prisma.gbUser.findUnique({ where: { username } });
@@ -110,6 +133,7 @@ export async function POST(request: Request) {
         depositAmount,
         codAmount,
         status: GB_ORDER_STATUS.RESERVED_COD,
+        orderNote: noteWithBuyer || null,
       },
     }),
     prisma.gbProductSubmission.update({
@@ -124,6 +148,7 @@ export async function POST(request: Request) {
     depositAmount,
     codAmount,
     lineTotal,
+    orderNote: noteWithBuyer || null,
     message:
       "تم حجز الكمية. ادفع العربون عند التواصل مع المبيعات أو عند الاستلام حسب السياسة.",
   });

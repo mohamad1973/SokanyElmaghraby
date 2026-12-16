@@ -37,7 +37,16 @@ export type VisualTextStyle = {
   align?: VisualTextAlign;
 };
 
-export type HomeSectionId = "hero" | "mainGroups" | "trustBadges" | "categories" | "bestSellers" | "customerReviews" | "customBanner" | "competitiveBanner";
+export type HomeSectionId =
+  | "hero"
+  | "mainGroups"
+  | "trustBadges"
+  | "categories"
+  | "bestSellers"
+  | "groupBuy"
+  | "customerReviews"
+  | "customBanner"
+  | "competitiveBanner";
 export type HomeSectionOrderItem = HomeSectionId | `custom:${string}`;
 
 export type CustomerReviewItem = {
@@ -377,6 +386,7 @@ export const defaultHomeSectionsOrder: HomeSectionOrderItem[] = [
   "trustBadges",
   "categories",
   "bestSellers",
+  "groupBuy",
   "customerReviews",
   "customBanner",
   "competitiveBanner",
@@ -459,6 +469,7 @@ export const defaultThemeSettings: ThemeSettings = {
   navigation: [
     { href: "/", label: "الرئيسية" },
     { href: "/shop", label: "المتجر" },
+    { href: "/outlet", label: "أوتليت" },
     { href: "/offers", label: "العروض" },
     { href: "/warranty", label: "الضمان" },
     { href: "/contact", label: "تواصل معنا" },
@@ -1185,9 +1196,22 @@ function mergeSettings(settings: unknown): ThemeSettings {
     brand: mergeBrandSettings(settings.brand),
     topBanner: mergeTopBannerSettings(settings.topBanner),
     header: mergeHeaderSettings(settings.header),
-    navigation: Array.isArray(settings.navigation)
-      ? settings.navigation.filter((item): item is MenuItem => isObject(item) && typeof item.label === "string" && typeof item.href === "string")
-      : defaultThemeSettings.navigation,
+    navigation: (() => {
+      const fromDb = Array.isArray(settings.navigation)
+        ? settings.navigation.filter(
+            (item): item is MenuItem =>
+              isObject(item) && typeof item.label === "string" && typeof item.href === "string",
+          )
+        : [];
+      const base = fromDb.length ? fromDb : defaultThemeSettings.navigation;
+      if (base.some((item) => item.href === "/outlet")) {
+        return base;
+      }
+      const shopIndex = base.findIndex((item) => item.href === "/shop");
+      const next = [...base];
+      next.splice(shopIndex >= 0 ? shopIndex + 1 : 1, 0, { href: "/outlet", label: "أوتليت" });
+      return next;
+    })(),
     hero: mergeHeroSettings(settings.hero),
     sections: {
       ...defaultThemeSettings.sections,

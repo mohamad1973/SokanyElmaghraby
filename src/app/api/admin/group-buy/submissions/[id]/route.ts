@@ -10,9 +10,15 @@ import {
 import { publishSubmissionToWoo } from "@/lib/group-buy/publish-woo";
 
 type Body = {
-  action?: "approve" | "reject" | "needs_revision";
+  action?: "approve" | "reject" | "needs_revision" | "update_outlet";
   adminNote?: string;
   dealDurationDays?: number;
+  isOutletLot?: boolean;
+  outletDefect?: string;
+  outletKind?: string;
+  stampMethod?: string;
+  warrantyMonths?: number | null;
+  maxQtyPerOrder?: number;
 };
 
 export async function PATCH(
@@ -48,6 +54,24 @@ export async function PATCH(
 
   if (!submission) {
     return NextResponse.json({ message: "العرض غير موجود." }, { status: 404 });
+  }
+
+  if (body.action === "update_outlet") {
+    const updated = await prisma.gbProductSubmission.update({
+      where: { id },
+      data: {
+        isOutletLot: Boolean(body.isOutletLot),
+        outletDefect: body.outletDefect?.trim() || null,
+        outletKind: body.outletKind?.trim() || null,
+        stampMethod: body.stampMethod?.trim() || null,
+        warrantyMonths:
+          body.warrantyMonths === null || body.warrantyMonths === undefined
+            ? null
+            : Math.max(0, Math.floor(Number(body.warrantyMonths) || 0)) || null,
+        maxQtyPerOrder: Math.max(1, Math.floor(Number(body.maxQtyPerOrder) || 3)),
+      },
+    });
+    return NextResponse.json({ ok: true, submission: updated });
   }
 
   if (body.action === "reject") {

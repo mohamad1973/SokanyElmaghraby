@@ -62,10 +62,17 @@ CREATE TABLE IF NOT EXISTS `GbProductSubmission` (
   `adminHidden` BOOLEAN NOT NULL DEFAULT false,
   `wooSyncStatus` VARCHAR(191) NOT NULL DEFAULT 'none',
   `campaignOutcome` VARCHAR(191) NOT NULL DEFAULT 'ACTIVE',
+  `isOutletLot` BOOLEAN NOT NULL DEFAULT false,
+  `outletDefect` TEXT NULL,
+  `outletKind` VARCHAR(64) NULL,
+  `stampMethod` VARCHAR(128) NULL,
+  `warrantyMonths` INTEGER NULL,
+  `maxQtyPerOrder` INTEGER NOT NULL DEFAULT 3,
   `createdAt` DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
   `updatedAt` DATETIME(3) NOT NULL,
   INDEX `GbProductSubmission_status_publishedOnStore_adminHidden_idx`(`status`, `publishedOnStore`, `adminHidden`),
   INDEX `GbProductSubmission_campaignEndsAt_idx`(`campaignEndsAt`),
+  INDEX `GbProductSubmission_isOutletLot_publishedOnStore_idx`(`isOutletLot`, `publishedOnStore`),
   PRIMARY KEY (`id`)
 ) DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
 
@@ -82,6 +89,7 @@ CREATE TABLE IF NOT EXISTS `GbGroupBuyOrder` (
   `codAmount` DOUBLE NOT NULL,
   `status` VARCHAR(191) NOT NULL DEFAULT 'PENDING_PAYMENT',
   `paymentRef` VARCHAR(191) NULL,
+  `orderNote` TEXT NULL,
   `createdAt` DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
   `updatedAt` DATETIME(3) NOT NULL,
   INDEX `GbGroupBuyOrder_buyerId_idx`(`buyerId`),

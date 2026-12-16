@@ -7,6 +7,7 @@ import { GB_APPROVAL_STATUS, GB_CAMPAIGN_OUTCOME } from "@/lib/group-buy/constan
 import { canApplyCampaignDecision } from "@/lib/group-buy/campaign-decision";
 
 import { AdminGroupBuyActions, AdminVendorPendingActions } from "./admin-group-buy-actions";
+import { AdminOutletLotFields } from "./admin-outlet-lot-fields";
 
 export default async function AdminGroupBuyPage() {
   const session = await getServerSession(authOptions);
@@ -121,6 +122,15 @@ export default async function AdminGroupBuyPage() {
                     canDecide={canDecide}
                   />
                 </div>
+                <AdminOutletLotFields
+                  id={item.id}
+                  isOutletLot={item.isOutletLot}
+                  outletDefect={item.outletDefect}
+                  outletKind={item.outletKind}
+                  stampMethod={item.stampMethod}
+                  warrantyMonths={item.warrantyMonths}
+                  maxQtyPerOrder={item.maxQtyPerOrder}
+                />
               </div>
             );
           })}

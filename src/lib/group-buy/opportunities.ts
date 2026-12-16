@@ -1,5 +1,6 @@
 import { getPrismaClient, isDatabaseConfigured } from "@/lib/db";
 import { GB_APPROVAL_STATUS, GB_CAMPAIGN_OUTCOME } from "@/lib/group-buy/constants";
+import { outletLotFromSubmission } from "@/lib/group-buy/outlet-lot";
 
 export type GroupBuyOpportunity = {
   id: string;
@@ -13,10 +14,17 @@ export type GroupBuyOpportunity = {
   campaignEndsAt: string | null;
   vendorCompanyName: string;
   progressPercent: number;
+  isOutletLot: boolean;
+  outletDefect: string | null;
+  outletKind: string | null;
+  stampMethod: string | null;
+  warrantyMonths: number | null;
+  maxQtyPerOrder: number;
 };
 
 export async function listActiveGroupBuyOpportunities(
   limit = 12,
+  options?: { outletOnly?: boolean },
 ): Promise<GroupBuyOpportunity[]> {
   if (!isDatabaseConfigured()) {
     return [];
@@ -35,6 +43,7 @@ export async function listActiveGroupBuyOpportunities(
       campaignOutcome: {
         in: [GB_CAMPAIGN_OUTCOME.ACTIVE, GB_CAMPAIGN_OUTCOME.AWAITING_DECISION],
       },
+      ...(options?.outletOnly ? { isOutletLot: true } : {}),
     },
     include: {
       vendor: { include: { vendorProfile: true } },
@@ -46,6 +55,7 @@ export async function listActiveGroupBuyOpportunities(
   return rows.map((row) => {
     const target = Math.max(1, row.suggestedQuantity);
     const reserved = Math.max(0, row.reservedQuantity);
+    const outlet = outletLotFromSubmission(row);
     return {
       id: row.id,
       productName: row.productName,
@@ -59,6 +69,7 @@ export async function listActiveGroupBuyOpportunities(
       vendorCompanyName:
         row.vendor.vendorProfile?.companyName ?? row.vendor.username,
       progressPercent: Math.min(100, Math.round((reserved / target) * 100)),
+      ...outlet,
     };
   });
 }

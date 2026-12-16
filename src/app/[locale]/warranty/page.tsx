@@ -39,6 +39,22 @@ export default function WarrantyPage() {
               </div>
             ))}
           </div>
+
+          <div className="mt-8 rounded-[2rem] border border-amber-200 bg-amber-50 p-6" dir="rtl">
+            <p className="text-sm font-bold text-amber-800">
+              <VisualEditableText textKey="warranty.outlet.eyebrow">ضمان الأوتليت</VisualEditableText>
+            </p>
+            <h2 className="mt-2 text-2xl font-bold text-zinc-950">
+              <VisualEditableText textKey="warranty.outlet.title">منتجات ولوطات الأوتليت</VisualEditableText>
+            </h2>
+            <p className="mt-3 text-sm leading-7 text-zinc-700">
+              <VisualEditableText textKey="warranty.outlet.description">
+                منتجات الأوتليت (فرز تاني / ريفربش / عيوب ظاهرة) لها ضمان مختلف عن المنتجات الجديدة —
+                عادة ٣ أو ٦ شهور ضد عيوب الصناعة حسب اللوط، والعيب مكتوب في صفحة المنتج وفي ملاحظة الطلب.
+                البيع للأفراد بالقطعة ضمن لوطات الشراء الجماعي، وليس لتجار الجملة.
+              </VisualEditableText>
+            </p>
+          </div>
         </div>
       </div>
     </div>

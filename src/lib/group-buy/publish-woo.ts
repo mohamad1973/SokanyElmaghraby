@@ -43,8 +43,34 @@ function buildPayload(submission: GbProductSubmission) {
       { key: "_sokany_gb_submission_id", value: submission.id },
       { key: "_sokany_group_buy", value: "yes" },
       { key: "_sokany_product_condition", value: submission.productCondition },
+      ...(submission.isOutletLot
+        ? [
+            { key: "_sokany_outlet_kind", value: submission.outletKind || "unit" },
+            { key: "_sokany_outlet_defect", value: submission.outletDefect || "" },
+            {
+              key: "_sokany_outlet_warranty_months",
+              value: String(submission.warrantyMonths || ""),
+            },
+            { key: "_sokany_outlet_stamp", value: submission.stampMethod || "" },
+          ]
+        : []),
     ],
   };
+
+  if (submission.isOutletLot) {
+    payload.categories = [
+      { name: submission.productType || "Outlet" },
+      { name: "أوتليت", slug: "outlet" },
+    ];
+    payload.short_description = [
+      "أوتليت — شراء جماعي للأفراد",
+      submission.outletDefect ? `العيب: ${submission.outletDefect}` : null,
+      submission.warrantyMonths ? `ضمان ${submission.warrantyMonths} شهر` : null,
+      `الكمية المستهدفة ${submission.suggestedQuantity}`,
+    ]
+      .filter(Boolean)
+      .join(" — ");
+  }
 
   if (group > 0 && retail > 0 && group < retail) {
     payload.sale_price = String(group);

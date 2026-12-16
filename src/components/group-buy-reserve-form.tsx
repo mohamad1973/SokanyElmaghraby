@@ -6,12 +6,21 @@ type Props = {
   submissionId: string;
   remaining: number;
   groupPrice: number;
+  maxQtyPerOrder?: number;
+  orderNotePreview?: string | null;
 };
 
-export function GroupBuyReserveForm({ submissionId, remaining, groupPrice }: Props) {
+export function GroupBuyReserveForm({
+  submissionId,
+  remaining,
+  groupPrice,
+  maxQtyPerOrder = 3,
+  orderNotePreview,
+}: Props) {
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
+  const maxQty = Math.max(1, Math.min(remaining, maxQtyPerOrder));
 
   async function onSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -35,13 +44,20 @@ export function GroupBuyReserveForm({ submissionId, remaining, groupPrice }: Pro
         message?: string;
         depositAmount?: number;
         codAmount?: number;
+        orderNote?: string | null;
       };
       if (!response.ok) {
         setError(data.message || "تعذر الحجز.");
         return;
       }
       setMessage(
-        `${data.message || "تم الحجز."} عربون تقريبي: ${data.depositAmount} ج.م — المتبقي عند الاستلام: ${data.codAmount} ج.م`,
+        [
+          data.message || "تم الحجز.",
+          `عربون تقريبي: ${data.depositAmount} ج.م — المتبقي عند الاستلام: ${data.codAmount} ج.م`,
+          data.orderNote ? `ملاحظة الطلب: ${data.orderNote}` : null,
+        ]
+          .filter(Boolean)
+          .join(" "),
       );
     } catch {
       setError("خطأ في الاتصال.");
@@ -51,18 +67,23 @@ export function GroupBuyReserveForm({ submissionId, remaining, groupPrice }: Pro
   }
 
   return (
-    <form onSubmit={onSubmit} className="mt-8 space-y-4 rounded-[2rem] bg-brand-cream p-6">
+    <form onSubmit={onSubmit} className="mt-8 space-y-4 rounded-[2rem] bg-brand-cream p-6" dir="rtl">
       <h2 className="text-xl font-bold">احجز الآن</h2>
       <p className="text-sm text-zinc-600">
-        السعر الجماعي {groupPrice} ج.م — المتبقي {remaining} قطعة
+        السعر {groupPrice} ج.م — المتبقي {remaining} قطعة — أقصى {maxQtyPerOrder} للفرد في الحجز الواحد
       </p>
+      {orderNotePreview ? (
+        <p className="rounded-2xl bg-amber-50 px-4 py-3 text-sm leading-7 text-amber-950">
+          سيُسجَّل على الطلب: {orderNotePreview}
+        </p>
+      ) : null}
       <label className="block text-sm font-bold">
         الكمية
         <input
           name="quantity"
           type="number"
           min={1}
-          max={Math.max(1, remaining)}
+          max={maxQty}
           defaultValue={1}
           required
           className="mt-1 w-full rounded-2xl border border-black/10 bg-white px-4 py-3"

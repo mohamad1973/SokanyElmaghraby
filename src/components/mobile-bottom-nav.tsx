@@ -110,7 +110,7 @@ export function MobileBottomNav() {
 
   const items: NavItem[] = [
     { id: "home", label: t("home"), href: "/", icon: <HomeIcon active={pathname === "/"} /> },
-    { id: "offers", label: t("offers"), href: "/offers", icon: <OffersIcon /> },
+    { id: "outlet", label: "أوتليت", href: "/outlet", icon: <OffersIcon /> },
     { id: "warranty", label: t("warranty"), href: "/warranty", icon: <WarrantyIcon /> },
     { id: "about", label: t("about"), href: "/about", icon: <AboutIcon /> },
     { id: "more", label: t("more"), icon: <MoreIcon /> },

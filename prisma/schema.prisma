@@ -205,6 +205,13 @@ model GbProductSubmission {
   adminHidden               Boolean   @default(false)
   wooSyncStatus             String    @default("none")
   campaignOutcome           String    @default("ACTIVE")
+  /// لوط أوتليت / فرز تاني على المتجر (مش CS)
+  isOutletLot               Boolean   @default(false)
+  outletDefect              String?   @db.Text
+  outletKind                String?   @db.VarChar(64)
+  stampMethod               String?   @db.VarChar(128)
+  warrantyMonths            Int?
+  maxQtyPerOrder            Int       @default(3)
   createdAt                 DateTime  @default(now())
   updatedAt                 DateTime  @updatedAt
 
@@ -212,6 +219,7 @@ model GbProductSubmission {
 
   @@index([status, publishedOnStore, adminHidden])
   @@index([campaignEndsAt])
+  @@index([isOutletLot, publishedOnStore])
 }
 
 model GbGroupBuyOrder {
@@ -229,6 +237,8 @@ model GbGroupBuyOrder {
   codAmount        Float
   status           String              @default("PENDING_PAYMENT")
   paymentRef       String?
+  /// ملاحظة تظهر في ملخص الحجز/الفاتورة التجارية (عيب أوتليت + ضمان)
+  orderNote        String?             @db.Text
   createdAt        DateTime            @default(now())
   updatedAt        DateTime            @updatedAt
 

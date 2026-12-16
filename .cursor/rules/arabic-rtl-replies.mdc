@@ -1,0 +1,13 @@
+---
+description: Always reply to the user in Arabic, right-to-left friendly
+alwaysApply: true
+---
+
+# Arabic RTL replies
+
+When writing any answer or summary to the user in this project:
+
+- Write in **clear Arabic**.
+- Structure text so it reads naturally **right-to-left** (RTL).
+- Prefer short Arabic sentences; avoid English-only paragraphs unless quoting a code identifier, URL, or file path.
+- Keep code, paths, and URLs in their original LTR form inline.
