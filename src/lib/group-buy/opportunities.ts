@@ -35,41 +35,47 @@ export async function listActiveGroupBuyOpportunities(
     return [];
   }
 
-  const rows = await prisma.gbProductSubmission.findMany({
-    where: {
-      status: GB_APPROVAL_STATUS.APPROVED,
-      publishedOnStore: true,
-      adminHidden: false,
-      campaignOutcome: {
-        in: [GB_CAMPAIGN_OUTCOME.ACTIVE, GB_CAMPAIGN_OUTCOME.AWAITING_DECISION],
+  try {
+    const rows = await prisma.gbProductSubmission.findMany({
+      where: {
+        status: GB_APPROVAL_STATUS.APPROVED,
+        publishedOnStore: true,
+        adminHidden: false,
+        campaignOutcome: {
+          in: [GB_CAMPAIGN_OUTCOME.ACTIVE, GB_CAMPAIGN_OUTCOME.AWAITING_DECISION],
+        },
+        ...(options?.outletOnly ? { isOutletLot: true } : {}),
       },
-      ...(options?.outletOnly ? { isOutletLot: true } : {}),
-    },
-    include: {
-      vendor: { include: { vendorProfile: true } },
-    },
-    orderBy: { createdAt: "desc" },
-    take: limit,
-  });
+      include: {
+        vendor: { include: { vendorProfile: true } },
+      },
+      orderBy: { createdAt: "desc" },
+      take: limit,
+    });
 
-  return rows.map((row) => {
-    const target = Math.max(1, row.suggestedQuantity);
-    const reserved = Math.max(0, row.reservedQuantity);
-    const outlet = outletLotFromSubmission(row);
-    return {
-      id: row.id,
-      productName: row.productName,
-      productType: row.productType,
-      productImageUrl: row.productImageUrl,
-      suggestedQuantity: row.suggestedQuantity,
-      reservedQuantity: row.reservedQuantity,
-      suggestedGroupPrice: row.suggestedGroupPrice,
-      suggestedRetailPrice: row.suggestedRetailPrice,
-      campaignEndsAt: row.campaignEndsAt?.toISOString() ?? null,
-      vendorCompanyName:
-        row.vendor.vendorProfile?.companyName ?? row.vendor.username,
-      progressPercent: Math.min(100, Math.round((reserved / target) * 100)),
-      ...outlet,
-    };
-  });
+    return rows.map((row) => {
+      const target = Math.max(1, row.suggestedQuantity);
+      const reserved = Math.max(0, row.reservedQuantity);
+      const outlet = outletLotFromSubmission(row);
+      return {
+        id: row.id,
+        productName: row.productName,
+        productType: row.productType,
+        productImageUrl: row.productImageUrl,
+        suggestedQuantity: row.suggestedQuantity,
+        reservedQuantity: row.reservedQuantity,
+        suggestedGroupPrice: row.suggestedGroupPrice,
+        suggestedRetailPrice: row.suggestedRetailPrice,
+        campaignEndsAt: row.campaignEndsAt?.toISOString() ?? null,
+        vendorCompanyName:
+          row.vendor.vendorProfile?.companyName ?? row.vendor.username,
+        progressPercent: Math.min(100, Math.round((reserved / target) * 100)),
+        ...outlet,
+      };
+    });
+  } catch (error) {
+    // Missing outlet columns (P2022) or transient DB issues must not blank the whole storefront.
+    console.error("[group-buy] listActiveGroupBuyOpportunities failed", error);
+    return [];
+  }
 }
