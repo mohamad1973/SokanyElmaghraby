@@ -33,18 +33,21 @@ export function CampaignQtyMeter({
 
   return (
     <div className={className} dir="rtl">
-      <p className={`mb-1.5 font-bold text-zinc-700 ${compact ? "text-[11px]" : "text-xs"}`}>الكمية</p>
+      <div className="mb-1.5 flex items-center gap-2">
+        <p className={`font-bold text-zinc-700 ${compact ? "text-[11px]" : "text-xs"}`}>الكمية</p>
+        <span
+          className={`inline-flex rounded-md bg-zinc-950 px-2 py-0.5 font-extrabold tabular-nums text-brand-gold ${
+            compact ? "text-[11px]" : "text-xs"
+          }`}
+          dir="ltr"
+        >
+          {safeTarget}
+        </span>
+      </div>
       <div className={`flex ${compact ? "gap-1.5" : "gap-2"}`}>
         <QtyBox value={remaining} label="متبقي" compact={compact} />
         <QtyBox value={safeReserved} label="محجوز" compact={compact} />
       </div>
-      <p
-        className={`mt-2 inline-flex rounded-md bg-zinc-950 px-2 py-0.5 font-bold text-brand-gold ${
-          compact ? "text-[10px]" : "text-[11px]"
-        }`}
-      >
-        من {safeTarget}
-      </p>
     </div>
   );
 }
