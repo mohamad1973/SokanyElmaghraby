@@ -1,4 +1,5 @@
 import { CampaignCountdown } from "@/components/campaign-countdown";
+import { CampaignQtyMeter } from "@/components/campaign-qty-meter";
 import type { GroupBuyOpportunity } from "@/lib/group-buy/opportunities";
 import { Link } from "@/i18n/navigation";
 
@@ -44,7 +45,7 @@ export function GroupBuyOpportunityCard({ item }: { item: GroupBuyOpportunity })
           ) : null}
         </div>
       </div>
-      <div className="space-y-2 p-4">
+      <div className="space-y-3 p-4">
         <h3 className="line-clamp-2 text-sm font-bold text-zinc-950">{item.productName}</h3>
         {item.outletDefect ? (
           <p className="line-clamp-2 text-xs leading-5 text-amber-800">العيب: {item.outletDefect}</p>
@@ -58,13 +59,12 @@ export function GroupBuyOpportunityCard({ item }: { item: GroupBuyOpportunity })
         {item.suggestedRetailPrice ? (
           <p className="text-xs text-zinc-400 line-through">{item.suggestedRetailPrice} ج.م</p>
         ) : null}
-        <div className="h-2 overflow-hidden rounded-full bg-zinc-100">
-          <div className="h-full bg-brand-gold" style={{ width: `${item.progressPercent}%` }} />
-        </div>
-        <p className="text-xs text-zinc-500">
-          {item.reservedQuantity}/{item.suggestedQuantity} ({item.progressPercent}%)
-        </p>
-        <CampaignCountdown endsAt={item.campaignEndsAt} className="text-xs font-bold text-zinc-700" />
+        <CampaignQtyMeter
+          reserved={item.reservedQuantity}
+          target={item.suggestedQuantity}
+          compact
+        />
+        <CampaignCountdown endsAt={item.campaignEndsAt} compact />
       </div>
     </Link>
   );

@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 
 import { CampaignCountdown } from "@/components/campaign-countdown";
+import { CampaignQtyMeter } from "@/components/campaign-qty-meter";
 import { GroupBuyReserveForm } from "@/components/group-buy-reserve-form";
 import { getPrismaClient, isDatabaseConfigured } from "@/lib/db";
 import { GB_APPROVAL_STATUS } from "@/lib/group-buy/constants";
@@ -52,11 +53,6 @@ export default async function GroupBuyOfferPage({ params }: Props) {
     outletKind: outlet.outletKind,
     productName: offer.productName,
   });
-  const progressPercent = Math.min(
-    100,
-    Math.round((Math.max(0, offer.reservedQuantity) / Math.max(1, offer.suggestedQuantity)) * 100),
-  );
-
   return (
     <div className="py-12" dir="rtl">
       <div className="mx-auto grid max-w-6xl gap-8 px-4 sm:px-6 lg:grid-cols-2 lg:px-8">
@@ -94,17 +90,9 @@ export default async function GroupBuyOfferPage({ params }: Props) {
 
           <p className="mt-4 leading-8 text-zinc-600 whitespace-pre-wrap">{offer.productDescription}</p>
 
-          <div className="mt-4 space-y-2">
-            <div className="h-2 overflow-hidden rounded-full bg-zinc-100">
-              <div className="h-full bg-brand-gold" style={{ width: `${progressPercent}%` }} />
-            </div>
-            <p className="text-sm font-bold text-zinc-800">
-              محجوز {offer.reservedQuantity} من {offer.suggestedQuantity} ({progressPercent}%)
-            </p>
-            <CampaignCountdown
-              endsAt={offer.campaignEndsAt?.toISOString() ?? null}
-              className="text-sm font-bold text-zinc-700"
-            />
+          <div className="mt-5 space-y-4 rounded-[1.5rem] border border-black/5 bg-brand-cream/40 p-4">
+            <CampaignQtyMeter reserved={offer.reservedQuantity} target={offer.suggestedQuantity} />
+            <CampaignCountdown endsAt={offer.campaignEndsAt?.toISOString() ?? null} />
           </div>
 
           <GroupBuyReserveForm
