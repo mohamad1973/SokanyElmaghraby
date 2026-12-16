@@ -59,7 +59,7 @@ export function listStoreStaffAccounts() {
       typeLabel: "أدمن المتجر",
       username,
       email,
-      note: "كلمة المرور من Vercel: ADMIN_PASSWORD_MM أو ADMIN_PASSWORD — مش من الصفحة دي.",
+      note: "تقدر تغيّر كلمة المرور من النموذج تحت (بعد إدخال الحالية). بعد أول تغيير، الدخول يعتمد على كلمة المرور الجديدة.",
     },
     {
       id: "visual-editor",

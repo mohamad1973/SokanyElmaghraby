@@ -94,6 +94,90 @@ function PasswordBox({
   );
 }
 
+function StoreAdminPasswordForm({ busy }: { busy: boolean }) {
+  const [currentPassword, setCurrentPassword] = useState("");
+  const [newPassword, setNewPassword] = useState("");
+  const [confirmPassword, setConfirmPassword] = useState("");
+  const [msg, setMsg] = useState("");
+  const [saving, setSaving] = useState(false);
+
+  async function onSave() {
+    setMsg("");
+    if (newPassword.length < 8) {
+      setMsg("كلمة المرور الجديدة لازم 8 حروف على الأقل.");
+      return;
+    }
+    if (newPassword !== confirmPassword) {
+      setMsg("التأكيد غير مطابق.");
+      return;
+    }
+    setSaving(true);
+    try {
+      const res = await fetch("/api/admin/users", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          kind: "staff",
+          id: "store-admin",
+          currentPassword,
+          newPassword,
+        }),
+      });
+      const data = (await res.json()) as { ok?: boolean; message?: string };
+      if (!res.ok || !data.ok) {
+        throw new Error(data.message || "فشل التحديث");
+      }
+      setCurrentPassword("");
+      setNewPassword("");
+      setConfirmPassword("");
+      setMsg("تم تغيير كلمة مرور أدمن المتجر. استخدمها في الدخول القادم.");
+    } catch (error) {
+      setMsg(error instanceof Error ? error.message : "فشل");
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <div className="mt-3 space-y-2 rounded-md border border-amber-200 bg-amber-50/50 p-3" dir="rtl">
+      <p className="text-xs font-bold text-amber-950">تغيير كلمة مرور أدمن المتجر</p>
+      <input
+        type="password"
+        value={currentPassword}
+        onChange={(e) => setCurrentPassword(e.target.value)}
+        placeholder="كلمة المرور الحالية"
+        className="w-full rounded border border-black/15 bg-white px-2 py-1.5 text-sm"
+        dir="ltr"
+      />
+      <input
+        type="password"
+        value={newPassword}
+        onChange={(e) => setNewPassword(e.target.value)}
+        placeholder="كلمة المرور الجديدة (8+)"
+        className="w-full rounded border border-black/15 bg-white px-2 py-1.5 text-sm"
+        dir="ltr"
+      />
+      <input
+        type="password"
+        value={confirmPassword}
+        onChange={(e) => setConfirmPassword(e.target.value)}
+        placeholder="تأكيد كلمة المرور الجديدة"
+        className="w-full rounded border border-black/15 bg-white px-2 py-1.5 text-sm"
+        dir="ltr"
+      />
+      <button
+        type="button"
+        disabled={busy || saving}
+        onClick={() => void onSave()}
+        className="rounded bg-[#1d2327] px-3 py-1.5 text-xs font-bold text-white disabled:opacity-40"
+      >
+        {saving ? "جاري الحفظ…" : "حفظ كلمة المرور الجديدة"}
+      </button>
+      {msg ? <p className="text-xs text-zinc-700">{msg}</p> : null}
+    </div>
+  );
+}
+
 export function AdminUsersClient() {
   const [tab, setTab] = useState<Tab>("gb");
   const [busy, setBusy] = useState(false);
@@ -215,6 +299,7 @@ export function AdminUsersClient() {
                 {row.email}
               </p>
               <p className="text-zinc-600">{row.note}</p>
+              {row.id === "store-admin" ? <StoreAdminPasswordForm busy={busy} /> : null}
             </div>
           ))}
         </section>

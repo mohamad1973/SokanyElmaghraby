@@ -544,6 +544,7 @@
 | بوسطة مقسوم: COD + مسح التقسيم | إعادة توزيع COD من صافي الكارت عند GET/طباعة/إنشاء بوسطة؛ مسح التقسيم يلغي بوسطة ثم يمسح المحلي | `waybill-packages.ts`, `waybill-packages/route.ts`, `bosta-awb/route.ts` |
 | طباعة بوليصة مقسومة من الكارت | مبلغ التحصيل على الستيكر يتحسب لحظيًا من صافي الكارت (إجمالي − ديبوزت) عند `loadSokanyPackagePrint` مش من COD المجمد | `waybill-packages.ts` |
 | COD البوالص بعد الديبوزت | إعادة توزيع `CsWaybillPackage.cod` من صافي الأوردر عند اعتماد/حفظ الديبوزت أو الخصم وقبل مزامنة بوسطة/سوكاني — بدون لمس رصيد تميمة | `waybill-packages.ts`, `deposit-approvals.ts`, `discount-approvals.ts`, `bosta-waybill.ts`, `sokany-waybill.ts`, `confirmations.ts` |
+| باسورد أدمن المتجر من اللوحة | دخول بـ mm أو ADMIN_EMAIL؛ بعد الدخول تغيير الباسورد من `/admin/users` يُحفظ في `StoreAdminCredential` ويتقدّم على env | `store-admin-auth.ts`, `auth.ts`, admin users |
 | أوتليت + شراء جماعي على الهوم | سكشن شراء جماعي على الرئيسية؛ تاب أوتليت؛ لوطات عيب/ضمان/ختم وسقف فردي؛ عداد كمية+وقت؛ ملاحظة العيب على الحجز — Storefront فقط بدون CS | `page.tsx`, `group-buy-*`, `outlet`, theme nav |
 | طباعة شيت سيد: بدون منطقة + مسلسل تصاعدي | شيل عمود المنطقة؛ موبايل/منتجات أعرض ومسلسل لرقمين؛ ترتيب الطباعة بـ sheetSerial من 1→نهاية؛ بوسطة كما هي | `cs-queue-client.tsx` |
 | طباعة شيت سيد: أعمدة A4 | رأس المسلسل «م»؛ شيل عدد القطع؛ عمود المنطقة بدل العنوان الكامل؛ الرقم/الاسم/الموبايل بنفس العرض؛ المنتجات أوسع؛ فاتورة/صادر/ديبوزت/خصم/صافي أضيق | `cs-queue-client.tsx` |

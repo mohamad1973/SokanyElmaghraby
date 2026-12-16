@@ -4,24 +4,9 @@ import CredentialsProvider from "next-auth/providers/credentials";
 import { authenticateCsAgent, csFlagsFromRoles, type CsRole } from "@/lib/cs/agents";
 import { authenticateDriver } from "@/lib/dispatch/drivers";
 import { getNextAuthSecret } from "@/lib/runtime-security";
+import { getStoreAdminEnvIdentity, verifyStoreAdminLogin } from "@/lib/store-admin-auth";
 
-/** Store admin from env; defaults preserved so existing logins keep working until rotated in Vercel. */
-const adminEmail = process.env.ADMIN_EMAIL || "admin@sokany-eg.com";
-const adminPassword = process.env.ADMIN_PASSWORD || "admin123456";
-const storeAdminUser = (process.env.ADMIN_USERNAME || "mm").trim().toLowerCase();
-const storeAdminPass = process.env.ADMIN_PASSWORD_MM || process.env.ADMIN_PASSWORD || "123456";
-
-function isStoreAdminLogin(login: string, password: string) {
-  const id = login.trim().toLowerCase();
-  if (!storeAdminUser || !storeAdminPass) return false;
-  if (id === storeAdminUser && password === storeAdminPass) return true;
-  if (adminEmail && id === adminEmail.toLowerCase() && password === adminPassword) return true;
-  // Same credentials, email-shaped aliases for the store admin username.
-  if (storeAdminUser === "mm" && (id === "mm@cs.local" || id === "mm@local") && password === storeAdminPass) {
-    return true;
-  }
-  return false;
-}
+const { username: storeAdminUser, email: adminEmail } = getStoreAdminEnvIdentity();
 
 export const authOptions: NextAuthOptions = {
   session: {
@@ -77,16 +62,17 @@ export const authOptions: NextAuthOptions = {
           return null;
         }
 
-        if (isStoreAdminLogin(credentials.email, credentials.password)) {
-          return {
-            id: "sokany-admin",
-            email: storeAdminUser === "mm" ? "mm@local" : adminEmail,
-            name: "أدمن",
-            role: "admin" as const,
-          };
+        const ok = await verifyStoreAdminLogin(credentials.email, credentials.password);
+        if (!ok) {
+          return null;
         }
 
-        return null;
+        return {
+          id: "sokany-admin",
+          email: storeAdminUser === "mm" ? "mm@local" : adminEmail,
+          name: "أدمن",
+          role: "admin" as const,
+        };
       },
     }),
     CredentialsProvider({

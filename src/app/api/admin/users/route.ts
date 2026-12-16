@@ -10,6 +10,7 @@ import {
   updateWooCustomerPassword,
 } from "@/lib/admin-users";
 import { requireAdminSession } from "@/lib/session-guards";
+import { changeStoreAdminPassword } from "@/lib/store-admin-auth";
 
 export async function GET(request: Request) {
   if (!(await requireAdminSession())) {
@@ -63,6 +64,8 @@ export async function PATCH(request: Request) {
     kind?: string;
     id?: string | number;
     password?: string;
+    currentPassword?: string;
+    newPassword?: string;
     disabled?: boolean;
     isActive?: boolean;
     role?: string;
@@ -113,13 +116,17 @@ export async function PATCH(request: Request) {
   }
 
   if (body.kind === "staff") {
-    return NextResponse.json(
-      {
-        ok: false,
-        message: "أدمن المتجر يُدار من متغيرات البيئة على Vercel (ADMIN_USERNAME / ADMIN_PASSWORD_MM).",
-      },
-      { status: 400 },
-    );
+    if (String(body.id) !== "store-admin") {
+      return NextResponse.json(
+        { ok: false, message: "محرر الواجهة نفس حساب الأدمن — غيّر باسورد «أدمن المتجر»." },
+        { status: 400 },
+      );
+    }
+    const result = await changeStoreAdminPassword({
+      currentPassword: String(body.currentPassword || ""),
+      newPassword: String(body.newPassword || body.password || ""),
+    });
+    return NextResponse.json(result, { status: result.ok ? 200 : 400 });
   }
 
   return NextResponse.json({ message: "kind غير معروف." }, { status: 400 });

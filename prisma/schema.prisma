@@ -967,6 +967,16 @@ model ThemeSettings {
   updatedAt DateTime @updatedAt
 }
 
+/// Storefront admin login override (password changeable from /admin/users). Env remains fallback.
+model StoreAdminCredential {
+  id           String   @id @db.VarChar(64) @default("store-admin")
+  username     String   @db.VarChar(191)
+  email        String?  @db.VarChar(191)
+  passwordHash String   @db.VarChar(191)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+}
+
 model AdminMediaAsset {
   id        Int      @id @default(autoincrement())
   filename  String   @db.VarChar(255)
