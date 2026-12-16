@@ -1,6 +1,6 @@
 "use client";
 
-import { FormEvent, useState } from "react";
+import { FormEvent, useEffect, useState } from "react";
 
 type Props = {
   submissionId: string;
@@ -20,6 +20,11 @@ type PaySuccess = {
   message: string;
 };
 
+type CityOption = { id: string; nameAr: string; nameEn: string };
+type DistrictOption = { id: string; nameAr: string; nameEn: string; cityId: string };
+
+const inputClass = "mt-1 w-full rounded-2xl border border-black/10 bg-white px-4 py-3";
+
 export function GroupBuyReserveForm({
   submissionId,
   remaining,
@@ -30,7 +35,62 @@ export function GroupBuyReserveForm({
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [pay, setPay] = useState<PaySuccess | null>(null);
+  const [cityId, setCityId] = useState("");
+  const [governorate, setGovernorate] = useState("");
+  const [area, setArea] = useState("");
+  const [cities, setCities] = useState<CityOption[]>([]);
+  const [districts, setDistricts] = useState<DistrictOption[]>([]);
+  const [citiesLoading, setCitiesLoading] = useState(true);
+  const [districtsLoading, setDistrictsLoading] = useState(false);
   const maxQty = Math.max(1, Math.min(remaining, maxQtyPerOrder));
+
+  useEffect(() => {
+    let cancelled = false;
+    setCitiesLoading(true);
+    fetch("/api/shipping/bosta/cities", { cache: "no-store" })
+      .then(async (response) => {
+        const data = (await response.json().catch(() => null)) as { cities?: CityOption[] } | null;
+        if (!cancelled) {
+          setCities(data?.cities || []);
+        }
+      })
+      .catch(() => {
+        if (!cancelled) setCities([]);
+      })
+      .finally(() => {
+        if (!cancelled) setCitiesLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!cityId) {
+      setDistricts([]);
+      setArea("");
+      return;
+    }
+    let cancelled = false;
+    setDistrictsLoading(true);
+    setArea("");
+    fetch(`/api/shipping/bosta/districts?cityId=${encodeURIComponent(cityId)}`, { cache: "no-store" })
+      .then(async (response) => {
+        const data = (await response.json().catch(() => null)) as { districts?: DistrictOption[] } | null;
+        if (!cancelled) {
+          setDistricts(data?.districts || []);
+        }
+      })
+      .catch(() => {
+        if (!cancelled) setDistricts([]);
+      })
+      .finally(() => {
+        if (!cancelled) setDistrictsLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [cityId]);
 
   async function onSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -48,6 +108,10 @@ export function GroupBuyReserveForm({
           quantity: Number(form.get("quantity") || 1),
           buyerPhone: String(form.get("buyerPhone") || ""),
           buyerName: String(form.get("buyerName") || ""),
+          governorate,
+          area,
+          address: String(form.get("address") || ""),
+          customerNote: String(form.get("customerNote") || ""),
         }),
       });
       const data = (await response.json()) as Partial<PaySuccess> & { message?: string };
@@ -127,7 +191,7 @@ export function GroupBuyReserveForm({
 
         <p className="text-xs leading-6 text-zinc-600">
           اضغط الزر لفتح الدفع على جهازك، أو امسح QR فودافون. بعد التحويل انتظر تأكيد الإدارة — الكمية تُخصم بعد
-          الموافقة. اكتب رقم الموبايل أو رقم الحجز في ملاحظة التحويل إن أمكن.
+          الموافقة ويظهر الطلب في لوحة الأدمن. اكتب رقم الموبايل أو رقم الحجز في ملاحظة التحويل إن أمكن.
         </p>
       </div>
     );
@@ -153,20 +217,65 @@ export function GroupBuyReserveForm({
           max={maxQty}
           defaultValue={1}
           required
-          className="mt-1 w-full rounded-2xl border border-black/10 bg-white px-4 py-3"
+          className={inputClass}
         />
       </label>
       <label className="block text-sm font-bold">
         الاسم
-        <input name="buyerName" className="mt-1 w-full rounded-2xl border border-black/10 bg-white px-4 py-3" />
+        <input name="buyerName" required className={inputClass} />
       </label>
       <label className="block text-sm font-bold">
         موبايل
-        <input
-          name="buyerPhone"
+        <input name="buyerPhone" required inputMode="tel" className={inputClass} />
+      </label>
+      <label className="block text-sm font-bold">
+        المحافظة
+        <select
           required
-          className="mt-1 w-full rounded-2xl border border-black/10 bg-white px-4 py-3"
-        />
+          value={cityId}
+          disabled={citiesLoading || !cities.length}
+          onChange={(event) => {
+            const nextId = event.target.value;
+            const selected = cities.find((city) => city.id === nextId);
+            setCityId(nextId);
+            setGovernorate(selected?.nameAr || "");
+          }}
+          className={`${inputClass} disabled:opacity-60`}
+        >
+          <option value="">{citiesLoading ? "جاري التحميل..." : "اختر المحافظة"}</option>
+          {cities.map((city) => (
+            <option key={city.id} value={city.id}>
+              {city.nameAr}
+            </option>
+          ))}
+        </select>
+      </label>
+      <label className="block text-sm font-bold">
+        المنطقة
+        <select
+          required
+          value={area}
+          disabled={!cityId || districtsLoading || !districts.length}
+          onChange={(event) => setArea(event.target.value)}
+          className={`${inputClass} disabled:opacity-60`}
+        >
+          <option value="">
+            {!cityId ? "اختر المحافظة أولاً" : districtsLoading ? "جاري التحميل..." : "اختر المنطقة"}
+          </option>
+          {districts.map((district) => (
+            <option key={district.id} value={district.nameAr}>
+              {district.nameAr}
+            </option>
+          ))}
+        </select>
+      </label>
+      <label className="block text-sm font-bold">
+        العنوان التفصيلي
+        <input name="address" required className={inputClass} placeholder="شارع / علامة مميزة" />
+      </label>
+      <label className="block text-sm font-bold">
+        ملاحظة للتسليم (اختياري)
+        <input name="customerNote" className={inputClass} />
       </label>
       {error ? <p className="text-sm text-red-700">{error}</p> : null}
       <button

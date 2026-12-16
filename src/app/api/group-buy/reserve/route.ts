@@ -9,6 +9,7 @@ import {
   GB_ROLES,
 } from "@/lib/group-buy/constants";
 import { getGroupBuyDepositPaymentMethods } from "@/lib/group-buy/deposit-payment";
+import { ensureGbOrderShippingColumns } from "@/lib/group-buy/ensure-order-shipping";
 import { buildOutletOrderNote, outletLotFromSubmission } from "@/lib/group-buy/outlet-lot";
 import bcrypt from "bcryptjs";
 
@@ -17,6 +18,10 @@ type Body = {
   quantity?: number;
   buyerPhone?: string;
   buyerName?: string;
+  governorate?: string;
+  area?: string;
+  address?: string;
+  customerNote?: string;
 };
 
 export async function POST(request: Request) {
@@ -27,6 +32,12 @@ export async function POST(request: Request) {
   const prisma = getPrismaClient();
   if (!prisma) {
     return NextResponse.json({ message: "تعذر الاتصال بقاعدة البيانات." }, { status: 503 });
+  }
+
+  try {
+    await ensureGbOrderShippingColumns();
+  } catch (error) {
+    console.error("[group-buy/reserve] ensure shipping columns failed", error);
   }
 
   let body: Body;
@@ -40,10 +51,22 @@ export async function POST(request: Request) {
   const quantity = Math.floor(Number(body.quantity || 0));
   const buyerPhone = body.buyerPhone?.replace(/\D/g, "") || "";
   const buyerName = String(body.buyerName || "").trim();
+  const governorate = String(body.governorate || "").trim();
+  const area = String(body.area || "").trim();
+  const address = String(body.address || "").trim();
+  const customerNote = String(body.customerNote || "").trim();
 
-  if (!submissionId || quantity < 1 || buyerPhone.length < 10) {
+  if (
+    !submissionId ||
+    quantity < 1 ||
+    buyerPhone.length < 10 ||
+    !buyerName ||
+    !governorate ||
+    !area ||
+    !address
+  ) {
     return NextResponse.json(
-      { message: "أدخل العرض والكمية ورقم موبايل صحيح." },
+      { message: "أدخل الكمية والاسم والموبايل والمحافظة والمنطقة والعنوان." },
       { status: 400 },
     );
   }
@@ -105,7 +128,14 @@ export async function POST(request: Request) {
     outletKind: outlet.outletKind,
     productName: submission.productName,
   });
-  const noteWithBuyer = [orderNote, buyerName ? `المشتري: ${buyerName}` : null, `موبايل: ${buyerPhone}`]
+  const noteWithBuyer = [
+    orderNote,
+    `المشتري: ${buyerName}`,
+    `موبايل: ${buyerPhone}`,
+    `${governorate} — ${area}`,
+    address,
+    customerNote ? `ملاحظة العميل: ${customerNote}` : null,
+  ]
     .filter(Boolean)
     .join(" | ");
 
@@ -135,6 +165,12 @@ export async function POST(request: Request) {
       codAmount,
       status: GB_ORDER_STATUS.PENDING_PAYMENT,
       orderNote: noteWithBuyer || null,
+      customerName: buyerName,
+      phone: buyerPhone,
+      governorate,
+      area,
+      address,
+      customerNote: customerNote || null,
     },
   });
 

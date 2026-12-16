@@ -211,7 +211,9 @@ export async function createToolianoOrder(input: {
   address: string;
   note?: string;
   paymentMethod: "cod" | "fawry";
-  items: Array<{ productId: number; quantity: number; price?: string }>;
+  /** When set (e.g. GB COD remaining after deposit), overrides sum of line totals. */
+  totalOverride?: number;
+  items: Array<{ productId: number; quantity: number; price?: string; name?: string }>;
 }): Promise<{ ok: true; order: ToolianoOrderRecord } | { ok: false; message: string }> {
   const prisma = getPrismaClient();
   if (!prisma) return { ok: false, message: "قاعدة البيانات غير متصلة." };
@@ -223,7 +225,9 @@ export async function createToolianoOrder(input: {
     return { ok: false, message: "تعذر تجهيز جداول طلبات توليانو." };
   }
 
-  const productIds = [...new Set(input.items.map((item) => item.productId))];
+  const productIds = [
+    ...new Set(input.items.map((item) => item.productId).filter((id) => Number.isFinite(id) && id > 0)),
+  ];
   const products = [];
   for (let i = 0; i < productIds.length; i += 4) {
     products.push(...(await getProductsByIds(productIds.slice(i, i + 4))));
@@ -240,7 +244,7 @@ export async function createToolianoOrder(input: {
   }> = [];
 
   for (const item of input.items) {
-    const product = byId.get(item.productId);
+    const product = item.productId > 0 ? byId.get(item.productId) : undefined;
     const qty = Math.max(1, Math.floor(item.quantity));
     const fromCart = Number(String(item.price || "").replace(/,/g, ""));
     const fromProduct = Number(String(product?.price || "").replace(/,/g, ""));
@@ -250,12 +254,13 @@ export async function createToolianoOrder(input: {
         : Number.isFinite(fromProduct) && fromProduct > 0
           ? fromProduct
           : 0;
-    if (!product && unit <= 0) {
+    const manualName = String(item.name || "").trim();
+    if (!product && unit <= 0 && !manualName) {
       return { ok: false, message: `منتج غير متاح (#${item.productId}).` };
     }
     lines.push({
-      productId: item.productId,
-      name: product?.name || `منتج #${item.productId}`,
+      productId: item.productId > 0 ? item.productId : 0,
+      name: product?.name || manualName || `منتج #${item.productId}`,
       sku: product?.sku || null,
       quantity: qty,
       unitPrice: unit,
@@ -264,7 +269,10 @@ export async function createToolianoOrder(input: {
   }
 
   if (!lines.length) return { ok: false, message: "السلة فارغة." };
-  const total = lines.reduce((sum, line) => sum + line.lineTotal, 0);
+  const summed = lines.reduce((sum, line) => sum + line.lineTotal, 0);
+  const override = Number(input.totalOverride);
+  const total =
+    Number.isFinite(override) && override >= 0 ? override : summed;
 
   try {
     const created = await prisma.$transaction(async (tx) => {

@@ -310,7 +310,7 @@
 - **تجميد v001 قبل الدمج:** [`C:\Users\mm\SokanyElmaghraby\v001-archives`](../../v001-archives) — تاج `v001-sokany` / `v001-tooliano` + ZIP + mirrors + `RESTORE_AR.txt`
 - **فيندور / شراء جماعي (فكرة توليانو على فرونت سوكاني):** `/vendor/register`، `/campaign/offer/[id]`، `/admin/group-buy` — Woo يبقى `sokany-eg.com`؛ الدومين المستهدف `tooliano.com`
 - **تشغيل الشراء الجماعي:** جداول `Gb*` على Hostinger + `DATABASE_URL`/`CRON_SECRET` على Vercel. مسار التحقق: تسجيل فيندور → موافقة من `/admin/group-buy` → ظهور على الرئيسية → حجز (`PENDING_PAYMENT` بدون خصم كمية) → دفع عربون إنستا/فودافون → تأكيد الأدمن من `/admin/group-buy` يخصم الكمية (`RESERVED_COD`). سكربت فحص الجداول: `node scripts/ensure-group-buy-tables.cjs`
-- **عربون الشراء الجماعي (env على Vercel):** `GB_INSTAPAY_URL` (افتراضي رابط mohamad.m.a) و`GB_VODAFONE_CASH_URL` (افتراضي vf.eg QR). الأزرار تفتح الرابط بدون إظهاره؛ QR فودافون في `/payments/vodafone-cash-qr.png`. تأكيد الأدمن من `/admin/group-buy`: `POST .../confirm-deposit` يخصم الكمية؛ `.../cancel` يلغي بدون خصم.
+- **عربون الشراء الجماعي (env على Vercel):** `GB_INSTAPAY_URL` (افتراضي رابط mohamad.m.a) و`GB_VODAFONE_CASH_URL` (افتراضي vf.eg QR). الأزرار تفتح الرابط بدون إظهاره؛ QR فودافون في `/payments/vodafone-cash-qr.png`. الحجز يجمع عنوان الشحن؛ تأكيد الأدمن من `/admin/group-buy` (`POST .../confirm-deposit`) يخصم الكمية وينشئ `ToolianoOrder` (COD = المتبقي) في `/admin/orders`؛ `.../cancel` يلغي بدون خصم.
 - **التعبئة:** `npm run pack:final` → ينتج `final/app` (`node server.js`). المجلد `final/app` مستثنى من Git لكبر حجمه؛ أعد التعبئة محليًا قبل الرفع.
 - **البناء:** `next.config.ts` يستخدم `output: "standalone"`.
 
@@ -549,6 +549,7 @@
 | COD البوالص بعد الديبوزت | إعادة توزيع `CsWaybillPackage.cod` من صافي الأوردر عند اعتماد/حفظ الديبوزت أو الخصم وقبل مزامنة بوسطة/سوكاني — بدون لمس رصيد تميمة | `waybill-packages.ts`, `deposit-approvals.ts`, `discount-approvals.ts`, `bosta-waybill.ts`, `sokany-waybill.ts`, `confirmations.ts` |
 | حذف مستخدمين من الأدمن | زر حذف نهائي لفيندور/عملاء Woo/مناديب من `/admin/users` مع تأكيد — بدون حذف أدمن المتجر ولا CS | `admin-users.ts`, admin users API/UI |
 | باسورد أدمن المتجر من اللوحة | دخول بـ mm أو ADMIN_EMAIL؛ بعد الدخول تغيير الباسورد من `/admin/users` يُحفظ في `StoreAdminCredential` ويتقدّم على env | `store-admin-auth.ts`, `auth.ts`, admin users |
+| عربون GB → طلب أدمن | الحجز يجمع عنوان الشحن؛ موافقة العربون تخصم الكمية وتنشئ `ToolianoOrder` (COD متبقي) في `/admin/orders` | `ensure-order-shipping.ts`, reserve, confirm-deposit, tooliano-orders |
 | عربون GB + تأكيد أدمن | الحجز `PENDING_PAYMENT` بدون خصم كمية؛ لوحة إنستا باي/فودافون كاش؛ أدمن يؤكد الاستلام فيخصم الكمية أو يلغي بدون خصم | `deposit-payment.ts`, reserve API, reserve form, admin confirm/cancel |
 | أوتليت + شراء جماعي على الهوم | سكشن شراء جماعي على الرئيسية؛ تاب أوتليت؛ لوطات عيب/ضمان/ختم وسقف فردي؛ عداد كمية+وقت؛ ملاحظة العيب على الحجز — Storefront فقط بدون CS | `page.tsx`, `group-buy-*`, `outlet`, theme nav |
 | طباعة شيت سيد: بدون منطقة + مسلسل تصاعدي | شيل عمود المنطقة؛ موبايل/منتجات أعرض ومسلسل لرقمين؛ ترتيب الطباعة بـ sheetSerial من 1→نهاية؛ بوسطة كما هي | `cs-queue-client.tsx` |

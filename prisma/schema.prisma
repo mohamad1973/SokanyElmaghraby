@@ -239,11 +239,19 @@ model GbGroupBuyOrder {
   paymentRef       String?
   /// ملاحظة تظهر في ملخص الحجز/الفاتورة التجارية (عيب أوتليت + ضمان)
   orderNote        String?             @db.Text
+  customerName     String?             @db.VarChar(191)
+  phone            String?             @db.VarChar(32)
+  governorate      String?             @db.VarChar(128)
+  area             String?             @db.VarChar(128)
+  address          String?             @db.Text
+  customerNote     String?             @db.Text
+  toolianoOrderId  Int?
   createdAt        DateTime            @default(now())
   updatedAt        DateTime            @updatedAt
 
   @@index([buyerId])
   @@index([submissionId, status])
+  @@index([toolianoOrderId])
 }
 
 // ——— Customer Service order confirmation (call script) ———

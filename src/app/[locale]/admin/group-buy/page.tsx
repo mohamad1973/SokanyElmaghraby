@@ -5,6 +5,7 @@ import { authOptions } from "@/lib/auth";
 import { getPrismaClient, isDatabaseConfigured } from "@/lib/db";
 import { canApplyCampaignDecision } from "@/lib/group-buy/campaign-decision";
 import { GB_APPROVAL_STATUS, GB_CAMPAIGN_OUTCOME, GB_ORDER_STATUS } from "@/lib/group-buy/constants";
+import { ensureGbOrderShippingColumns } from "@/lib/group-buy/ensure-order-shipping";
 
 import { AdminDepositOrders } from "./admin-deposit-orders";
 import { AdminGroupBuyActions, AdminVendorPendingActions } from "./admin-group-buy-actions";
@@ -27,6 +28,12 @@ export default async function AdminGroupBuyPage() {
   const prisma = getPrismaClient();
   if (!prisma) {
     return <p>تعذر الاتصال بقاعدة البيانات.</p>;
+  }
+
+  try {
+    await ensureGbOrderShippingColumns();
+  } catch {
+    // columns may already exist; list query below will surface hard errors
   }
 
   const [vendors, submissions, pendingDeposits] = await Promise.all([
@@ -72,6 +79,12 @@ export default async function AdminGroupBuyPage() {
           productName: order.submission.productName,
           buyerPhone: order.buyer.phone,
           buyerUsername: order.buyer.username,
+          customerName: order.customerName,
+          phone: order.phone,
+          governorate: order.governorate,
+          area: order.area,
+          address: order.address,
+          customerNote: order.customerNote,
         }))}
       />
 
