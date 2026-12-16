@@ -267,3 +267,69 @@ export async function updateDriverAdmin(input: {
     ? ({ ok: true as const } as const)
     : ({ ok: false as const, message: result.message || "فشل التحديث" } as const);
 }
+
+export async function deleteGbUserAdmin(id: string) {
+  const prisma = getPrismaClient();
+  if (!prisma) {
+    return { ok: false as const, message: "تعذر الاتصال بقاعدة البيانات." };
+  }
+
+  try {
+    const existing = await prisma.gbUser.findUnique({ where: { id } });
+    if (!existing) {
+      return { ok: false as const, message: "المستخدم غير موجود." };
+    }
+    await prisma.gbUser.delete({ where: { id } });
+    return { ok: true as const };
+  } catch (error) {
+    return {
+      ok: false as const,
+      message:
+        error instanceof Error
+          ? `تعذر الحذف: ${error.message.slice(0, 180)}`
+          : "تعذر حذف مستخدم الشراء الجماعي.",
+    };
+  }
+}
+
+export async function deleteDriverAdmin(id: number) {
+  const prisma = getPrismaClient();
+  if (!prisma) {
+    return { ok: false as const, message: "تعذر الاتصال بقاعدة البيانات." };
+  }
+
+  try {
+    const existing = await prisma.driver.findUnique({ where: { id } });
+    if (!existing) {
+      return { ok: false as const, message: "المندوب غير موجود." };
+    }
+    await prisma.driver.delete({ where: { id } });
+    return { ok: true as const };
+  } catch (error) {
+    return {
+      ok: false as const,
+      message:
+        error instanceof Error
+          ? `تعذر حذف المندوب: ${error.message.slice(0, 180)}`
+          : "تعذر حذف المندوب.",
+    };
+  }
+}
+
+export async function deleteWooCustomerAdmin(id: number) {
+  if (!Number.isFinite(id) || id < 1) {
+    return { ok: false as const, message: "رقم العميل غير صالح." };
+  }
+
+  try {
+    await wooCustomersFetch(`customers/${id}?force=true`, {
+      method: "DELETE",
+    });
+    return { ok: true as const };
+  } catch (error) {
+    return {
+      ok: false as const,
+      message: error instanceof Error ? error.message : "فشل حذف العميل من المتجر.",
+    };
+  }
+}

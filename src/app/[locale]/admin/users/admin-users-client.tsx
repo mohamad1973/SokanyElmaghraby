@@ -234,6 +234,31 @@ export function AdminUsersClient() {
     await load(tab, search);
   }
 
+  async function removeAccount(kind: "gb" | "customer" | "driver", id: string | number, label: string) {
+    const ok = window.confirm(
+      `حذف نهائي لـ «${label}»؟\nسيتم مسح الحساب من قاعدة البيانات/المتجر ولا يمكن التراجع.`,
+    );
+    if (!ok) return;
+    setBusy(true);
+    setError("");
+    try {
+      const res = await fetch("/api/admin/users", {
+        method: "DELETE",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ kind, id }),
+      });
+      const data = (await res.json()) as { ok?: boolean; message?: string };
+      if (!res.ok || !data.ok) {
+        throw new Error(data.message || "فشل الحذف");
+      }
+      await load(tab, search);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "فشل الحذف");
+    } finally {
+      setBusy(false);
+    }
+  }
+
   const tabs: Array<{ id: Tab; label: string }> = [
     { id: "gb", label: "فيندور / شراء جماعي" },
     { id: "customers", label: "عملاء المتجر" },
@@ -366,6 +391,16 @@ export function AdminUsersClient() {
                     <option value="BUYER">مشتري</option>
                     <option value="ADMIN">أدمن GB</option>
                   </select>
+                  <button
+                    type="button"
+                    className="rounded border border-red-600 bg-red-50 px-2 py-1 text-xs font-bold text-red-800"
+                    disabled={busy}
+                    onClick={() =>
+                      void removeAccount("gb", user.id, user.companyName || user.username)
+                    }
+                  >
+                    حذف
+                  </button>
                 </div>
               </div>
             </div>
@@ -394,12 +429,22 @@ export function AdminUsersClient() {
                   </p>
                 ) : null}
               </div>
-              <PasswordBox
-                busy={busy}
-                onSave={async (password) => {
-                  await patch({ kind: "customer", id: customer.id, password });
-                }}
-              />
+              <div className="space-y-2">
+                <PasswordBox
+                  busy={busy}
+                  onSave={async (password) => {
+                    await patch({ kind: "customer", id: customer.id, password });
+                  }}
+                />
+                <button
+                  type="button"
+                  className="rounded border border-red-600 bg-red-50 px-2 py-1 text-xs font-bold text-red-800"
+                  disabled={busy}
+                  onClick={() => void removeAccount("customer", customer.id, customer.name || customer.email)}
+                >
+                  حذف
+                </button>
+              </div>
             </div>
           ))}
         </section>
@@ -434,6 +479,14 @@ export function AdminUsersClient() {
                   onClick={() => void patch({ kind: "driver", id: driver.id, isActive: !driver.isActive })}
                 >
                   {driver.isActive ? "تعطيل" : "تفعيل"}
+                </button>
+                <button
+                  type="button"
+                  className="rounded border border-red-600 bg-red-50 px-2 py-1 text-xs font-bold text-red-800"
+                  disabled={busy}
+                  onClick={() => void removeAccount("driver", driver.id, driver.name || driver.phone)}
+                >
+                  حذف
                 </button>
               </div>
             </div>
