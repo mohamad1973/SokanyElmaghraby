@@ -8,6 +8,7 @@ import {
   GB_ORDER_STATUS,
   GB_ROLES,
 } from "@/lib/group-buy/constants";
+import { getGroupBuyDepositPaymentMethods } from "@/lib/group-buy/deposit-payment";
 import { buildOutletOrderNote, outletLotFromSubmission } from "@/lib/group-buy/outlet-lot";
 import bcrypt from "bcryptjs";
 
@@ -121,26 +122,23 @@ export async function POST(request: Request) {
     });
   }
 
-  const [order] = await prisma.$transaction([
-    prisma.gbGroupBuyOrder.create({
-      data: {
-        buyerId: buyer.id,
-        submissionId,
-        quantity,
-        unitGroupPrice: unit,
-        lineTotal,
-        depositPercent: GB_DEPOSIT_PERCENT,
-        depositAmount,
-        codAmount,
-        status: GB_ORDER_STATUS.RESERVED_COD,
-        orderNote: noteWithBuyer || null,
-      },
-    }),
-    prisma.gbProductSubmission.update({
-      where: { id: submissionId },
-      data: { reservedQuantity: { increment: quantity } },
-    }),
-  ]);
+  // Quantity is NOT deducted until admin confirms deposit payment.
+  const order = await prisma.gbGroupBuyOrder.create({
+    data: {
+      buyerId: buyer.id,
+      submissionId,
+      quantity,
+      unitGroupPrice: unit,
+      lineTotal,
+      depositPercent: GB_DEPOSIT_PERCENT,
+      depositAmount,
+      codAmount,
+      status: GB_ORDER_STATUS.PENDING_PAYMENT,
+      orderNote: noteWithBuyer || null,
+    },
+  });
+
+  const pay = getGroupBuyDepositPaymentMethods();
 
   return NextResponse.json({
     ok: true,
@@ -149,7 +147,10 @@ export async function POST(request: Request) {
     codAmount,
     lineTotal,
     orderNote: noteWithBuyer || null,
-    message:
-      "تم حجز الكمية. ادفع العربون عند التواصل مع المبيعات أو عند الاستلام حسب السياسة.",
+    instapayUrl: pay.instapayUrl,
+    instapayPhone: pay.instapayPhone,
+    vodafoneUrl: pay.vodafoneUrl,
+    vodafonePhone: pay.vodafonePhone,
+    message: "تم تسجيل الحجز. ادفع العربون الآن عبر إنستا باي أو فودافون كاش، ثم سنؤكد الكمية بعد استلام الدفع.",
   });
 }

@@ -309,7 +309,8 @@
 - **قاعدة البيانات:** استورد [`final/database/schema.sql`](../final/database/schema.sql) ثم [`final/database/group-buy-schema.sql`](../final/database/group-buy-schema.sql) في MySQL هوستنجر.
 - **تجميد v001 قبل الدمج:** [`C:\Users\mm\SokanyElmaghraby\v001-archives`](../../v001-archives) — تاج `v001-sokany` / `v001-tooliano` + ZIP + mirrors + `RESTORE_AR.txt`
 - **فيندور / شراء جماعي (فكرة توليانو على فرونت سوكاني):** `/vendor/register`، `/campaign/offer/[id]`، `/admin/group-buy` — Woo يبقى `sokany-eg.com`؛ الدومين المستهدف `tooliano.com`
-- **تشغيل الشراء الجماعي:** جداول `Gb*` على Hostinger + `DATABASE_URL`/`CRON_SECRET` على Vercel. مسار التحقق: تسجيل فيندور → موافقة من `/admin/group-buy` → ظهور على الرئيسية → حجز من صفحة الحملة → نشر Woo. سكربت فحص الجداول: `node scripts/ensure-group-buy-tables.cjs`
+- **تشغيل الشراء الجماعي:** جداول `Gb*` على Hostinger + `DATABASE_URL`/`CRON_SECRET` على Vercel. مسار التحقق: تسجيل فيندور → موافقة من `/admin/group-buy` → ظهور على الرئيسية → حجز (`PENDING_PAYMENT` بدون خصم كمية) → دفع عربون إنستا/فودافون → تأكيد الأدمن من `/admin/group-buy` يخصم الكمية (`RESERVED_COD`). سكربت فحص الجداول: `node scripts/ensure-group-buy-tables.cjs`
+- **عربون الشراء الجماعي (env على Vercel):** `GB_INSTAPAY_URL` أو `GB_INSTAPAY_PHONE`؛ `GB_VODAFONE_CASH_PHONE` و/أو `GB_VODAFONE_CASH_URL` (هناك أيضًا بدائل `NEXT_PUBLIC_GB_*`). التأكيد: `POST /api/admin/group-buy/orders/[id]/confirm-deposit` والإلغاء: `.../cancel`.
 - **التعبئة:** `npm run pack:final` → ينتج `final/app` (`node server.js`). المجلد `final/app` مستثنى من Git لكبر حجمه؛ أعد التعبئة محليًا قبل الرفع.
 - **البناء:** `next.config.ts` يستخدم `output: "standalone"`.
 
@@ -502,6 +503,8 @@
 | `WHATSAPP_ADMIN_RECIPIENT`, `WHATSAPP_ORDER_TEMPLATE_NAME` | قوالب طلبات |
 | `FAWRY_MERCHANT_CODE`, `FAWRY_SECURITY_KEY`, `FAWRY_BASE_URL` | فوري Express Checkout |
 | `WOO_FAWRY_PAYMENT_METHOD` | slug طريقة دفع فوري في Woo (افتراضي: `fawry`) |
+| `GB_INSTAPAY_PHONE` / `GB_INSTAPAY_URL` | رقم/رابط إنستا باي لعربون الشراء الجماعي (بديل: `NEXT_PUBLIC_GB_*`) |
+| `GB_VODAFONE_CASH_PHONE` / `GB_VODAFONE_CASH_URL` | رقم/رابط فودافون كاش لعربون الشراء الجماعي |
 
 **ملاحظة:** لا ترفع `.env` إلى GitHub. إعدادات Vercel: Project → Settings → Environment Variables.
 
@@ -546,6 +549,7 @@
 | COD البوالص بعد الديبوزت | إعادة توزيع `CsWaybillPackage.cod` من صافي الأوردر عند اعتماد/حفظ الديبوزت أو الخصم وقبل مزامنة بوسطة/سوكاني — بدون لمس رصيد تميمة | `waybill-packages.ts`, `deposit-approvals.ts`, `discount-approvals.ts`, `bosta-waybill.ts`, `sokany-waybill.ts`, `confirmations.ts` |
 | حذف مستخدمين من الأدمن | زر حذف نهائي لفيندور/عملاء Woo/مناديب من `/admin/users` مع تأكيد — بدون حذف أدمن المتجر ولا CS | `admin-users.ts`, admin users API/UI |
 | باسورد أدمن المتجر من اللوحة | دخول بـ mm أو ADMIN_EMAIL؛ بعد الدخول تغيير الباسورد من `/admin/users` يُحفظ في `StoreAdminCredential` ويتقدّم على env | `store-admin-auth.ts`, `auth.ts`, admin users |
+| عربون GB + تأكيد أدمن | الحجز `PENDING_PAYMENT` بدون خصم كمية؛ لوحة إنستا باي/فودافون كاش؛ أدمن يؤكد الاستلام فيخصم الكمية أو يلغي بدون خصم | `deposit-payment.ts`, reserve API, reserve form, admin confirm/cancel |
 | أوتليت + شراء جماعي على الهوم | سكشن شراء جماعي على الرئيسية؛ تاب أوتليت؛ لوطات عيب/ضمان/ختم وسقف فردي؛ عداد كمية+وقت؛ ملاحظة العيب على الحجز — Storefront فقط بدون CS | `page.tsx`, `group-buy-*`, `outlet`, theme nav |
 | طباعة شيت سيد: بدون منطقة + مسلسل تصاعدي | شيل عمود المنطقة؛ موبايل/منتجات أعرض ومسلسل لرقمين؛ ترتيب الطباعة بـ sheetSerial من 1→نهاية؛ بوسطة كما هي | `cs-queue-client.tsx` |
 | طباعة شيت سيد: أعمدة A4 | رأس المسلسل «م»؛ شيل عدد القطع؛ عمود المنطقة بدل العنوان الكامل؛ الرقم/الاسم/الموبايل بنفس العرض؛ المنتجات أوسع؛ فاتورة/صادر/ديبوزت/خصم/صافي أضيق | `cs-queue-client.tsx` |

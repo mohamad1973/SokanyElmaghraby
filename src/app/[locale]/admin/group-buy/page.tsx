@@ -3,9 +3,10 @@ import { redirect } from "next/navigation";
 
 import { authOptions } from "@/lib/auth";
 import { getPrismaClient, isDatabaseConfigured } from "@/lib/db";
-import { GB_APPROVAL_STATUS, GB_CAMPAIGN_OUTCOME } from "@/lib/group-buy/constants";
 import { canApplyCampaignDecision } from "@/lib/group-buy/campaign-decision";
+import { GB_APPROVAL_STATUS, GB_CAMPAIGN_OUTCOME, GB_ORDER_STATUS } from "@/lib/group-buy/constants";
 
+import { AdminDepositOrders } from "./admin-deposit-orders";
 import { AdminGroupBuyActions, AdminVendorPendingActions } from "./admin-group-buy-actions";
 import { AdminOutletLotFields } from "./admin-outlet-lot-fields";
 
@@ -28,7 +29,7 @@ export default async function AdminGroupBuyPage() {
     return <p>تعذر الاتصال بقاعدة البيانات.</p>;
   }
 
-  const [vendors, submissions] = await Promise.all([
+  const [vendors, submissions, pendingDeposits] = await Promise.all([
     prisma.gbVendorProfile.findMany({
       where: { status: GB_APPROVAL_STATUS.PENDING },
       include: { user: true },
@@ -40,6 +41,15 @@ export default async function AdminGroupBuyPage() {
       orderBy: { createdAt: "desc" },
       take: 80,
     }),
+    prisma.gbGroupBuyOrder.findMany({
+      where: { status: GB_ORDER_STATUS.PENDING_PAYMENT },
+      include: {
+        buyer: true,
+        submission: { select: { productName: true } },
+      },
+      orderBy: { createdAt: "desc" },
+      take: 100,
+    }),
   ]);
 
   return (
@@ -50,6 +60,20 @@ export default async function AdminGroupBuyPage() {
           موافقة العرض تنشر منتجاً على Woo (sokany-eg.com). عند انتهاء المدة: تمديد / تنفيذ / إلغاء.
         </p>
       </div>
+
+      <AdminDepositOrders
+        orders={pendingDeposits.map((order) => ({
+          id: order.id,
+          quantity: order.quantity,
+          depositAmount: order.depositAmount,
+          codAmount: order.codAmount,
+          orderNote: order.orderNote,
+          createdAt: order.createdAt.toISOString(),
+          productName: order.submission.productName,
+          buyerPhone: order.buyer.phone,
+          buyerUsername: order.buyer.username,
+        }))}
+      />
 
       <section className="rounded-2xl bg-white p-5 shadow-sm">
         <h2 className="font-bold">فيندور بانتظار الموافقة ({vendors.length})</h2>

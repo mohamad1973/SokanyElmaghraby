@@ -10,6 +10,18 @@ type Props = {
   orderNotePreview?: string | null;
 };
 
+type PaySuccess = {
+  orderId: string;
+  depositAmount: number;
+  codAmount: number;
+  orderNote: string | null;
+  instapayUrl: string | null;
+  instapayPhone: string | null;
+  vodafoneUrl: string | null;
+  vodafonePhone: string | null;
+  message: string;
+};
+
 export function GroupBuyReserveForm({
   submissionId,
   remaining,
@@ -17,16 +29,16 @@ export function GroupBuyReserveForm({
   maxQtyPerOrder = 3,
   orderNotePreview,
 }: Props) {
-  const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
+  const [pay, setPay] = useState<PaySuccess | null>(null);
   const maxQty = Math.max(1, Math.min(remaining, maxQtyPerOrder));
 
   async function onSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setLoading(true);
     setError(null);
-    setMessage(null);
+    setPay(null);
     const form = new FormData(event.currentTarget);
 
     try {
@@ -40,30 +52,74 @@ export function GroupBuyReserveForm({
           buyerName: String(form.get("buyerName") || ""),
         }),
       });
-      const data = (await response.json()) as {
-        message?: string;
-        depositAmount?: number;
-        codAmount?: number;
-        orderNote?: string | null;
-      };
+      const data = (await response.json()) as Partial<PaySuccess> & { message?: string };
       if (!response.ok) {
         setError(data.message || "تعذر الحجز.");
         return;
       }
-      setMessage(
-        [
-          data.message || "تم الحجز.",
-          `عربون تقريبي: ${data.depositAmount} ج.م — المتبقي عند الاستلام: ${data.codAmount} ج.م`,
-          data.orderNote ? `ملاحظة الطلب: ${data.orderNote}` : null,
-        ]
-          .filter(Boolean)
-          .join(" "),
-      );
+      setPay({
+        orderId: String(data.orderId || ""),
+        depositAmount: Number(data.depositAmount || 0),
+        codAmount: Number(data.codAmount || 0),
+        orderNote: data.orderNote ?? null,
+        instapayUrl: data.instapayUrl ?? null,
+        instapayPhone: data.instapayPhone ?? null,
+        vodafoneUrl: data.vodafoneUrl ?? null,
+        vodafonePhone: data.vodafonePhone ?? null,
+        message: data.message || "تم تسجيل الحجز.",
+      });
     } catch {
       setError("خطأ في الاتصال.");
     } finally {
       setLoading(false);
     }
+  }
+
+  if (pay) {
+    return (
+      <div className="mt-8 space-y-4 rounded-[2rem] bg-brand-cream p-6" dir="rtl">
+        <h2 className="text-xl font-bold text-emerald-900">ادفع العربون الآن</h2>
+        <p className="text-sm leading-7 text-zinc-700">{pay.message}</p>
+        <div className="rounded-2xl bg-white p-4 text-sm shadow-sm">
+          <p className="font-bold">مبلغ العربون: {pay.depositAmount.toLocaleString("ar-EG")} ج.م</p>
+          <p className="mt-1 text-zinc-600">المتبقي عند الاستلام: {pay.codAmount.toLocaleString("ar-EG")} ج.م</p>
+          <p className="mt-1 text-xs text-zinc-500" dir="ltr">
+            رقم الحجز: {pay.orderId}
+          </p>
+          {pay.orderNote ? (
+            <p className="mt-3 text-xs leading-6 text-amber-900">ملاحظة الطلب: {pay.orderNote}</p>
+          ) : null}
+        </div>
+
+        <div className="grid gap-3 sm:grid-cols-2">
+          {pay.instapayUrl ? (
+            <a
+              href={pay.instapayUrl}
+              target="_blank"
+              rel="noreferrer"
+              className="inline-flex items-center justify-center rounded-full bg-[#6C2BD9] px-5 py-3 text-sm font-bold text-white"
+            >
+              دفع إنستا باي
+              {pay.instapayPhone ? ` (${pay.instapayPhone})` : ""}
+            </a>
+          ) : null}
+          {pay.vodafoneUrl || pay.vodafonePhone ? (
+            <a
+              href={pay.vodafoneUrl || `tel:${pay.vodafonePhone}`}
+              className="inline-flex items-center justify-center rounded-full bg-[#E60000] px-5 py-3 text-sm font-bold text-white"
+            >
+              فودافون كاش
+              {pay.vodafonePhone ? ` (${pay.vodafonePhone})` : ""}
+            </a>
+          ) : null}
+        </div>
+
+        <p className="text-xs leading-6 text-zinc-600">
+          بعد التحويل، الإدارة تؤكد استلام العربون من لوحة التحكم وتُخصم الكمية من الحملة. اكتب رقم الموبايل أو رقم
+          الحجز في ملاحظة التحويل إن أمكن.
+        </p>
+      </div>
+    );
   }
 
   return (
@@ -102,13 +158,12 @@ export function GroupBuyReserveForm({
         />
       </label>
       {error ? <p className="text-sm text-red-700">{error}</p> : null}
-      {message ? <p className="text-sm text-emerald-800">{message}</p> : null}
       <button
         type="submit"
         disabled={loading || remaining < 1}
         className="rounded-full bg-brand-gold px-6 py-3 text-sm font-bold text-black disabled:opacity-50"
       >
-        {loading ? "جاري الحجز..." : "تأكيد الحجز"}
+        {loading ? "جاري الحجز..." : "تأكيد الحجز ودفع العربون"}
       </button>
     </form>
   );
