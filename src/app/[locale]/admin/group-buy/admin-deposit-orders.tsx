@@ -23,7 +23,7 @@ export function AdminDepositOrders({ orders }: { orders: PendingDepositOrder[] }
   async function run(id: string, action: "confirm-deposit" | "cancel") {
     const label =
       action === "confirm-deposit"
-        ? "تأكيد استلام العربون وخصم الكمية؟"
+        ? "موافقة بعد الدفع وخصم الكمية من الحملة؟"
         : "إلغاء هذا الحجز المعلّق؟";
     if (!window.confirm(label)) return;
 
@@ -49,7 +49,7 @@ export function AdminDepositOrders({ orders }: { orders: PendingDepositOrder[] }
     <section className="rounded-2xl bg-white p-5 shadow-sm" dir="rtl">
       <h2 className="font-bold">حجوزات بانتظار العربون ({orders.length})</h2>
       <p className="mt-1 text-xs text-zinc-500">
-        بعد ما العميل يحوّل إنستا باي أو فودافون كاش: أكّد الاستلام عشان تخصم الكمية من الحملة.
+        المسار: /admin/group-buy — بعد التأكد من التحويل اضغط «موافقة بعد الدفع» لتخصم الكمية من العداد.
       </p>
       {message ? <p className="mt-3 text-sm font-bold text-amber-900">{message}</p> : null}
       <div className="mt-4 space-y-3">
@@ -75,7 +75,7 @@ export function AdminDepositOrders({ orders }: { orders: PendingDepositOrder[] }
                 onClick={() => void run(order.id, "confirm-deposit")}
                 className="rounded-md bg-brand-gold px-3 py-2 text-xs font-bold text-black disabled:opacity-50"
               >
-                تأكيد استلام العربون
+                موافقة بعد الدفع
               </button>
               <button
                 type="button"

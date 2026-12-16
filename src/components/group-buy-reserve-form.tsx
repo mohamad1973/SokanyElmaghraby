@@ -16,9 +16,7 @@ type PaySuccess = {
   codAmount: number;
   orderNote: string | null;
   instapayUrl: string | null;
-  instapayPhone: string | null;
   vodafoneUrl: string | null;
-  vodafonePhone: string | null;
   message: string;
 };
 
@@ -63,9 +61,7 @@ export function GroupBuyReserveForm({
         codAmount: Number(data.codAmount || 0),
         orderNote: data.orderNote ?? null,
         instapayUrl: data.instapayUrl ?? null,
-        instapayPhone: data.instapayPhone ?? null,
         vodafoneUrl: data.vodafoneUrl ?? null,
-        vodafonePhone: data.vodafonePhone ?? null,
         message: data.message || "تم تسجيل الحجز.",
       });
     } catch {
@@ -96,27 +92,40 @@ export function GroupBuyReserveForm({
             <a
               href={pay.instapayUrl}
               target="_blank"
-              rel="noreferrer"
+              rel="noopener noreferrer"
               className="inline-flex items-center justify-center rounded-full bg-[#6C2BD9] px-5 py-3 text-sm font-bold text-white"
             >
               دفع إنستا باي
-              {pay.instapayPhone ? ` (${pay.instapayPhone})` : ""}
             </a>
           ) : null}
-          {pay.vodafoneUrl || pay.vodafonePhone ? (
+          {pay.vodafoneUrl ? (
             <a
-              href={pay.vodafoneUrl || `tel:${pay.vodafonePhone}`}
+              href={pay.vodafoneUrl}
+              target="_blank"
+              rel="noopener noreferrer"
               className="inline-flex items-center justify-center rounded-full bg-[#E60000] px-5 py-3 text-sm font-bold text-white"
             >
               فودافون كاش
-              {pay.vodafonePhone ? ` (${pay.vodafonePhone})` : ""}
             </a>
           ) : null}
         </div>
 
+        {pay.vodafoneUrl ? (
+          <div className="rounded-2xl bg-white p-4 text-center shadow-sm">
+            <p className="text-sm font-bold text-zinc-800">أو امسح QR فودافون كاش</p>
+            <p className="mt-1 text-xs text-zinc-500">محمد محمود عبدالعليم عزب</p>
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img
+              src="/payments/vodafone-cash-qr.png"
+              alt="رمز فودافون كاش"
+              className="mx-auto mt-3 h-auto w-full max-w-[240px]"
+            />
+          </div>
+        ) : null}
+
         <p className="text-xs leading-6 text-zinc-600">
-          بعد التحويل، الإدارة تؤكد استلام العربون من لوحة التحكم وتُخصم الكمية من الحملة. اكتب رقم الموبايل أو رقم
-          الحجز في ملاحظة التحويل إن أمكن.
+          اضغط الزر لفتح الدفع على جهازك، أو امسح QR فودافون. بعد التحويل انتظر تأكيد الإدارة — الكمية تُخصم بعد
+          الموافقة. اكتب رقم الموبايل أو رقم الحجز في ملاحظة التحويل إن أمكن.
         </p>
       </div>
     );

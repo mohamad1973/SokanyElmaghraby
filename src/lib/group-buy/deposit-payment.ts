@@ -1,30 +1,20 @@
 /** Storefront group-buy deposit payment targets (env-configurable). */
 
-function digitsOnly(value: string) {
-  return value.replace(/\D/g, "");
-}
+const DEFAULT_INSTAPAY_URL = "https://ipn.eg/S/mohamad.m.a/instapay/5nQRYI";
+const DEFAULT_VODAFONE_CASH_URL = "http://vf.eg/vfcash?id=mt&qrId=eAAhBT";
 
 export function getGroupBuyDepositPaymentMethods() {
-  const instapayPhone =
-    digitsOnly(process.env.GB_INSTAPAY_PHONE || process.env.NEXT_PUBLIC_GB_INSTAPAY_PHONE || "01000260262") ||
-    "";
-  const vodafonePhone =
-    digitsOnly(
-      process.env.GB_VODAFONE_CASH_PHONE || process.env.NEXT_PUBLIC_GB_VODAFONE_CASH_PHONE || "01037333490",
-    ) || "";
-
   const instapayUrl =
     (process.env.GB_INSTAPAY_URL || process.env.NEXT_PUBLIC_GB_INSTAPAY_URL || "").trim() ||
-    (instapayPhone ? `https://ipn.eg/S/${instapayPhone}` : "");
+    DEFAULT_INSTAPAY_URL;
 
   const vodafoneUrl =
     (process.env.GB_VODAFONE_CASH_URL || process.env.NEXT_PUBLIC_GB_VODAFONE_CASH_URL || "").trim() ||
-    (vodafonePhone ? `tel:${vodafonePhone}` : "");
+    DEFAULT_VODAFONE_CASH_URL;
 
   return {
-    instapayPhone: instapayPhone || null,
+    // URLs only — do not expose phone numbers in the customer pay UI.
     instapayUrl: instapayUrl || null,
-    vodafonePhone: vodafonePhone || null,
     vodafoneUrl: vodafoneUrl || null,
   };
 }

@@ -310,7 +310,7 @@
 - **تجميد v001 قبل الدمج:** [`C:\Users\mm\SokanyElmaghraby\v001-archives`](../../v001-archives) — تاج `v001-sokany` / `v001-tooliano` + ZIP + mirrors + `RESTORE_AR.txt`
 - **فيندور / شراء جماعي (فكرة توليانو على فرونت سوكاني):** `/vendor/register`، `/campaign/offer/[id]`، `/admin/group-buy` — Woo يبقى `sokany-eg.com`؛ الدومين المستهدف `tooliano.com`
 - **تشغيل الشراء الجماعي:** جداول `Gb*` على Hostinger + `DATABASE_URL`/`CRON_SECRET` على Vercel. مسار التحقق: تسجيل فيندور → موافقة من `/admin/group-buy` → ظهور على الرئيسية → حجز (`PENDING_PAYMENT` بدون خصم كمية) → دفع عربون إنستا/فودافون → تأكيد الأدمن من `/admin/group-buy` يخصم الكمية (`RESERVED_COD`). سكربت فحص الجداول: `node scripts/ensure-group-buy-tables.cjs`
-- **عربون الشراء الجماعي (env على Vercel):** `GB_INSTAPAY_URL` أو `GB_INSTAPAY_PHONE`؛ `GB_VODAFONE_CASH_PHONE` و/أو `GB_VODAFONE_CASH_URL` (هناك أيضًا بدائل `NEXT_PUBLIC_GB_*`). التأكيد: `POST /api/admin/group-buy/orders/[id]/confirm-deposit` والإلغاء: `.../cancel`.
+- **عربون الشراء الجماعي (env على Vercel):** `GB_INSTAPAY_URL` (افتراضي رابط mohamad.m.a) و`GB_VODAFONE_CASH_URL` (افتراضي vf.eg QR). الأزرار تفتح الرابط بدون إظهاره؛ QR فودافون في `/payments/vodafone-cash-qr.png`. تأكيد الأدمن من `/admin/group-buy`: `POST .../confirm-deposit` يخصم الكمية؛ `.../cancel` يلغي بدون خصم.
 - **التعبئة:** `npm run pack:final` → ينتج `final/app` (`node server.js`). المجلد `final/app` مستثنى من Git لكبر حجمه؛ أعد التعبئة محليًا قبل الرفع.
 - **البناء:** `next.config.ts` يستخدم `output: "standalone"`.
 

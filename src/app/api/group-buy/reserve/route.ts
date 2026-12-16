@@ -148,9 +148,7 @@ export async function POST(request: Request) {
     lineTotal,
     orderNote: noteWithBuyer || null,
     instapayUrl: pay.instapayUrl,
-    instapayPhone: pay.instapayPhone,
     vodafoneUrl: pay.vodafoneUrl,
-    vodafonePhone: pay.vodafonePhone,
     message: "تم تسجيل الحجز. ادفع العربون الآن عبر إنستا باي أو فودافون كاش، ثم سنؤكد الكمية بعد استلام الدفع.",
   });
 }
