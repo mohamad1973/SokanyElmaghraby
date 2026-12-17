@@ -54,6 +54,15 @@ function isAdminApiPath(pathname: string) {
   return pathname.startsWith("/api/admin");
 }
 
+function isPublicAdminForgotPasswordPath(pathname: string) {
+  return (
+    pathname === "/api/admin/forgot-password/request" ||
+    pathname === "/api/admin/forgot-password/confirm" ||
+    pathname.startsWith("/api/admin/forgot-password/request/") ||
+    pathname.startsWith("/api/admin/forgot-password/confirm/")
+  );
+}
+
 function applyLocaleCookie(response: NextResponse, locale: AppLocale) {
   response.cookies.set(LOCALE_COOKIE, locale, {
     path: "/",
@@ -199,6 +208,10 @@ export async function middleware(req: NextRequest) {
   }
 
   if (isAdminApiPath(pathname)) {
+    if (isPublicAdminForgotPasswordPath(pathname)) {
+      return nextWithLocale(req, "ar");
+    }
+
     const token = await getToken({ req, secret });
     const role = token?.role as "admin" | "driver" | "cs" | undefined;
 
