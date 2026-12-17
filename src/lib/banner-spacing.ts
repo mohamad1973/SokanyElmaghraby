@@ -34,7 +34,7 @@ export function mergeBannerSpacing(value: unknown, overrides?: Partial<BannerSpa
     spacingBottom: clamp(typeof spacing.spacingBottom === "number" ? spacing.spacingBottom : base.spacingBottom, 0, 200),
     paddingLeft: clamp(typeof spacing.paddingLeft === "number" ? spacing.paddingLeft : base.paddingLeft, 0, 200),
     paddingRight: clamp(typeof spacing.paddingRight === "number" ? spacing.paddingRight : base.paddingRight, 0, 200),
-    gapToContent: clamp(typeof spacing.gapToContent === "number" ? spacing.gapToContent : base.gapToContent, 0, 120),
+    gapToContent: clamp(typeof spacing.gapToContent === "number" ? spacing.gapToContent : base.gapToContent, -80, 120),
   };
 }
 

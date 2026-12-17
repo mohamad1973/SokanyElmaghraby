@@ -325,7 +325,8 @@ function BannerSpacingFields({
         <div>
           <h3 className="text-base font-bold text-zinc-950">{label}</h3>
           <p className="mt-1 text-sm leading-6 text-zinc-500">
-            تحكم في صعود وهبوط البنر وأبعاده يميناً ويساراً عن حافة الصفحة.
+            تحكم في صعود وهبوط البنر وأبعاده يميناً ويساراً عن حافة الصفحة. القيمة السالبة في «المسافة بين
+            البنر والمحتوى التالي» تقرّب البنر من السكشن اللي بعده.
           </p>
         </div>
       ) : null}
@@ -334,7 +335,7 @@ function BannerSpacingFields({
           <Field key={field.key} label={field.label}>
             <input
               type="number"
-              min={0}
+              min={field.key === "gapToContent" ? -80 : 0}
               max={field.key === "gapToContent" ? 120 : 200}
               value={spacing[field.key]}
               onChange={(event) =>
