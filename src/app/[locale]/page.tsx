@@ -289,11 +289,12 @@ export default async function Home({ params }: { params: Promise<{ locale: strin
       const desktopBannerImage = section.desktopImage || section.tabletImage || section.mobileImage;
       const mobileBannerImage = section.mobileImage || section.tabletImage || section.desktopImage;
       const hasBannerImage = Boolean(desktopBannerImage || mobileBannerImage);
+      const compactBannerSection = Boolean(section.showMainBanner && hasBannerImage);
 
       homeSections.push({
         id: getCustomSectionOrderId(section.id),
         node: (
-          <section className="py-16">
+          <section className={compactBannerSection ? "py-4" : "py-16"}>
               <div className={getSectionContainerClass(settings, getCustomSectionOrderId(section.id))}>
                 {section.showMainBanner ? (
                   hasBannerImage ? (
