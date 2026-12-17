@@ -49,12 +49,16 @@ export default async function GroupBuyOfferPage({ params }: Props) {
   return (
     <div className="py-12" dir="rtl">
       <div className="mx-auto grid max-w-6xl gap-8 px-4 sm:px-6 lg:grid-cols-2 lg:px-8">
-        <div className="overflow-hidden rounded-[2.5rem] bg-zinc-100">
+        <div className="relative aspect-square w-full overflow-hidden rounded-[2.5rem] bg-zinc-100">
           {offer.productImageUrl ? (
             // eslint-disable-next-line @next/next/no-img-element
-            <img src={offer.productImageUrl} alt={offer.productName} className="h-full w-full object-cover" />
+            <img
+              src={offer.productImageUrl}
+              alt={offer.productName}
+              className="absolute inset-0 h-full w-full object-contain p-4"
+            />
           ) : (
-            <div className="flex min-h-[320px] items-center justify-center text-zinc-400">بدون صورة</div>
+            <div className="flex h-full items-center justify-center text-zinc-400">بدون صورة</div>
           )}
         </div>
 

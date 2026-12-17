@@ -31,6 +31,12 @@ const navItemKeys = [
   { href: "/admin/dispatch/reports", key: "dispatchReports" as const },
 ];
 
+/** Trial admin palette: navy 60% / grey 30% / neon green 10%. */
+const adminAccent = "#3DFF8B";
+const adminNavy = "#0B1220";
+const adminPanel = "#1E293B";
+const adminMuted = "#94A3B8";
+
 export function AdminShell({ children }: { children: ReactNode }) {
   const pathname = usePathname();
   const locale = useLocale();
@@ -55,11 +61,16 @@ export function AdminShell({ children }: { children: ReactNode }) {
   }
 
   return (
-    <div className="min-h-screen bg-[#f0f0f1] text-[#1d2327]" dir="ltr">
-      <aside className="fixed inset-y-0 left-0 z-40 hidden w-56 flex-col bg-[#1d2327] text-white lg:flex">
+    <div className="min-h-screen text-white" style={{ backgroundColor: adminNavy }} dir="ltr">
+      <aside
+        className="fixed inset-y-0 left-0 z-40 hidden w-56 flex-col border-r border-white/10 lg:flex"
+        style={{ backgroundColor: adminNavy }}
+      >
         <div className="shrink-0 border-b border-white/10 px-4 py-4">
-          <p className="text-lg font-bold">{t("brand")}</p>
-          <p className="text-xs text-zinc-400">{t("brandSub")}</p>
+          <p className="text-lg font-bold text-white">{t("brand")}</p>
+          <p className="text-xs" style={{ color: adminMuted }}>
+            {t("brandSub")}
+          </p>
           <label className="mt-3 block">
             <span className="sr-only">{t("navSearch")}</span>
             <input
@@ -67,13 +78,22 @@ export function AdminShell({ children }: { children: ReactNode }) {
               value={navQuery}
               onChange={(event) => setNavQuery(event.target.value)}
               placeholder={t("navSearch")}
-              className="w-full rounded-md border border-white/15 bg-white/5 px-3 py-2 text-xs text-white outline-none placeholder:text-zinc-500 focus:border-brand-gold"
+              className="w-full rounded-md border border-white/15 bg-white/5 px-3 py-2 text-xs text-white outline-none placeholder:text-slate-500"
+              style={{ ["--tw-ring-color" as string]: adminAccent }}
+              onFocus={(event) => {
+                event.currentTarget.style.borderColor = adminAccent;
+              }}
+              onBlur={(event) => {
+                event.currentTarget.style.borderColor = "rgba(255,255,255,0.15)";
+              }}
             />
           </label>
         </div>
         <nav className="min-h-0 flex-1 space-y-1 overflow-y-auto p-3 text-sm">
           {filteredNav.length === 0 ? (
-            <p className="px-3 py-2 text-xs text-zinc-500">{t("navSearchEmpty")}</p>
+            <p className="px-3 py-2 text-xs" style={{ color: adminMuted }}>
+              {t("navSearchEmpty")}
+            </p>
           ) : (
             filteredNav.map((item) => {
               const isActive =
@@ -83,9 +103,10 @@ export function AdminShell({ children }: { children: ReactNode }) {
                 <Link
                   key={item.href}
                   href={item.href}
-                  className={`block rounded-md px-3 py-2 transition ${
-                    isActive ? "bg-brand-gold text-black" : "text-zinc-200 hover:bg-white/10"
+                  className={`block rounded-md px-3 py-2 font-medium transition ${
+                    isActive ? "text-black" : "text-slate-200 hover:bg-white/10"
                   }`}
+                  style={isActive ? { backgroundColor: adminAccent } : undefined}
                 >
                   {t(`nav.${item.key}`)}
                 </Link>
@@ -96,10 +117,15 @@ export function AdminShell({ children }: { children: ReactNode }) {
       </aside>
 
       <div className="lg:pl-56">
-        <header className="sticky top-0 z-50 flex min-h-20 items-center justify-between overflow-visible border-b border-black/10 bg-white px-4 py-3 shadow-sm">
+        <header
+          className="sticky top-0 z-50 flex min-h-20 items-center justify-between overflow-visible border-b border-white/10 px-4 py-3 shadow-sm"
+          style={{ backgroundColor: adminPanel }}
+        >
           <div className="min-w-0">
-            <p className="text-sm font-bold">{t("headerTitle")}</p>
-            <p className="text-xs text-zinc-500">{t("headerSub")}</p>
+            <p className="text-sm font-bold text-white">{t("headerTitle")}</p>
+            <p className="text-xs" style={{ color: adminMuted }}>
+              {t("headerSub")}
+            </p>
           </div>
           <div className="flex shrink-0 items-center gap-3 overflow-visible">
             <div className="shrink-0 overflow-visible">
@@ -109,14 +135,14 @@ export function AdminShell({ children }: { children: ReactNode }) {
             <button
               type="button"
               onClick={() => signOut({ callbackUrl: locale === "en" ? "/en/admin/login" : "/admin/login" })}
-              className="rounded-md border border-black/10 px-3 py-2 text-xs font-bold text-zinc-700 transition hover:bg-zinc-50"
+              className="rounded-md border border-white/15 px-3 py-2 text-xs font-bold text-white transition hover:bg-white/10"
             >
               {t("logout")}
             </button>
           </div>
         </header>
 
-        <main className="p-4 lg:p-8" dir={dir}>
+        <main className="p-4 lg:p-8" dir={dir} style={{ backgroundColor: adminNavy }}>
           {children}
         </main>
       </div>
