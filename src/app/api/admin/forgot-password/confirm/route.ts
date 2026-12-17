@@ -35,15 +35,19 @@ export async function POST(request: Request) {
     return NextResponse.json({ message: "الموبايل والكود وكلمة المرور الجديدة مطلوبين." }, { status: 400 });
   }
 
+  if (password.length < 8) {
+    return NextResponse.json({ message: "كلمة المرور الجديدة لازم 8 حروف على الأقل." }, { status: 400 });
+  }
+
   if (!recoveryPhone || !phonesMatchForAdminRecovery(phone, recoveryPhone)) {
     return NextResponse.json({ message: "تعذر التحقق. تأكد من الرقم والكود." }, { status: 400 });
   }
 
   try {
-    await verifyOtp(recoveryPhone, otp, "reset_password");
-  } catch (error) {
+    await verifyOtp(recoveryPhone, otp, "admin_reset");
+  } catch {
     return NextResponse.json(
-      { message: error instanceof Error ? error.message : "كود التحقق غير صحيح أو منتهي." },
+      { message: "كود التحقق غير صحيح أو منتهي. اطلب كود جديد وحاول مرة أخرى." },
       { status: 400 },
     );
   }
@@ -51,7 +55,10 @@ export async function POST(request: Request) {
   try {
     const result = await forceSetStoreAdminPassword(password);
     if (!result.ok) {
-      return NextResponse.json({ message: result.message }, { status: 400 });
+      return NextResponse.json(
+        { message: result.message || "تعذر حفظ كلمة المرور الجديدة." },
+        { status: 400 },
+      );
     }
 
     return NextResponse.json({
@@ -59,10 +66,7 @@ export async function POST(request: Request) {
       username: result.username,
       message: "تم تغيير كلمة مرور الأدمن بنجاح.",
     });
-  } catch (error) {
-    return NextResponse.json(
-      { message: error instanceof Error ? error.message : "تعذر إعادة تعيين كلمة المرور." },
-      { status: 500 },
-    );
+  } catch {
+    return NextResponse.json({ message: "تعذر حفظ كلمة المرور الجديدة. حاول مرة أخرى." }, { status: 500 });
   }
 }

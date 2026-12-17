@@ -45,12 +45,9 @@ export async function POST(request: Request) {
   }
 
   try {
-    const result = await requestOtp(recoveryPhone, "reset_password");
+    const result = await requestOtp(recoveryPhone, "admin_reset");
     if (!result.ok) {
-      return NextResponse.json(
-        { message: result.message || "تعذر إرسال كود التحقق." },
-        { status: 502 },
-      );
+      return NextResponse.json({ message: "تعذر إرسال كود التحقق. حاول مرة أخرى بعد قليل." }, { status: 502 });
     }
 
     return NextResponse.json({
@@ -62,10 +59,7 @@ export async function POST(request: Request) {
       expiresInMinutes: result.expiresInMinutes,
       testMode: result.testMode,
     });
-  } catch (error) {
-    return NextResponse.json(
-      { message: error instanceof Error ? error.message : "تعذر إرسال كود التحقق." },
-      { status: 500 },
-    );
+  } catch {
+    return NextResponse.json({ message: "تعذر إرسال كود التحقق. حاول مرة أخرى بعد قليل." }, { status: 500 });
   }
 }

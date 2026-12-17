@@ -4,7 +4,7 @@ import { normalizeWhatsAppPhone } from "./whatsapp-link";
 
 const siteUrl = process.env.WOOCOMMERCE_STORE_URL || "https://sokany-eg.com";
 
-export type OtpPurpose = "login" | "reset_password" | "register";
+export type OtpPurpose = "login" | "reset_password" | "register" | "admin_reset";
 
 type OtpRequestResponse = {
   ok?: boolean;
