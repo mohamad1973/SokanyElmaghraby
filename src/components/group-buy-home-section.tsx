@@ -62,7 +62,7 @@ export async function GroupBuyHomeSection({
           </Link>
         </div>
       ) : (
-        <div className="mt-8 grid gap-5 sm:grid-cols-1 lg:grid-cols-2">
+        <div className="mt-8 grid gap-5 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
           {items.map((item) => (
             <GroupBuyOpportunityCard key={item.id} item={item} />
           ))}

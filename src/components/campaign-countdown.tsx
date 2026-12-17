@@ -16,7 +16,26 @@ function splitRemaining(ms: number) {
   return { days, hours, minutes, seconds, expired: false as const };
 }
 
-function TimeBox({ value, label }: { value: number; label: string }) {
+function TimeBox({
+  value,
+  label,
+  soft,
+}: {
+  value: number;
+  label: string;
+  soft?: boolean;
+}) {
+  if (soft) {
+    return (
+      <div className="flex min-w-0 flex-1 flex-col items-center rounded-lg border border-[#E5E7EB] bg-[#F3F4F6] px-1 py-1.5 text-center">
+        <span className="text-sm font-extrabold tabular-nums text-[#111827]" dir="ltr">
+          {String(value).padStart(2, "0")}
+        </span>
+        <span className="mt-0.5 text-[9px] font-bold text-[#6B7280]">{label}</span>
+      </div>
+    );
+  }
+
   return (
     <div className="flex min-w-[2.75rem] flex-1 flex-col items-center rounded-xl bg-zinc-950 px-1.5 py-2 text-center shadow-sm sm:min-w-[3.25rem] sm:px-2">
       <span className="text-base font-extrabold tabular-nums text-brand-gold sm:text-xl" dir="ltr">
@@ -31,10 +50,12 @@ export function CampaignCountdown({
   endsAt,
   className = "",
   compact = false,
+  variant = "dark",
 }: {
   endsAt: string | null | undefined;
   className?: string;
   compact?: boolean;
+  variant?: "dark" | "soft";
 }) {
   const endMs = endsAt ? new Date(endsAt).getTime() : NaN;
   const [now, setNow] = useState(() => Date.now());
@@ -53,19 +74,40 @@ export function CampaignCountdown({
   }
 
   const parts = splitRemaining(endMs - now);
+  const soft = variant === "soft";
 
   if (parts.expired) {
     return (
-      <p className={`rounded-md bg-zinc-950 px-2 py-1 text-sm font-bold text-rose-400 ${className}`} dir="rtl">
+      <p
+        className={`rounded-md px-2 py-1 text-sm font-bold ${
+          soft ? "bg-[#FEE2E2] text-[#DC2626]" : "bg-zinc-950 text-rose-400"
+        } ${className}`}
+        dir="rtl"
+      >
         انتهى الوقت
       </p>
+    );
+  }
+
+  if (soft) {
+    return (
+      <div className={className} dir="rtl">
+        <div className="flex flex-nowrap items-center gap-1.5">
+          <p className="shrink-0 text-[11px] font-bold text-[#4B5563]">ينتهي العرض خلال :</p>
+          <div className="flex min-w-0 flex-1 flex-nowrap gap-1" dir="ltr">
+            <TimeBox value={parts.days} label="يوم" soft />
+            <TimeBox value={parts.hours} label="ساعة" soft />
+            <TimeBox value={parts.minutes} label="دقيقة" soft />
+            <TimeBox value={parts.seconds} label="ثانية" soft />
+          </div>
+        </div>
+      </div>
     );
   }
 
   return (
     <div className={className} dir="rtl">
       <p className={`mb-1.5 font-bold text-zinc-700 ${compact ? "text-[11px]" : "text-xs"}`}>الوقت المتبقي</p>
-      {/* LTR so visual order is: days (left) → hours → minutes → seconds (right) */}
       <div className={`flex gap-1.5 ${compact ? "gap-1" : "gap-2"}`} dir="ltr">
         <TimeBox value={parts.days} label="يوم" />
         <TimeBox value={parts.hours} label="ساعة" />

@@ -21,15 +21,37 @@ export function CampaignQtyMeter({
   target,
   compact = false,
   className = "",
+  variant = "boxes",
 }: {
   reserved: number;
   target: number;
   compact?: boolean;
   className?: string;
+  variant?: "boxes" | "progress";
 }) {
   const safeTarget = Math.max(1, target);
   const safeReserved = Math.max(0, reserved);
   const remaining = Math.max(0, safeTarget - safeReserved);
+  const progressPercent = Math.min(100, Math.round((safeReserved / safeTarget) * 100));
+
+  if (variant === "progress") {
+    return (
+      <div className={className} dir="rtl">
+        <div className="mb-1.5 flex items-center justify-between gap-2 text-[11px] font-bold text-[#4B5563]">
+          <span>تم حجز {safeReserved} قطع</span>
+          <span>
+            متبقي {remaining} من {safeTarget}
+          </span>
+        </div>
+        <div className="h-2 overflow-hidden rounded-full bg-[#F3F4F6]">
+          <div
+            className="h-full rounded-full bg-[#A3E635] transition-[width]"
+            style={{ width: `${progressPercent}%` }}
+          />
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className={className} dir="rtl">

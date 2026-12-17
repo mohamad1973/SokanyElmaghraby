@@ -3,6 +3,45 @@ import { CampaignQtyMeter } from "@/components/campaign-qty-meter";
 import type { GroupBuyOpportunity } from "@/lib/group-buy/opportunities";
 import { Link } from "@/i18n/navigation";
 
+function ShieldIcon() {
+  return (
+    <svg
+      viewBox="0 0 20 20"
+      fill="currentColor"
+      className="h-3.5 w-3.5 shrink-0"
+      aria-hidden
+    >
+      <path
+        fillRule="evenodd"
+        d="M10 1.5l6.5 2.5v5.2c0 3.9-2.6 7.5-6.5 8.8-3.9-1.3-6.5-4.9-6.5-8.8V4L10 1.5zm0 2.2L5.5 5.3v3.9c0 2.9 1.9 5.6 4.5 6.7 2.6-1.1 4.5-3.8 4.5-6.7V5.3L10 3.7z"
+        clipRule="evenodd"
+      />
+    </svg>
+  );
+}
+
+function InfoIcon() {
+  return (
+    <svg
+      viewBox="0 0 20 20"
+      fill="currentColor"
+      className="mt-0.5 h-3.5 w-3.5 shrink-0"
+      aria-hidden
+    >
+      <path
+        fillRule="evenodd"
+        d="M10 18a8 8 0 100-16 8 8 0 000 16zm-.75-4.75a.75.75 0 011.5 0v.01a.75.75 0 01-1.5 0V13.25zM10 5.5a.75.75 0 00-.75.75v4a.75.75 0 001.5 0v-4A.75.75 0 0010 5.5z"
+        clipRule="evenodd"
+      />
+    </svg>
+  );
+}
+
+function formatMoney(value: number | null | undefined) {
+  if (value == null || !Number.isFinite(value)) return "—";
+  return value.toLocaleString("ar-EG", { maximumFractionDigits: 2 });
+}
+
 export function GroupBuyOpportunityCard({ item }: { item: GroupBuyOpportunity }) {
   const discountPercent =
     item.suggestedRetailPrice &&
@@ -16,66 +55,78 @@ export function GroupBuyOpportunityCard({ item }: { item: GroupBuyOpportunity })
   return (
     <Link
       href={`/campaign/offer/${item.id}`}
-      className="grid grid-cols-2 overflow-hidden rounded-[1.75rem] bg-white shadow-sm transition hover:-translate-y-0.5"
+      className="flex flex-col overflow-hidden rounded-2xl border border-[#EAEAEA] bg-white transition hover:shadow-md"
       dir="rtl"
     >
-      {/* Right (RTL start): image + name + defect */}
-      <div className="flex min-w-0 flex-col">
-        <div className="relative aspect-square bg-zinc-100">
-          {item.productImageUrl ? (
-            // eslint-disable-next-line @next/next/no-img-element
-            <img
-              src={item.productImageUrl}
-              alt={item.productName}
-              className="h-full w-full object-cover"
-            />
+      <div className="relative aspect-[4/3] bg-[#F8F9FA]">
+        {item.productImageUrl ? (
+          // eslint-disable-next-line @next/next/no-img-element
+          <img
+            src={item.productImageUrl}
+            alt={item.productName}
+            className="h-full w-full object-cover"
+          />
+        ) : null}
+        <div className="absolute start-2 top-2 flex flex-wrap gap-1.5">
+          {discountPercent ? (
+            <span className="rounded-full bg-[#FEE2E2] px-2.5 py-1 text-[11px] font-bold text-[#DC2626]">
+              خصم {discountPercent}%
+            </span>
           ) : null}
-          <div className="absolute start-2 top-2 flex flex-wrap gap-1">
-            {item.isOutletLot ? (
-              <span className="rounded-full bg-amber-500 px-2 py-0.5 text-[10px] font-bold text-white">
-                أوتليت
-              </span>
-            ) : (
-              <span className="rounded-full bg-zinc-950 px-2 py-0.5 text-[10px] font-bold text-brand-gold">
-                شراء جماعي
-              </span>
-            )}
-            {discountPercent ? (
-              <span className="rounded-full bg-rose-600 px-2 py-0.5 text-[10px] font-bold text-white">
-                خصم {discountPercent}%
-              </span>
-            ) : null}
-          </div>
-        </div>
-        <div className="space-y-1.5 p-3">
-          <h3 className="line-clamp-2 text-sm font-bold text-zinc-950">{item.productName}</h3>
-          {item.outletDefect ? (
-            <p className="line-clamp-2 text-xs leading-5 text-amber-800">العيب: {item.outletDefect}</p>
-          ) : (
-            <p className="line-clamp-1 text-xs text-zinc-500">{item.vendorCompanyName}</p>
-          )}
-          {item.warrantyMonths ? (
-            <p className="inline-flex rounded-md bg-zinc-950 px-2 py-0.5 text-[10px] font-bold text-brand-gold">
-              ضمان أوتليت {item.warrantyMonths} شهر
-            </p>
+          {item.isOutletLot ? (
+            <span className="rounded-full bg-amber-100 px-2.5 py-1 text-[11px] font-bold text-amber-800">
+              أوتليت
+            </span>
           ) : null}
+          <span className="rounded-full bg-[#ECFCCB] px-2.5 py-1 text-[11px] font-bold text-[#4D7C0F]">
+            شراء جماعي
+          </span>
         </div>
       </div>
 
-      {/* Left: price + qty + countdown */}
-      <div className="flex min-w-0 flex-col justify-center gap-2 border-s border-black/5 p-3">
-        <div>
-          <p className="text-base font-bold text-zinc-950">{item.suggestedGroupPrice ?? "-"} ج.م</p>
-          {item.suggestedRetailPrice ? (
-            <p className="text-xs text-zinc-400 line-through">{item.suggestedRetailPrice} ج.م</p>
-          ) : null}
-        </div>
+      <div className="flex flex-1 flex-col gap-3 p-4">
+        <h3 className="min-h-[2.5rem] text-sm font-bold leading-5 text-[#111827] line-clamp-2">
+          {item.productName}
+        </h3>
+
+        {item.outletDefect ? (
+          <div className="flex gap-1.5 rounded-lg bg-[#FFFBEB] px-2.5 py-2 text-[11px] leading-5 text-[#B45309]">
+            <InfoIcon />
+            <p className="min-w-0">ملاحظة أوتليت: {item.outletDefect}</p>
+          </div>
+        ) : (
+          <p className="text-xs text-[#6B7280]">{item.vendorCompanyName}</p>
+        )}
+
+        {item.warrantyMonths ? (
+          <p className="inline-flex items-center gap-1 text-xs font-bold text-[#6B7280]">
+            <ShieldIcon />
+            ضمان أوتليت {item.warrantyMonths} شهور
+          </p>
+        ) : null}
+
         <CampaignQtyMeter
           reserved={item.reservedQuantity}
           target={item.suggestedQuantity}
-          compact
+          variant="progress"
         />
-        <CampaignCountdown endsAt={item.campaignEndsAt} compact />
+
+        <div className="flex flex-wrap items-baseline gap-2">
+          <p className="text-lg font-extrabold text-[#111827]">
+            {formatMoney(item.suggestedGroupPrice)} ج.م
+          </p>
+          {item.suggestedRetailPrice ? (
+            <p className="text-sm text-[#9CA3AF] line-through">
+              {formatMoney(item.suggestedRetailPrice)} ج.م
+            </p>
+          ) : null}
+        </div>
+
+        <CampaignCountdown endsAt={item.campaignEndsAt} variant="soft" />
+
+        <span className="mt-auto inline-flex w-full items-center justify-center rounded-xl bg-[#A3E635] px-4 py-3 text-sm font-extrabold text-[#1A2E05]">
+          انضم للشراء الجماعي
+        </span>
       </div>
     </Link>
   );
