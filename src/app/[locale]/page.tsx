@@ -294,46 +294,53 @@ export default async function Home({ params }: { params: Promise<{ locale: strin
           <section className="py-16">
               <div className={getSectionContainerClass(settings, getCustomSectionOrderId(section.id))}>
                 {section.showMainBanner ? (
-                  <Link
-                    href={section.linkUrl || "/shop"}
-                    className="relative block min-h-[320px] overflow-hidden rounded-2xl p-8 shadow-sm lg:min-h-[420px] lg:p-12"
-                    style={{
-                      backgroundColor: section.backgroundColor,
-                      color: section.textColor,
-                      ...bannerSpacingStyle(section.mainBannerSpacing, { useGapToContent: true }),
-                    }}
-                  >
-                    {backgroundImage ? (
+                  backgroundImage ? (
+                    <Link
+                      href={section.linkUrl || "/shop"}
+                      className="relative block overflow-hidden rounded-2xl shadow-sm"
+                      style={bannerSpacingStyle(section.mainBannerSpacing, { useGapToContent: true })}
+                    >
                       <Image
                         src={backgroundImage}
                         alt={section.title}
-                        fill
+                        width={1024}
+                        height={320}
                         sizes="100vw"
-                        className="object-cover"
+                        className="h-auto w-full"
                         unoptimized
                       />
-                    ) : null}
-                    <div className="absolute inset-0 bg-black/25" />
-                    <div className="relative z-10 flex min-h-[260px] max-w-3xl flex-col justify-center lg:min-h-[360px]">
-                      <h2
-                        className="font-bold leading-tight"
-                        style={{
-                          fontSize: `clamp(${section.fontSizeMobile}px, 5vw, ${section.fontSizeDesktop}px)`,
-                        }}
-                      >
-                        <VisualEditableText textKey={`customSection.${section.id}.mainBannerTitle`}>
-                          {section.title}
-                        </VisualEditableText>
-                      </h2>
-                      {section.text ? (
-                        <p className="mt-5 max-w-2xl leading-8">
-                          <VisualEditableText textKey={`customSection.${section.id}.text`}>
-                            {section.text}
+                    </Link>
+                  ) : (
+                    <Link
+                      href={section.linkUrl || "/shop"}
+                      className="relative block min-h-[320px] overflow-hidden rounded-2xl p-8 shadow-sm lg:min-h-[420px] lg:p-12"
+                      style={{
+                        backgroundColor: section.backgroundColor,
+                        color: section.textColor,
+                        ...bannerSpacingStyle(section.mainBannerSpacing, { useGapToContent: true }),
+                      }}
+                    >
+                      <div className="relative z-10 flex min-h-[260px] max-w-3xl flex-col justify-center lg:min-h-[360px]">
+                        <h2
+                          className="font-bold leading-tight"
+                          style={{
+                            fontSize: `clamp(${section.fontSizeMobile}px, 5vw, ${section.fontSizeDesktop}px)`,
+                          }}
+                        >
+                          <VisualEditableText textKey={`customSection.${section.id}.mainBannerTitle`}>
+                            {section.title}
                           </VisualEditableText>
-                        </p>
-                      ) : null}
-                    </div>
-                  </Link>
+                        </h2>
+                        {section.text ? (
+                          <p className="mt-5 max-w-2xl leading-8">
+                            <VisualEditableText textKey={`customSection.${section.id}.text`}>
+                              {section.text}
+                            </VisualEditableText>
+                          </p>
+                        ) : null}
+                      </div>
+                    </Link>
+                  )
                 ) : null}
 
                 {sectionProducts.length ? <CustomProductSection section={section} products={sectionProducts} /> : null}
@@ -354,16 +361,17 @@ export default async function Home({ params }: { params: Promise<{ locale: strin
           (settings.sections.customBanner.desktopImage || settings.sections.customBanner.mobileImage) ? (
             <Link
               href={settings.sections.customBanner.ctaUrl}
-              className="relative block min-h-[260px] overflow-hidden rounded-[2.5rem] bg-zinc-950"
+              className="relative block overflow-hidden rounded-[2.5rem]"
               style={bannerSpacingStyle(settings.sections.customBanner.spacing, { useGapToContent: true })}
             >
               {settings.sections.customBanner.desktopImage ? (
                 <Image
                   src={settings.sections.customBanner.desktopImage}
                   alt={settings.sections.customBanner.title}
-                  fill
+                  width={1024}
+                  height={320}
                   sizes="100vw"
-                  className="hidden object-cover md:block"
+                  className="hidden h-auto w-full md:block"
                   unoptimized
                 />
               ) : null}
@@ -371,9 +379,20 @@ export default async function Home({ params }: { params: Promise<{ locale: strin
                 <Image
                   src={settings.sections.customBanner.mobileImage}
                   alt={settings.sections.customBanner.title}
-                  fill
+                  width={1024}
+                  height={320}
                   sizes="100vw"
-                  className="object-cover md:hidden"
+                  className={`h-auto w-full ${settings.sections.customBanner.desktopImage ? "md:hidden" : ""}`}
+                  unoptimized
+                />
+              ) : settings.sections.customBanner.desktopImage ? (
+                <Image
+                  src={settings.sections.customBanner.desktopImage}
+                  alt={settings.sections.customBanner.title}
+                  width={1024}
+                  height={320}
+                  sizes="100vw"
+                  className="h-auto w-full md:hidden"
                   unoptimized
                 />
               ) : null}
