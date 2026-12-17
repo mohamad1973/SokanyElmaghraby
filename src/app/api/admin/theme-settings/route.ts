@@ -1,22 +1,10 @@
-import { getServerSession } from "next-auth";
 import { NextResponse } from "next/server";
 
-import { authOptions } from "@/lib/auth";
+import { requireAdminSession } from "@/lib/session-guards";
 import { getThemeSettings, updateThemeSettings, type ThemeSettings } from "@/lib/theme-settings";
 
-async function requireSession() {
-  const session = await getServerSession(authOptions);
-  const adminEmail = process.env.ADMIN_EMAIL || "admin@sokany-eg.com";
-
-  if (!session?.user?.email || session.user.email !== adminEmail) {
-    return false;
-  }
-
-  return true;
-}
-
 export async function GET() {
-  if (!(await requireSession())) {
+  if (!(await requireAdminSession())) {
     return NextResponse.json({ message: "Unauthorized" }, { status: 401 });
   }
 
@@ -24,7 +12,7 @@ export async function GET() {
 }
 
 export async function POST(request: Request) {
-  if (!(await requireSession())) {
+  if (!(await requireAdminSession())) {
     return NextResponse.json({ message: "Unauthorized" }, { status: 401 });
   }
 
@@ -44,4 +32,3 @@ export async function POST(request: Request) {
     );
   }
 }
-
