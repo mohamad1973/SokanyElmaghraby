@@ -202,11 +202,7 @@ export async function middleware(req: NextRequest) {
     const token = await getToken({ req, secret });
     const role = token?.role as "admin" | "driver" | "cs" | undefined;
 
-    if (!token) {
-      return NextResponse.json({ message: "Unauthorized" }, { status: 401 });
-    }
-
-    if (role && role !== "admin") {
+    if (!token || role !== "admin") {
       return NextResponse.json({ message: "Unauthorized" }, { status: 401 });
     }
 
@@ -214,6 +210,7 @@ export async function middleware(req: NextRequest) {
   }
 
   const pathWithoutLocale = stripLocalePrefix(pathname);
+  req.headers.set("x-pathname", pathWithoutLocale);
   const urlLocale = getLocaleFromPathname(pathname);
   const cookieLocale = req.cookies.get(LOCALE_COOKIE)?.value as AppLocale | undefined;
   const preferredLocale =
@@ -265,15 +262,17 @@ export async function middleware(req: NextRequest) {
 
   if (pathWithoutLocale.startsWith("/admin")) {
     const token = await getToken({ req, secret });
-    const role = token?.role as "admin" | "driver" | undefined;
+    const role = token?.role as "admin" | "driver" | "cs" | undefined;
     const loginPath = withLocalePrefix("/admin/login", urlLocale);
 
-    if (!token) {
+    if (!token || role !== "admin") {
+      if (token && role === "driver") {
+        return NextResponse.redirect(new URL("/driver/today", req.url));
+      }
+      if (token && role === "cs") {
+        return NextResponse.redirect(new URL("/cs", req.url));
+      }
       return applyLocaleCookie(NextResponse.redirect(new URL(loginPath, req.url)), urlLocale);
-    }
-
-    if (role && role !== "admin") {
-      return NextResponse.redirect(new URL("/driver/today", req.url));
     }
   }
 

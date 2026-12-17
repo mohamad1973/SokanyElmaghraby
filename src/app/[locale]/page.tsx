@@ -286,7 +286,9 @@ export default async function Home({ params }: { params: Promise<{ locale: strin
     .filter((section) => section.enabled && isHomeSectionEnabled(settings, getCustomSectionOrderId(section.id)))
     .forEach((section) => {
       const sectionProducts = customSectionProducts.get(section.id) || [];
-      const backgroundImage = section.mobileImage || section.tabletImage || section.desktopImage;
+      const desktopBannerImage = section.desktopImage || section.tabletImage || section.mobileImage;
+      const mobileBannerImage = section.mobileImage || section.tabletImage || section.desktopImage;
+      const hasBannerImage = Boolean(desktopBannerImage || mobileBannerImage);
 
       homeSections.push({
         id: getCustomSectionOrderId(section.id),
@@ -294,21 +296,44 @@ export default async function Home({ params }: { params: Promise<{ locale: strin
           <section className="py-16">
               <div className={getSectionContainerClass(settings, getCustomSectionOrderId(section.id))}>
                 {section.showMainBanner ? (
-                  backgroundImage ? (
+                  hasBannerImage ? (
                     <Link
                       href={section.linkUrl || "/shop"}
                       className="relative block overflow-hidden rounded-2xl shadow-sm"
                       style={bannerSpacingStyle(section.mainBannerSpacing, { useGapToContent: true })}
                     >
-                      <Image
-                        src={backgroundImage}
-                        alt={section.title}
-                        width={1024}
-                        height={320}
-                        sizes="100vw"
-                        className="h-auto w-full"
-                        unoptimized
-                      />
+                      {desktopBannerImage ? (
+                        <Image
+                          src={desktopBannerImage}
+                          alt={section.title}
+                          width={1024}
+                          height={320}
+                          sizes="100vw"
+                          className="hidden h-auto w-full md:block"
+                          unoptimized
+                        />
+                      ) : null}
+                      {mobileBannerImage ? (
+                        <Image
+                          src={mobileBannerImage}
+                          alt={section.title}
+                          width={1024}
+                          height={320}
+                          sizes="100vw"
+                          className={`h-auto w-full ${desktopBannerImage ? "md:hidden" : ""}`}
+                          unoptimized
+                        />
+                      ) : desktopBannerImage ? (
+                        <Image
+                          src={desktopBannerImage}
+                          alt={section.title}
+                          width={1024}
+                          height={320}
+                          sizes="100vw"
+                          className="h-auto w-full md:hidden"
+                          unoptimized
+                        />
+                      ) : null}
                     </Link>
                   ) : (
                     <Link

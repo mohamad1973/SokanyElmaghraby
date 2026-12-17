@@ -1,6 +1,7 @@
 "use client";
 
 import Image from "next/image";
+import Link from "next/link";
 import { ChangeEvent, useState } from "react";
 
 type ImageUploadFieldProps = {
@@ -13,6 +14,7 @@ type ImageUploadFieldProps = {
 };
 
 const supportedFormats = "JPG, PNG, WEBP, SVG, GIF, AVIF";
+const sessionExpiredMessage = "انتهت الجلسة أو غير مصرح. سجّل دخول الأدمن من جديد ثم أعد رفع الصورة.";
 
 function extractMediaId(url: string): number | null {
   const match = url.match(/\/api\/media\/(\d+)(?:\?|$)/);
@@ -33,6 +35,7 @@ export function ImageUploadField({
   onUploaded,
 }: ImageUploadFieldProps) {
   const [status, setStatus] = useState("");
+  const [needsRelogin, setNeedsRelogin] = useState(false);
   const [isUploading, setIsUploading] = useState(false);
   const [isClearing, setIsClearing] = useState(false);
 
@@ -44,6 +47,7 @@ export function ImageUploadField({
     }
 
     setStatus("");
+    setNeedsRelogin(false);
     setIsUploading(true);
 
     const formData = new FormData();
@@ -53,13 +57,19 @@ export function ImageUploadField({
     const response = await fetch("/api/admin/upload", {
       method: "POST",
       body: formData,
+      credentials: "same-origin",
     });
 
     setIsUploading(false);
 
     if (!response.ok) {
-      const error = (await response.json()) as { message?: string };
-      setStatus(error.message || "تعذر رفع الصورة.");
+      const error = (await response.json().catch(() => null)) as { message?: string } | null;
+      if (response.status === 401) {
+        setNeedsRelogin(true);
+        setStatus(sessionExpiredMessage);
+        return;
+      }
+      setStatus(error?.message || "تعذر رفع الصورة.");
       return;
     }
 
@@ -75,14 +85,23 @@ export function ImageUploadField({
 
     setIsClearing(true);
     setStatus("");
+    setNeedsRelogin(false);
 
     const mediaId = extractMediaId(value);
     if (mediaId) {
       try {
-        const response = await fetch(`/api/admin/media/${mediaId}`, { method: "DELETE" });
+        const response = await fetch(`/api/admin/media/${mediaId}`, {
+          method: "DELETE",
+          credentials: "same-origin",
+        });
         if (!response.ok && response.status !== 404) {
-          const error = (await response.json().catch(() => null)) as { message?: string } | null;
-          setStatus(error?.message || "تعذر حذف الملف من قاعدة البيانات، لكن تم مسح الحقل.");
+          if (response.status === 401) {
+            setNeedsRelogin(true);
+            setStatus(sessionExpiredMessage);
+          } else {
+            const error = (await response.json().catch(() => null)) as { message?: string } | null;
+            setStatus(error?.message || "تعذر حذف الملف من قاعدة البيانات، لكن تم مسح الحقل.");
+          }
         }
       } catch {
         setStatus("تعذر حذف الملف من قاعدة البيانات، لكن تم مسح الحقل.");
@@ -123,6 +142,11 @@ export function ImageUploadField({
           {isUploading ? <p className="text-xs text-zinc-500">جاري رفع الصورة...</p> : null}
           {isClearing ? <p className="text-xs text-zinc-500">جاري المسح...</p> : null}
           {status ? <p className="text-xs text-zinc-600">{status}</p> : null}
+          {needsRelogin ? (
+            <Link href="/admin/login" className="text-xs font-bold text-red-600 underline">
+              تسجيل دخول الأدمن
+            </Link>
+          ) : null}
         </div>
 
         <div className="relative min-h-32 overflow-hidden rounded-xl bg-zinc-100">

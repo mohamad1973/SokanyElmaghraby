@@ -30,6 +30,11 @@ export const authOptions: NextAuthOptions = {
         token.csCanAccessTransfers = user.csCanAccessTransfers;
       }
 
+      // Legacy store-admin JWTs may omit role; middleware/API require role === "admin".
+      if (!token.role && !token.driverId && !token.csAgentId) {
+        token.role = "admin";
+      }
+
       return token;
     },
     async session({ session, token }) {
