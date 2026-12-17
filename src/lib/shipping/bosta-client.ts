@@ -2033,7 +2033,7 @@ export async function updateCsBostaDelivery(trackingNumber: string, partyInput: 
     cityLabel =
       cities.find((city) => city.id === explicitCityId)?.nameAr || cityLabel;
   } else {
-    const shouldRematchArea = areaChanged || cityChanged || !districtId || Boolean(addressDistrictQueries(party.address).length);
+    const shouldRematchArea = areaChanged || cityChanged || !districtId;
     if (shouldRematchArea) {
       const preferred =
         cities.find((city) => city.id === cityToSend) || nameCity || requestedCity || null;
