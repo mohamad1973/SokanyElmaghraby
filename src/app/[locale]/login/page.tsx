@@ -14,6 +14,12 @@ const roles = [
     cta: "دخول العميل",
   },
   {
+    href: "/buyer/login",
+    title: "مشتري توليانو",
+    subtitle: "حجوزات الشراء الجماعي والوالت",
+    cta: "دخول المشتري",
+  },
+  {
     href: "/vendor/login",
     title: "تاجر",
     subtitle: "فيندور الشراء الجماعي — لوحة العروض",
@@ -37,7 +43,7 @@ export default function LoginHubPage() {
           <p className="mt-3 text-base text-zinc-600">مشتري، تاجر، أو مدير النظام — اختر نوع الحساب.</p>
         </div>
 
-        <div className="grid gap-4 sm:grid-cols-3">
+        <div className="grid gap-4 sm:grid-cols-2">
           {roles.map((role) => (
             <Link
               key={role.href}

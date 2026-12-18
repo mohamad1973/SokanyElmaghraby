@@ -167,6 +167,8 @@
 | `/account/login` | دخول + OTP واتساب | `src/app/account/login/page.tsx` | جاهز |
 | `/account/register` | تسجيل | `src/app/account/register/page.tsx` | جاهز |
 | `/account` | طلبات، ولاء، كلمة مرور | `src/app/account/page.tsx` | جاهز |
+| `/buyer/login` | دخول مشتري توليانو بموبايل + OTP واتساب | `src/app/[locale]/buyer/login/page.tsx` | جاهز |
+| `/buyer` | حجوزات الشراء الجماعي + الوالت | `src/app/[locale]/buyer/page.tsx` | جاهز |
 | `/account/orders/[id]` | تفاصيل طلب | `src/app/account/orders/[id]/page.tsx` | جاهز |
 | `/about`, `/contact`, `/warranty`, `/return-policy` | محتوى | `src/app/*/page.tsx` | جاهز |
 
@@ -309,7 +311,7 @@
 - **قاعدة البيانات:** استورد [`final/database/schema.sql`](../final/database/schema.sql) ثم [`final/database/group-buy-schema.sql`](../final/database/group-buy-schema.sql) في MySQL هوستنجر.
 - **تجميد v001 قبل الدمج:** [`C:\Users\mm\SokanyElmaghraby\v001-archives`](../../v001-archives) — تاج `v001-sokany` / `v001-tooliano` + ZIP + mirrors + `RESTORE_AR.txt`
 - **فيندور / شراء جماعي (فكرة توليانو على فرونت سوكاني):** `/vendor/register`، `/campaign/offer/[id]`، `/admin/group-buy` — Woo يبقى `sokany-eg.com`؛ الدومين المستهدف `tooliano.com`
-- **تشغيل الشراء الجماعي:** جداول `Gb*` على Hostinger + `DATABASE_URL`/`CRON_SECRET` على Vercel. مسار التحقق: تسجيل فيندور → موافقة من `/admin/group-buy` → ظهور على الرئيسية → حجز (`PENDING_PAYMENT` بدون خصم كمية) → دفع عربون إنستا/فودافون → تأكيد الأدمن من `/admin/group-buy` يخصم الكمية (`RESERVED_COD`). سكربت فحص الجداول: `node scripts/ensure-group-buy-tables.cjs`
+- **تشغيل الشراء الجماعي:** جداول `Gb*` على Hostinger + `DATABASE_URL`/`CRON_SECRET` على Vercel. مسار التحقق: تسجيل فيندور → موافقة من `/admin/group-buy` → ظهور على الرئيسية → حجز (`PENDING_PAYMENT` بدون خصم كمية) → تأكيد واتساب OTP قبل إظهار الدفع → دفع عربون إنستا/فودافون أو من الوالت → تأكيد الأدمن من `/admin/group-buy` يخصم الكمية (`RESERVED_COD`) ويقفل العربون في الوالت. حساب المشتري: `/buyer`. سكربت فحص الجداول: `node scripts/ensure-group-buy-tables.cjs`
 - **عربون الشراء الجماعي (env على Vercel):** `GB_INSTAPAY_URL` (افتراضي رابط mohamad.m.a) و`GB_VODAFONE_CASH_URL` (افتراضي vf.eg QR). الأزرار تفتح الرابط بدون إظهاره؛ QR فودافون في `/payments/vodafone-cash-qr.png`. الحجز يجمع عنوان الشحن؛ تأكيد الأدمن من `/admin/group-buy` (`POST .../confirm-deposit`) يخصم الكمية وينشئ `ToolianoOrder` (COD = المتبقي) في `/admin/orders`؛ `.../cancel` يلغي بدون خصم.
 - **التعبئة:** `npm run pack:final` → ينتج `final/app` (`node server.js`). المجلد `final/app` مستثنى من Git لكبر حجمه؛ أعد التعبئة محليًا قبل الرفع.
 - **البناء:** `next.config.ts` يستخدم `output: "standalone"`.
@@ -541,6 +543,7 @@
 
 | الموضوع | ماذا فُعل | Commit / ملفات |
 |---------|-----------|----------------|
+| حساب مشتري توليانو + OTP + والِت | تسجيل المشتري بالموبايل عند الحجز؛ الدفع بعد OTP واتساب؛ `/buyer` يعرض الوالت (مقفل حتى نهاية الحملة/الفشل ثم صرف أو سحب)؛ الأدمن يراجع السحب من `/admin/group-buy`. حقل الترشيح في السكيما فقط — عمولة الأفلييت لاحقاً | `buyer-account.ts`, `wallet.ts`, reserve/OTP, `/buyer`, confirm-deposit, campaign-decision |
 | إلغاء بعد الحفظ: إرجاع + منع فاتورة | حفظ تاني يرجع CONFIRMED ويعيد الشيت؛ الملغي بلا فاتورة جديدة ولا في طباعة المخزن | `confirmations.ts`, `call-sheet.tsx`, `cs-queue-client.tsx`, `warehouse-sheet-print.ts` |
 | صافي التقسيم = رقم الكارت | `csCardCollectSplit` لنافذة التقسيم وحفظ البوالص = إجمالي − ديبوزت معتمد (7750) بدون undo أونلاين | `order-window.ts`, `waybill-packages.ts`, `waybill-packages/route.ts` |
 | صافي التقسيم بعد الديبوزت | أونلاين/فاوري «حاول الدفع» ما يمسحش ديبوزت CS المعتمد؛ نافذة التقسيم/البوليصة تفضل صافي الكارت (مثلاً 7750 مش 8250) | `order-window.ts` |

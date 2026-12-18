@@ -2,7 +2,7 @@
 /**
  * Plugin Name: SOKANY WhatsApp OTP
  * Description: WhatsApp OTP + customer order confirmation via MazBot for WooCommerce (Classic, Blocks, REST) and My Account OTP.
- * Version: 1.3.4
+ * Version: 1.3.5
  * Author: SOKANY Egypt
  */
 
@@ -17,7 +17,7 @@ final class Sokany_WhatsApp_OTP {
     use Sokany_WhatsApp_OTP_Order_Trait;
     use Sokany_WhatsApp_OTP_Account_Trait;
 
-    private const VERSION = '1.3.4';
+    private const VERSION = '1.3.5';
     private const OPTION_KEY = 'sokany_whatsapp_otp_settings';
     private const LAST_TEST_OTP_OPTION = 'sokany_whatsapp_otp_last_test';
     private const LAST_ORDER_WA_OPTION = 'sokany_mazbot_last_order_wa';
@@ -599,7 +599,7 @@ final class Sokany_WhatsApp_OTP {
 
             <h2>Endpoints الجاهزة</h2>
             <ul>
-                <li><code>POST /wp-json/sokany-otp/v1/request</code></li>
+                <li><code>POST /wp-json/sokany-otp/v1/request</code> (purposes include <code>gb_verify</code> for Tooliano buyers)</li>
                 <li><code>POST /wp-json/sokany-otp/v1/verify</code></li>
                 <li><code>POST /wp-json/sokany-otp/v1/reset-password</code></li>
                 <li><code>POST /wp-json/sokany-otp/v1/register</code></li>
@@ -662,7 +662,7 @@ final class Sokany_WhatsApp_OTP {
 
         $user = self::find_user_by_phone($phone);
 
-        // admin_reset: Tooliano store-admin recovery — no WooCommerce customer required.
+        // admin_reset / gb_verify: Tooliano recovery or group-buy buyer phone — no WooCommerce customer required.
         if (in_array($purpose, ['reset_password', 'login'], true) && !$user) {
             return rest_ensure_response([
                 'ok' => false,
@@ -885,7 +885,7 @@ final class Sokany_WhatsApp_OTP {
     }
 
     private static function sanitize_purpose(string $purpose): string {
-        return in_array($purpose, ['reset_password', 'register', 'login', 'admin_reset'], true)
+        return in_array($purpose, ['reset_password', 'register', 'login', 'admin_reset', 'gb_verify'], true)
             ? $purpose
             : 'reset_password';
     }

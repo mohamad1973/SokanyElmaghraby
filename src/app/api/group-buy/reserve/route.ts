@@ -1,17 +1,20 @@
 import { NextResponse } from "next/server";
 
+import { buyerSessionFromUser, getBuyerSession, upsertBuyerAccount } from "@/lib/buyer-account";
 import { getPrismaClient, isDatabaseConfigured } from "@/lib/db";
+import { requestBuyerOtp } from "@/lib/group-buy/buyer-otp";
+import { isValidBuyerPhone, normalizeBuyerPhone } from "@/lib/group-buy/buyer-phone";
 import {
   GB_APPROVAL_STATUS,
   GB_CAMPAIGN_OUTCOME,
   GB_DEPOSIT_PERCENT,
   GB_ORDER_STATUS,
-  GB_ROLES,
 } from "@/lib/group-buy/constants";
 import { getGroupBuyDepositPaymentMethods } from "@/lib/group-buy/deposit-payment";
+import { ensureBuyerWalletSchema } from "@/lib/group-buy/ensure-buyer-wallet";
 import { ensureGbOrderShippingColumns } from "@/lib/group-buy/ensure-order-shipping";
 import { buildOutletOrderNote, outletLotFromSubmission } from "@/lib/group-buy/outlet-lot";
-import bcrypt from "bcryptjs";
+import { getBuyerWalletSnapshot } from "@/lib/group-buy/wallet";
 
 type Body = {
   submissionId?: string;
@@ -23,6 +26,28 @@ type Body = {
   address?: string;
   customerNote?: string;
 };
+
+function paymentPayload(order: {
+  id: string;
+  depositAmount: number;
+  codAmount: number;
+  lineTotal: number;
+  orderNote: string | null;
+}) {
+  const pay = getGroupBuyDepositPaymentMethods();
+  return {
+    ok: true,
+    needsOtp: false,
+    orderId: order.id,
+    depositAmount: order.depositAmount,
+    codAmount: order.codAmount,
+    lineTotal: order.lineTotal,
+    orderNote: order.orderNote,
+    instapayUrl: pay.instapayUrl,
+    vodafoneUrl: pay.vodafoneUrl,
+    message: "تم تسجيل الحجز. ادفع العربون الآن عبر إنستا باي أو فودافون كاش أو من رصيد الوالت المتاح.",
+  };
+}
 
 export async function POST(request: Request) {
   if (!isDatabaseConfigured()) {
@@ -36,8 +61,9 @@ export async function POST(request: Request) {
 
   try {
     await ensureGbOrderShippingColumns();
+    await ensureBuyerWalletSchema();
   } catch (error) {
-    console.error("[group-buy/reserve] ensure shipping columns failed", error);
+    console.error("[group-buy/reserve] ensure columns failed", error);
   }
 
   let body: Body;
@@ -49,7 +75,7 @@ export async function POST(request: Request) {
 
   const submissionId = body.submissionId?.trim();
   const quantity = Math.floor(Number(body.quantity || 0));
-  const buyerPhone = body.buyerPhone?.replace(/\D/g, "") || "";
+  const buyerPhone = normalizeBuyerPhone(body.buyerPhone || "");
   const buyerName = String(body.buyerName || "").trim();
   const governorate = String(body.governorate || "").trim();
   const area = String(body.area || "").trim();
@@ -59,14 +85,14 @@ export async function POST(request: Request) {
   if (
     !submissionId ||
     quantity < 1 ||
-    buyerPhone.length < 10 ||
+    !isValidBuyerPhone(buyerPhone) ||
     !buyerName ||
     !governorate ||
     !area ||
     !address
   ) {
     return NextResponse.json(
-      { message: "أدخل الكمية والاسم والموبايل والمحافظة والمنطقة والعنوان." },
+      { message: "أدخل الكمية والاسم وموبايل مصري صحيح والمحافظة والمنطقة والعنوان." },
       { status: 400 },
     );
   }
@@ -139,20 +165,11 @@ export async function POST(request: Request) {
     .filter(Boolean)
     .join(" | ");
 
-  const username = `buyer_${buyerPhone}`;
-  let buyer = await prisma.gbUser.findUnique({ where: { username } });
-  if (!buyer) {
-    buyer = await prisma.gbUser.create({
-      data: {
-        username,
-        passwordHash: await bcrypt.hash(buyerPhone.slice(-6) + "_tmp", 10),
-        role: GB_ROLES.BUYER,
-        phone: buyerPhone,
-      },
-    });
-  }
+  const buyer = await upsertBuyerAccount({ phone: buyerPhone, displayName: buyerName });
+  const session = await getBuyerSession();
+  const sessionMatches = Boolean(session?.userId === buyer.id && session.phone === buyerPhone);
+  const alreadyVerified = Boolean(buyer.phoneVerifiedAt && sessionMatches);
 
-  // Quantity is NOT deducted until admin confirms deposit payment.
   const order = await prisma.gbGroupBuyOrder.create({
     data: {
       buyerId: buyer.id,
@@ -171,20 +188,53 @@ export async function POST(request: Request) {
       area,
       address,
       customerNote: customerNote || null,
+      otpVerifiedAt: alreadyVerified ? new Date() : null,
     },
   });
 
-  const pay = getGroupBuyDepositPaymentMethods();
+  if (!alreadyVerified) {
+    try {
+      const otp = await requestBuyerOtp(buyerPhone);
+      if (!otp.ok) {
+        return NextResponse.json(
+          {
+            ok: false,
+            needsOtp: true,
+            orderId: order.id,
+            phone: buyerPhone,
+            message: otp.message || "تعذر إرسال كود واتساب. حاول مرة أخرى.",
+          },
+          { status: 502 },
+        );
+      }
 
+      return NextResponse.json({
+        ok: true,
+        needsOtp: true,
+        orderId: order.id,
+        phone: buyerPhone,
+        purpose: otp.purpose,
+        expiresInMinutes: otp.expiresInMinutes,
+        message: "تم حفظ بياناتك. أدخل كود واتساب لتأكيد الرقم قبل الدفع.",
+      });
+    } catch (error) {
+      return NextResponse.json(
+        {
+          ok: false,
+          needsOtp: true,
+          orderId: order.id,
+          phone: buyerPhone,
+          message: error instanceof Error ? error.message : "تعذر إرسال كود واتساب.",
+        },
+        { status: 502 },
+      );
+    }
+  }
+
+  const wallet = await getBuyerWalletSnapshot(buyer.id);
   return NextResponse.json({
-    ok: true,
-    orderId: order.id,
-    depositAmount,
-    codAmount,
-    lineTotal,
-    orderNote: noteWithBuyer || null,
-    instapayUrl: pay.instapayUrl,
-    vodafoneUrl: pay.vodafoneUrl,
-    message: "تم تسجيل الحجز. ادفع العربون الآن عبر إنستا باي أو فودافون كاش، ثم سنؤكد الكمية بعد استلام الدفع.",
+    ...paymentPayload(order),
+    buyer: buyerSessionFromUser(buyer),
+    walletAvailable: wallet.wallet.availableBalance,
   });
 }

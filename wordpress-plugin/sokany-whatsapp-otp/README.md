@@ -2,7 +2,7 @@
 
 WordPress plugin for WhatsApp OTP customer flows **and** WooCommerce order confirmation via MazBot.
 
-**Current version: 1.3.3**
+**Current version: 1.3.5**
 
 ## What It Does
 
@@ -41,7 +41,7 @@ Content-Type: application/json
 }
 ```
 
-Allowed purposes: `reset_password`, `register`, `login`
+Allowed purposes: `reset_password`, `register`, `login`, `admin_reset`, `gb_verify`
 
 ### Verify OTP
 

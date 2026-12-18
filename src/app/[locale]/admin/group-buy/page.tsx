@@ -4,12 +4,19 @@ import { redirect } from "next/navigation";
 import { authOptions } from "@/lib/auth";
 import { getPrismaClient, isDatabaseConfigured } from "@/lib/db";
 import { canApplyCampaignDecision } from "@/lib/group-buy/campaign-decision";
-import { GB_APPROVAL_STATUS, GB_CAMPAIGN_OUTCOME, GB_ORDER_STATUS } from "@/lib/group-buy/constants";
+import {
+  GB_APPROVAL_STATUS,
+  GB_CAMPAIGN_OUTCOME,
+  GB_ORDER_STATUS,
+  GB_WALLET_WITHDRAWAL_STATUS,
+} from "@/lib/group-buy/constants";
+import { ensureBuyerWalletSchema } from "@/lib/group-buy/ensure-buyer-wallet";
 import { ensureGbOrderShippingColumns } from "@/lib/group-buy/ensure-order-shipping";
 
 import { AdminDepositOrders } from "./admin-deposit-orders";
 import { AdminGroupBuyActions, AdminVendorPendingActions } from "./admin-group-buy-actions";
 import { AdminOutletLotFields } from "./admin-outlet-lot-fields";
+import { AdminWalletWithdrawals } from "./admin-wallet-withdrawals";
 
 export default async function AdminGroupBuyPage() {
   const session = await getServerSession(authOptions);
@@ -32,11 +39,12 @@ export default async function AdminGroupBuyPage() {
 
   try {
     await ensureGbOrderShippingColumns();
+    await ensureBuyerWalletSchema();
   } catch {
     // columns may already exist; list query below will surface hard errors
   }
 
-  const [vendors, submissions, pendingDeposits] = await Promise.all([
+  const [vendors, submissions, pendingDeposits, pendingWithdrawals] = await Promise.all([
     prisma.gbVendorProfile.findMany({
       where: { status: GB_APPROVAL_STATUS.PENDING },
       include: { user: true },
@@ -57,6 +65,12 @@ export default async function AdminGroupBuyPage() {
       orderBy: { createdAt: "desc" },
       take: 100,
     }),
+    prisma.gbWalletWithdrawal.findMany({
+      where: { status: GB_WALLET_WITHDRAWAL_STATUS.PENDING },
+      include: { user: true },
+      orderBy: { createdAt: "desc" },
+      take: 100,
+    }),
   ]);
 
   return (
@@ -67,6 +81,18 @@ export default async function AdminGroupBuyPage() {
           موافقة العرض تنشر منتجاً على Woo (sokany-eg.com). عند انتهاء المدة: تمديد / تنفيذ / إلغاء.
         </p>
       </div>
+
+      <AdminWalletWithdrawals
+        rows={pendingWithdrawals.map((row) => ({
+          id: row.id,
+          amount: row.amount,
+          method: row.method,
+          destination: row.destination,
+          createdAt: row.createdAt.toISOString(),
+          buyerName: row.user.displayName || row.user.username,
+          buyerPhone: row.user.phone,
+        }))}
+      />
 
       <AdminDepositOrders
         orders={pendingDeposits.map((order) => ({

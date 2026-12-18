@@ -147,19 +147,29 @@ model SocialProofEvent {
 // ——— Group buy / Vendor (ported idea from Tooliano v001; Woo remains sokany-eg.com) ———
 
 model GbUser {
-  id           String   @id @default(cuid())
-  username     String   @unique
-  passwordHash String
-  role         String
-  phone        String?
-  email        String?
-  disabled     Boolean  @default(false)
-  createdAt    DateTime @default(now())
-  updatedAt    DateTime @updatedAt
+  id               String    @id @default(cuid())
+  username         String    @unique
+  passwordHash     String
+  role             String
+  phone            String?
+  email            String?
+  displayName      String?   @db.VarChar(191)
+  phoneVerifiedAt  DateTime?
+  referredByUserId String?
+  disabled         Boolean   @default(false)
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
 
   vendorProfile      GbVendorProfile?
   productSubmissions GbProductSubmission[] @relation("VendorSubmissions")
   groupBuyOrders     GbGroupBuyOrder[]     @relation("BuyerOrders")
+  referredBy         GbUser?               @relation("BuyerReferrals", fields: [referredByUserId], references: [id], onDelete: SetNull)
+  referrals          GbUser[]              @relation("BuyerReferrals")
+  wallet             GbWallet?
+  walletWithdrawals  GbWalletWithdrawal[]
+
+  @@index([phone])
+  @@index([referredByUserId])
 }
 
 model GbVendorProfile {
@@ -246,12 +256,62 @@ model GbGroupBuyOrder {
   address          String?             @db.Text
   customerNote     String?             @db.Text
   toolianoOrderId  Int?
+  otpVerifiedAt    DateTime?
+  depositPaidViaWallet Boolean         @default(false)
   createdAt        DateTime            @default(now())
   updatedAt        DateTime            @updatedAt
 
   @@index([buyerId])
   @@index([submissionId, status])
   @@index([toolianoOrderId])
+}
+
+model GbWallet {
+  id               String   @id @default(cuid())
+  userId           String   @unique
+  user             GbUser   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  availableBalance Float    @default(0)
+  lockedBalance    Float    @default(0)
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+
+  ledger GbWalletLedger[]
+}
+
+model GbWalletLedger {
+  id              String   @id @default(cuid())
+  walletId        String
+  wallet          GbWallet @relation(fields: [walletId], references: [id], onDelete: Cascade)
+  userId          String
+  orderId         String?
+  withdrawalId    String?
+  kind            String
+  amount          Float
+  availableAfter  Float
+  lockedAfter     Float
+  note            String?  @db.Text
+  createdAt       DateTime @default(now())
+
+  @@index([walletId, createdAt])
+  @@index([userId, createdAt])
+  @@index([orderId, kind])
+}
+
+model GbWalletWithdrawal {
+  id          String    @id @default(cuid())
+  userId      String
+  user        GbUser    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  amount      Float
+  method      String
+  destination String    @db.VarChar(191)
+  status      String    @default("PENDING")
+  adminNote   String?   @db.Text
+  reviewedAt  DateTime?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  @@index([userId, status])
+  @@index([status, createdAt])
 }
 
 // ——— Customer Service order confirmation (call script) ———

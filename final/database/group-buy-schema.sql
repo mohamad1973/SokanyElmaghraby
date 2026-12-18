@@ -12,10 +12,15 @@ CREATE TABLE IF NOT EXISTS `GbUser` (
   `role` VARCHAR(191) NOT NULL,
   `phone` VARCHAR(191) NULL,
   `email` VARCHAR(191) NULL,
+  `displayName` VARCHAR(191) NULL,
+  `phoneVerifiedAt` DATETIME(3) NULL,
+  `referredByUserId` VARCHAR(191) NULL,
   `disabled` BOOLEAN NOT NULL DEFAULT false,
   `createdAt` DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
   `updatedAt` DATETIME(3) NOT NULL,
   UNIQUE INDEX `GbUser_username_key`(`username`),
+  INDEX `GbUser_phone_idx`(`phone`),
+  INDEX `GbUser_referredByUserId_idx`(`referredByUserId`),
   PRIMARY KEY (`id`)
 ) DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
 
@@ -90,6 +95,8 @@ CREATE TABLE IF NOT EXISTS `GbGroupBuyOrder` (
   `status` VARCHAR(191) NOT NULL DEFAULT 'PENDING_PAYMENT',
   `paymentRef` VARCHAR(191) NULL,
   `orderNote` TEXT NULL,
+  `otpVerifiedAt` DATETIME(3) NULL,
+  `depositPaidViaWallet` BOOLEAN NOT NULL DEFAULT false,
   `createdAt` DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
   `updatedAt` DATETIME(3) NOT NULL,
   INDEX `GbGroupBuyOrder_buyerId_idx`(`buyerId`),
@@ -116,5 +123,50 @@ ALTER TABLE `GbGroupBuyOrder`
   ADD CONSTRAINT `GbGroupBuyOrder_submissionId_fkey`
   FOREIGN KEY (`submissionId`) REFERENCES `GbProductSubmission`(`id`)
   ON DELETE CASCADE ON UPDATE CASCADE;
+
+CREATE TABLE IF NOT EXISTS `GbWallet` (
+  `id` VARCHAR(191) NOT NULL,
+  `userId` VARCHAR(191) NOT NULL,
+  `availableBalance` DOUBLE NOT NULL DEFAULT 0,
+  `lockedBalance` DOUBLE NOT NULL DEFAULT 0,
+  `createdAt` DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+  `updatedAt` DATETIME(3) NOT NULL,
+  UNIQUE INDEX `GbWallet_userId_key`(`userId`),
+  PRIMARY KEY (`id`)
+) DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS `GbWalletLedger` (
+  `id` VARCHAR(191) NOT NULL,
+  `walletId` VARCHAR(191) NOT NULL,
+  `userId` VARCHAR(191) NOT NULL,
+  `orderId` VARCHAR(191) NULL,
+  `withdrawalId` VARCHAR(191) NULL,
+  `kind` VARCHAR(191) NOT NULL,
+  `amount` DOUBLE NOT NULL,
+  `availableAfter` DOUBLE NOT NULL,
+  `lockedAfter` DOUBLE NOT NULL,
+  `note` TEXT NULL,
+  `createdAt` DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+  INDEX `GbWalletLedger_walletId_createdAt_idx`(`walletId`, `createdAt`),
+  INDEX `GbWalletLedger_userId_createdAt_idx`(`userId`, `createdAt`),
+  INDEX `GbWalletLedger_orderId_kind_idx`(`orderId`, `kind`),
+  PRIMARY KEY (`id`)
+) DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS `GbWalletWithdrawal` (
+  `id` VARCHAR(191) NOT NULL,
+  `userId` VARCHAR(191) NOT NULL,
+  `amount` DOUBLE NOT NULL,
+  `method` VARCHAR(191) NOT NULL,
+  `destination` VARCHAR(191) NOT NULL,
+  `status` VARCHAR(191) NOT NULL DEFAULT 'PENDING',
+  `adminNote` TEXT NULL,
+  `reviewedAt` DATETIME(3) NULL,
+  `createdAt` DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+  `updatedAt` DATETIME(3) NOT NULL,
+  INDEX `GbWalletWithdrawal_userId_status_idx`(`userId`, `status`),
+  INDEX `GbWalletWithdrawal_status_createdAt_idx`(`status`, `createdAt`),
+  PRIMARY KEY (`id`)
+) DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
 
 SET FOREIGN_KEY_CHECKS = 1;

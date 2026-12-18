@@ -57,6 +57,16 @@ async function succeedCampaign(submissionId: string) {
   const prisma = getPrismaClient();
   if (!prisma) return;
 
+  const confirmed = await prisma.gbGroupBuyOrder.findMany({
+    where: {
+      submissionId,
+      status: {
+        in: [GB_ORDER_STATUS.RESERVED_COD, GB_ORDER_STATUS.CAMPAIGN_ACTIVE],
+      },
+    },
+    select: { id: true },
+  });
+
   await prisma.gbGroupBuyOrder.updateMany({
     where: {
       submissionId,
@@ -71,11 +81,36 @@ async function succeedCampaign(submissionId: string) {
     where: { id: submissionId },
     data: { campaignOutcome: GB_CAMPAIGN_OUTCOME.SUCCEEDED },
   });
+
+  try {
+    const { ensureBuyerWalletSchema } = await import("@/lib/group-buy/ensure-buyer-wallet");
+    const { applyDepositForOrder } = await import("@/lib/group-buy/wallet");
+    await ensureBuyerWalletSchema();
+    for (const order of confirmed) {
+      await applyDepositForOrder(order.id);
+    }
+  } catch (error) {
+    console.error("[campaign-decision] apply wallet deposits failed", error);
+  }
 }
 
 async function failCampaign(submissionId: string) {
   const prisma = getPrismaClient();
   if (!prisma) return;
+
+  const affected = await prisma.gbGroupBuyOrder.findMany({
+    where: {
+      submissionId,
+      status: {
+        in: [
+          GB_ORDER_STATUS.PENDING_PAYMENT,
+          GB_ORDER_STATUS.RESERVED_COD,
+          GB_ORDER_STATUS.CAMPAIGN_ACTIVE,
+        ],
+      },
+    },
+    select: { id: true, status: true },
+  });
 
   await prisma.gbGroupBuyOrder.updateMany({
     where: {
@@ -99,6 +134,21 @@ async function failCampaign(submissionId: string) {
       publishedOnStore: false,
     },
   });
+
+  try {
+    const { ensureBuyerWalletSchema } = await import("@/lib/group-buy/ensure-buyer-wallet");
+    const { refundSpendForOrder, unlockDepositForOrder } = await import("@/lib/group-buy/wallet");
+    await ensureBuyerWalletSchema();
+    for (const order of affected) {
+      if (order.status === GB_ORDER_STATUS.PENDING_PAYMENT) {
+        await refundSpendForOrder(order.id);
+      } else {
+        await unlockDepositForOrder(order.id);
+      }
+    }
+  } catch (error) {
+    console.error("[campaign-decision] unlock wallet deposits failed", error);
+  }
 }
 
 export async function applyCampaignDecision(

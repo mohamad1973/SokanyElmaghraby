@@ -2,6 +2,8 @@
 
 import { FormEvent, useEffect, useState } from "react";
 
+import { Link } from "@/i18n/navigation";
+
 type Props = {
   submissionId: string;
   remaining: number;
@@ -16,6 +18,14 @@ type PaySuccess = {
   orderNote: string | null;
   instapayUrl: string | null;
   vodafoneUrl: string | null;
+  message: string;
+  walletAvailable?: number;
+};
+
+type OtpPending = {
+  orderId: string;
+  phone: string;
+  purpose?: string;
   message: string;
 };
 
@@ -33,6 +43,9 @@ export function GroupBuyReserveForm({
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [pay, setPay] = useState<PaySuccess | null>(null);
+  const [otpPending, setOtpPending] = useState<OtpPending | null>(null);
+  const [otp, setOtp] = useState("");
+  const [walletPaid, setWalletPaid] = useState<string | null>(null);
   const [cityId, setCityId] = useState("");
   const [governorate, setGovernorate] = useState("");
   const [area, setArea] = useState("");
@@ -90,11 +103,27 @@ export function GroupBuyReserveForm({
     };
   }, [cityId]);
 
+  function applyPayment(data: Partial<PaySuccess> & { walletAvailable?: number }) {
+    setPay({
+      orderId: String(data.orderId || ""),
+      depositAmount: Number(data.depositAmount || 0),
+      codAmount: Number(data.codAmount || 0),
+      orderNote: data.orderNote ?? null,
+      instapayUrl: data.instapayUrl ?? null,
+      vodafoneUrl: data.vodafoneUrl ?? null,
+      message: data.message || "تم تسجيل الحجز.",
+      walletAvailable: Number(data.walletAvailable || 0),
+    });
+    setOtpPending(null);
+  }
+
   async function onSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setLoading(true);
     setError(null);
     setPay(null);
+    setOtpPending(null);
+    setWalletPaid(null);
     const form = new FormData(event.currentTarget);
 
     try {
@@ -112,20 +141,23 @@ export function GroupBuyReserveForm({
           customerNote: String(form.get("customerNote") || ""),
         }),
       });
-      const data = (await response.json()) as Partial<PaySuccess> & { message?: string };
-      if (!response.ok) {
+      const data = (await response.json()) as Partial<PaySuccess> &
+        Partial<OtpPending> & { message?: string; needsOtp?: boolean };
+      if (!response.ok && !data.needsOtp) {
         setError(data.message || "تعذر الحجز.");
         return;
       }
-      setPay({
-        orderId: String(data.orderId || ""),
-        depositAmount: Number(data.depositAmount || 0),
-        codAmount: Number(data.codAmount || 0),
-        orderNote: data.orderNote ?? null,
-        instapayUrl: data.instapayUrl ?? null,
-        vodafoneUrl: data.vodafoneUrl ?? null,
-        message: data.message || "تم تسجيل الحجز.",
-      });
+      if (data.needsOtp) {
+        setOtpPending({
+          orderId: String(data.orderId || ""),
+          phone: String(data.phone || ""),
+          purpose: data.purpose,
+          message: data.message || "أدخل كود واتساب قبل الدفع.",
+        });
+        if (!response.ok) setError(data.message || "تعذر إرسال كود واتساب.");
+        return;
+      }
+      applyPayment(data);
     } catch {
       setError("خطأ في الاتصال.");
     } finally {
@@ -133,7 +165,101 @@ export function GroupBuyReserveForm({
     }
   }
 
+  async function verifyOtp(event: FormEvent) {
+    event.preventDefault();
+    if (!otpPending) return;
+    setLoading(true);
+    setError(null);
+    try {
+      const response = await fetch("/api/group-buy/otp/verify", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          phone: otpPending.phone,
+          otp,
+          orderId: otpPending.orderId,
+          purpose: otpPending.purpose,
+        }),
+      });
+      const data = (await response.json()) as {
+        message?: string;
+        payment?: Partial<PaySuccess>;
+        walletAvailable?: number;
+      };
+      if (!response.ok || !data.payment) {
+        setError(data.message || "كود التحقق غير صحيح.");
+        return;
+      }
+      applyPayment({ ...data.payment, walletAvailable: data.walletAvailable });
+    } catch {
+      setError("خطأ في الاتصال.");
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  async function resendOtp() {
+    if (!otpPending) return;
+    setLoading(true);
+    setError(null);
+    try {
+      const response = await fetch("/api/group-buy/otp/request", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ phone: otpPending.phone, orderId: otpPending.orderId }),
+      });
+      const data = (await response.json()) as { message?: string; purpose?: string };
+      if (!response.ok) {
+        setError(data.message || "تعذر إعادة إرسال الكود.");
+        return;
+      }
+      setOtpPending({ ...otpPending, purpose: data.purpose || otpPending.purpose });
+    } catch {
+      setError("خطأ في الاتصال.");
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  async function payFromWallet() {
+    if (!pay) return;
+    setLoading(true);
+    setError(null);
+    try {
+      const response = await fetch("/api/group-buy/pay-wallet", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ orderId: pay.orderId }),
+      });
+      const data = (await response.json()) as { message?: string };
+      if (!response.ok) {
+        setError(data.message || "تعذر الدفع من الوالت.");
+        return;
+      }
+      setWalletPaid(data.message || "تم دفع العربون من الوالت.");
+    } catch {
+      setError("خطأ في الاتصال.");
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  if (walletPaid) {
+    return (
+      <div className="mt-8 space-y-4 rounded-[2rem] bg-brand-cream p-6" dir="rtl">
+        <h2 className="inline-flex rounded-lg bg-zinc-950 px-3 py-1.5 text-xl font-bold text-brand-gold">
+          تم تأكيد الحجز
+        </h2>
+        <p className="text-sm leading-7 text-zinc-700">{walletPaid}</p>
+        <Link href="/buyer" className="inline-flex rounded-full bg-brand-gold px-5 py-3 text-sm font-bold text-black">
+          فتح حسابي والوالت
+        </Link>
+      </div>
+    );
+  }
+
   if (pay) {
+    const canPayWallet = Number(pay.walletAvailable || 0) + 0.001 >= pay.depositAmount;
     return (
       <div className="mt-8 space-y-4 rounded-[2rem] bg-brand-cream p-6" dir="rtl">
         <h2 className="inline-flex rounded-lg bg-zinc-950 px-3 py-1.5 text-xl font-bold text-brand-gold">
@@ -150,6 +276,21 @@ export function GroupBuyReserveForm({
             <p className="mt-3 text-xs leading-6 text-amber-900">ملاحظة الطلب: {pay.orderNote}</p>
           ) : null}
         </div>
+
+        {canPayWallet ? (
+          <button
+            type="button"
+            disabled={loading}
+            onClick={() => void payFromWallet()}
+            className="w-full rounded-full bg-zinc-950 px-5 py-3 text-sm font-bold text-brand-gold disabled:opacity-50"
+          >
+            ادفع العربون من الوالت ({Number(pay.walletAvailable || 0).toLocaleString("ar-EG")} ج.م متاح)
+          </button>
+        ) : (
+          <p className="text-xs text-zinc-600">
+            الرصيد المتاح في الوالت: {Number(pay.walletAvailable || 0).toLocaleString("ar-EG")} ج.م
+          </p>
+        )}
 
         <div className="grid gap-3 sm:grid-cols-2">
           {pay.instapayUrl ? (
@@ -188,10 +329,53 @@ export function GroupBuyReserveForm({
         ) : null}
 
         <p className="text-xs leading-6 text-zinc-600">
-          اضغط الزر لفتح الدفع على جهازك، أو امسح QR فودافون. بعد التحويل انتظر تأكيد الإدارة — الكمية تُخصم بعد
-          الموافقة ويظهر الطلب في لوحة الأدمن. اكتب رقم الموبايل أو رقم الحجز في ملاحظة التحويل إن أمكن.
+          بعد التحويل انتظر تأكيد الإدارة — الكمية تُخصم بعد الموافقة. اكتب رقم الموبايل أو رقم الحجز في ملاحظة
+          التحويل إن أمكن.
         </p>
+        <Link href="/buyer" className="inline-flex text-sm font-bold text-zinc-900 underline">
+          حسابي والوالت
+        </Link>
+        {error ? <p className="text-sm text-red-700">{error}</p> : null}
       </div>
+    );
+  }
+
+  if (otpPending) {
+    return (
+      <form onSubmit={verifyOtp} className="mt-8 space-y-4 rounded-[2rem] bg-brand-cream p-6" dir="rtl">
+        <h2 className="text-xl font-bold">تأكيد رقم الواتساب</h2>
+        <p className="text-sm leading-7 text-zinc-700">{otpPending.message}</p>
+        <p className="text-sm font-bold" dir="ltr">
+          {otpPending.phone}
+        </p>
+        <label className="block text-sm font-bold">
+          كود واتساب
+          <input
+            value={otp}
+            onChange={(event) => setOtp(event.target.value)}
+            inputMode="numeric"
+            required
+            className={inputClass}
+            dir="ltr"
+          />
+        </label>
+        {error ? <p className="text-sm text-red-700">{error}</p> : null}
+        <button
+          type="submit"
+          disabled={loading}
+          className="rounded-full bg-brand-gold px-6 py-3 text-sm font-bold text-black disabled:opacity-50"
+        >
+          {loading ? "جاري التحقق..." : "تأكيد الكود وإظهار الدفع"}
+        </button>
+        <button
+          type="button"
+          disabled={loading}
+          onClick={() => void resendOtp()}
+          className="block text-sm font-bold text-zinc-700 underline disabled:opacity-50"
+        >
+          إعادة إرسال الكود
+        </button>
+      </form>
     );
   }
 
@@ -199,7 +383,7 @@ export function GroupBuyReserveForm({
     <form onSubmit={onSubmit} className="mt-8 space-y-4 rounded-[2rem] bg-brand-cream p-6" dir="rtl">
       <h2 className="text-xl font-bold">احجز الآن</h2>
       <p className="text-sm text-zinc-600">
-        السعر {groupPrice} ج.م — المتبقي {remaining} قطعة
+        السعر {groupPrice} ج.م — المتبقي {remaining} قطعة. الدفع يظهر بعد تأكيد رقم الواتساب.
       </p>
       <label className="block text-sm font-bold">
         الكمية
@@ -218,7 +402,7 @@ export function GroupBuyReserveForm({
         <input name="buyerName" required className={inputClass} />
       </label>
       <label className="block text-sm font-bold">
-        موبايل
+        موبايل واتساب
         <input name="buyerPhone" required inputMode="tel" className={inputClass} />
       </label>
       <label className="block text-sm font-bold">
@@ -276,7 +460,7 @@ export function GroupBuyReserveForm({
         disabled={loading || remaining < 1}
         className="rounded-full bg-brand-gold px-6 py-3 text-sm font-bold text-black disabled:opacity-50"
       >
-        {loading ? "جاري الحجز..." : "تأكيد الحجز ودفع العربون"}
+        {loading ? "جاري الحجز..." : "حفظ البيانات وتأكيد الواتساب"}
       </button>
     </form>
   );
