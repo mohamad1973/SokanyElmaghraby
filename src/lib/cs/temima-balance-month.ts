@@ -5,6 +5,7 @@ import { refreshTemimaBalanceLedger, temimaShippingFeeOf } from "@/lib/cs/temima
 import { temimaDisplayMoneyOf } from "@/lib/cs/temima-money-display";
 import {
   addTemimaBalanceDays,
+  isTemimaBalanceMonthOpeningPeriod,
   isTemimaBalanceYmd,
   resolveTemimaBalancePeriodBounds,
 } from "@/lib/cs/temima-balance-period";
@@ -504,6 +505,9 @@ export async function loadTemimaBalanceMonth(monthInput?: string): Promise<Temim
     }
   }
 
+  // Statement closing follows the live Sayed sheet net, not the stored weekly ledger.
+  // GET must stay light: do not sync/rebuild the ledger here.
+  let carriedClosing = 0;
   const periods: TemimaMonthPeriod[] = periodsMeta.map((meta, index) => {
     const week = weekByStart.get(meta.from);
     const days = eachCairoYmdInclusive(meta.from, meta.to).map((ymd) => dayMap.get(ymd) || emptyDay(ymd));
@@ -513,20 +517,30 @@ export async function loadTemimaBalanceMonth(monthInput?: string): Promise<Temim
     const cashDepositTotal = money(days.reduce((sum, day) => sum + day.cashDeposit, 0));
     const approvedDiscountTotal = money(days.reduce((sum, day) => sum + day.approvedDiscount, 0));
     const netIssuedTotal = money(days.reduce((sum, day) => sum + day.net, 0));
+    const cashSettledTotal = week
+      ? money(week.cashSettledTotal)
+      : money(days.reduce((sum, day) => sum + day.cash, 0));
+    const returnedTotal = week
+      ? money(week.returnedTotal)
+      : money(days.reduce((sum, day) => sum + day.returned, 0));
+    const openingBalance =
+      index === 0 || isTemimaBalanceMonthOpeningPeriod(meta.from) ? 0 : carriedClosing;
+    const closingBalance = money(openingBalance + netIssuedTotal - cashSettledTotal - returnedTotal);
+    carriedClosing = closingBalance;
     return {
       index: index + 1,
       from: meta.from,
       to: meta.to,
-      openingBalance: week ? money(week.openingBalance) : 0,
+      openingBalance,
       issuedTotal,
       depositTotal,
       cashDepositTotal,
       approvedDiscountTotal,
       netIssuedTotal,
       shippingFeeTotal: money(days.reduce((sum, day) => sum + day.shippingFee, 0)),
-      cashSettledTotal: week ? money(week.cashSettledTotal) : 0,
-      returnedTotal: week ? money(week.returnedTotal) : 0,
-      closingBalance: week ? money(week.closingBalance) : 0,
+      cashSettledTotal,
+      returnedTotal,
+      closingBalance,
       status: week ? (week.status === "closed" ? "closed" : "open") : "missing",
       days,
     };
