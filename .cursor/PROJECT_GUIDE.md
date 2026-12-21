@@ -147,6 +147,7 @@
 | تنسيق Cart/Checkout في Woo فقط | Code Snippets ← `wordpress-plugin/snippets/sokany-cart-checkout-style-v1.3.php` |
 | مقارنة منتجات Woo فقط | Code Snippets ← `wordpress-plugin/snippets/sokany-product-compare-v1.1.3.php` |
 | ارتباط صور المكتبة (فلتر/CSV) | Code Snippets ← `wordpress-plugin/snippets/sokany-media-usage-badge-v1.2.php` (عطّل v1.1/v1.0) |
+| حماية الوصف الطويل وصور الإيديتور من مسح ARP/API | Code Snippets ← `wordpress-plugin/snippets/sokany-protect-long-description-v1.0.php` |
 | عملاء / أرقام موبايل | **Users** → حقول `billing_phone`, `phone`, `mobile` |
 | JWT Authentication | بلجن JWT في ووردبريس |
 
@@ -543,6 +544,7 @@
 
 | الموضوع | ماذا فُعل | Commit / ملفات |
 |---------|-----------|----------------|
+| حماية وصف المنتج الطويل على Woo | سنابت يمنع تحديث REST/ERP من تفريغ `description` وصور الإيديتور؛ المسح اليدوي من الأدمن مسموح. بدون CS وبدون Next | `wordpress-plugin/snippets/sokany-protect-long-description-v1.0.php`, `snippets/README.md` |
 | كشف شهر تميمة: آخر المدة من الشيت | آخر المدة في كشف الشهر = أول المدة + متبقي الشيت − السداد − المرتجع، مع ترحيل داخل الشهر. مصروف الشحن للعرض فقط | `temima-balance-month.ts` |
 | حساب مشتري توليانو + OTP + والِت | تسجيل المشتري بالموبايل عند الحجز؛ الدفع بعد OTP واتساب؛ `/buyer` يعرض الوالت (مقفل حتى نهاية الحملة/الفشل ثم صرف أو سحب)؛ الأدمن يراجع السحب من `/admin/group-buy`. حقل الترشيح في السكيما فقط — عمولة الأفلييت لاحقاً | `buyer-account.ts`, `wallet.ts`, reserve/OTP, `/buyer`, confirm-deposit, campaign-decision |
 | إلغاء بعد الحفظ: إرجاع + منع فاتورة | حفظ تاني يرجع CONFIRMED ويعيد الشيت؛ الملغي بلا فاتورة جديدة ولا في طباعة المخزن | `confirmations.ts`, `call-sheet.tsx`, `cs-queue-client.tsx`, `warehouse-sheet-print.ts` |

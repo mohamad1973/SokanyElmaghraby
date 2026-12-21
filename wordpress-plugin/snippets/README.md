@@ -5,6 +5,92 @@
 
 ---
 
+## حماية الوصف الطويل v1.0 (`sokany-eg.com`) — منع ARP/API من مسح Description وصور الإيديتور
+
+ملف: [`sokany-protect-long-description-v1.0.php`](sokany-protect-long-description-v1.0.php)
+
+### المشكلة
+الداتا انتري بيكتب الوصف الطويل في إيديتور المنتج ويحط صور جوه الوصف، وبعد شوية النص والصور بيختفوا. السبب الشائع: تكامل ARP/ERP يعمل تحديث Woo REST ويرسل `description` فاضي فيمسح `post_content`. الصور اللي جوه الإيديتور جزء من نفس الحقل، فبتتمسح مع الوصف. مش من Tooliano storefront. حماية الوصف القصير لوحدها مش بتحمي الوصف الطويل.
+
+### التثبيت (Code Snippets — الموصى به)
+1. على `sokany-eg.com` → Snippets → Add New
+2. Title: `SOKANY Protect Long Description v1.0`
+3. الصق محتوى الملف **بدون** سطر `<?php`
+4. Run: **Everywhere**
+5. Save & Activate
+6. امسح كاش الموقع (Hostinger / LiteSpeed / أي كاش)
+7. سيب سنابت حماية الوصف القصير شغال لو كان مفعّل
+
+### بديل mu-plugin
+1. ارفع الملف إلى `wp-content/mu-plugins/sokany-protect-long-description.php`
+2. لو المجلد مش موجود أنشئه
+3. تأكد إن أول سطر في الملف `<?php` موجود (في نسخة الريبو الملف يبدأ بتعليق؛ لو رفعت كـ mu-plugin أضف `<?php` في أول سطر)
+
+### التحقق
+1. افتح منتج → اكتب وصف طويل وحط صورة جوه الإيديتور → حدّث
+2. خلّي ARP يعمل sync (أو أي تحديث API)
+3. الوصف والصور لازم يفضلوا موجودين
+4. WooCommerce → **حماية الوصف الطويل**: لو حصل منع مسح، هتشوف Product ID + URI + User Agent في السجل
+
+### ملاحظات
+- المسح اليدوي من شاشة المنتج في الأدمن **مسموح**
+- للسماح بالمسح عبر API لمنتج نادر: meta `_sokany_allow_clear_long_description` = `yes`
+- بعد ما تعرف مصدر المسح من السجل، أصلّح إعدادات ARP بحيث متبعتش `description` فاضي؛ وخلي السنابت شغال كشبكة أمان
+- السنابت بيمنع المسح الفاضي فقط. لو الـ API بعت وصف جديد غير فاضي، الاستبدال يتم
+
+---
+
+## حماية الوصف القصير v1.0 (`sokany-eg.com`) — منع ARP/API من مسح Short Description
+
+ملف: [`sokany-protect-short-description-v1.0.php`](sokany-protect-short-description-v1.0.php)
+
+### المشكلة
+الداتا انتري بيكتب Short Description في ووردبريس، وبعد شوية يختفي. السبب الشائع: تكامل ARP/ERP يعمل تحديث Woo REST ويرسل `short_description` فاضي فيمسح الـ excerpt. مش من Tooliano storefront.
+
+### التثبيت (Code Snippets — الموصى به)
+1. على `sokany-eg.com` → Snippets → Add New
+2. Title: `SOKANY Protect Short Description v1.0`
+3. الصق محتوى الملف **بدون** سطر `<?php`
+4. Run: **Everywhere**
+5. Save & Activate
+6. امسح كاش الموقع (Hostinger / LiteSpeed / أي كاش)
+
+### بديل mu-plugin
+1. ارفع الملف إلى `wp-content/mu-plugins/sokany-protect-short-description.php`
+2. لو المجلد مش موجود أنشئه
+3. تأكد إن أول سطر في الملف `<?php` موجود (في نسخة الريبو الملف يبدأ بتعليق؛ لو رفعت كـ mu-plugin أضف `<?php` في أول سطر)
+
+### التحقق
+1. افتح منتج → اكتب Short Description → حدّث
+2. خلّي ARP يعمل sync (أو أي تحديث API)
+3. الوصف لازم يفضل موجود
+4. WooCommerce → **حماية الوصف القصير**: لو حصل منع مسح، هتشوف Product ID + URI + User Agent في السجل
+
+### ملاحظات
+- المسح اليدوي من شاشة المنتج في الأدمن **مسموح**
+- للسماح بالمسح عبر API لمنتج نادر: meta `_sokany_allow_clear_short_description` = `yes`
+- بعد ما تعرف مصدر المسح من السجل، أصلّح إعدادات ARP؛ وخلي السنابت شغال كشبكة أمان
+
+---
+
+## أوتليت v1.0 (`sokany-outlet-fields-v1.0.php`)
+
+ملف: [`sokany-outlet-fields-v1.0.php`](sokany-outlet-fields-v1.0.php)
+
+### التثبيت
+1. Snippets → Add New → Title: `SOKANY Outlet Fields v1.0`
+2. الصق المحتوى **بدون** `<?php`
+3. Run: **Everywhere** → Save & Activate
+4. يتأكد من وجود تصنيف منتج slug = `outlet` (أوتليت)
+
+### رفع الموظف
+- **قطعة فريدة:** منتج جديد → تصنيف أوتليت فقط → كمية 1 → صور → صندوق «أوتليت — العيب والخصم» → سعر عادي + Sale → نشر
+- **موديل كتالوج:** افتح المنتج → أضف تصنيف أوتليت → اكتب العيب → Sale price → تحديث
+- نسبة الخصم تظهر تلقائيًا على المتجر من فرق السعر العادي والتخفيض
+- العرض للعميل: `https://tooliano.com/outlet` (وصفحة المنتج)
+
+---
+
 ## 0) SOKANY Media Usage Badge v1.2 (`sokany-eg.com`) — ارتباط صور المكتبة
 
 ملف: [`sokany-media-usage-badge-v1.2.php`](sokany-media-usage-badge-v1.2.php)  
