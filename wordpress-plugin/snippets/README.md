@@ -5,6 +5,29 @@
 
 ---
 
+## جاليري المنتج على الموبايل v1.0 (`sokany-eg.com`) — إظهار الصورة الكبيرة فوق المصغرات
+
+ملف: [`sokany-product-gallery-mobile-v1.0.php`](sokany-product-gallery-mobile-v1.0.php)
+
+### المشكلة
+في صفحة المنتج على الموبايل، مكان الصورة الكبيرة يفضل فاضي أبيض، والأسهم ظاهرة، والصور المصغرة تبان تحت الفراغ. السبب: ووردبريس حاطط `loading="lazy"` على صورة الجاليري الرئيسية، والصورة جوه سلايدر WoodMart، فعلى الموبايل أحياناً ما بتترسمش. الصور المصغرة مسارها مختلف فتظهر.
+
+### من غير سنابت
+1. WoodMart → Theme Settings → Performance → Lazy loading → فعّل **Disable native WordPress lazy loading**
+2. LiteSpeed Cache → تأكد إن Lazy Load Images مقفول
+3. امسح كاش LiteSpeed وافتح الصفحة من الموبايل تحديث قوي
+
+### التثبيت (Code Snippets)
+1. على `sokany-eg.com` → Snippets → Add New
+2. Title: `SOKANY Product Gallery Mobile Fix v1.0`
+3. الصق محتوى الملف **بدون** سطر `<?php`
+4. Run: **Only run on site front-end**
+5. Save & Activate
+6. امسح كاش LiteSpeed/Hostinger
+7. افتح صفحة منتج من الموبايل وتأكد إن الصورة الكبيرة ظاهرة فوق المصغرات
+
+---
+
 ## حماية الوصف الطويل v1.0 (`sokany-eg.com`) — منع ARP/API من مسح Description وصور الإيديتور
 
 ملف: [`sokany-protect-long-description-v1.0.php`](sokany-protect-long-description-v1.0.php)
