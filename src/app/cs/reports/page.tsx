@@ -27,6 +27,7 @@ export default async function CsReportsPage({
   const params = (await searchParams) || {};
   const requested = params.tab;
   let tab:
+    | "catalog"
     | "overview"
     | "home-confirm"
     | "missing-invoice"
@@ -36,25 +37,27 @@ export default async function CsReportsPage({
     | "sc-intake"
     | "staff-duties"
     | "staff-performance" =
-    requested === "home-confirm"
-      ? "home-confirm"
-      : requested === "staff-duties"
-        ? "staff-duties"
-        : requested === "staff-performance"
-          ? "staff-performance"
-          : requested === "missing-invoice"
-            ? "missing-invoice"
-            : requested === "cash-payouts"
-              ? "cash-payouts"
-              : requested === "customer-returns"
-                ? "customer-returns"
-                : requested === "customer-sales"
-                  ? "customer-sales"
-                  : requested === "sc-intake"
-                    ? "sc-intake"
-                    : "overview";
+    requested === "overview"
+      ? "overview"
+      : requested === "home-confirm"
+        ? "home-confirm"
+        : requested === "staff-duties"
+          ? "staff-duties"
+          : requested === "staff-performance"
+            ? "staff-performance"
+            : requested === "missing-invoice"
+              ? "missing-invoice"
+              : requested === "cash-payouts"
+                ? "cash-payouts"
+                : requested === "customer-returns"
+                  ? "customer-returns"
+                  : requested === "customer-sales"
+                    ? "customer-sales"
+                    : requested === "sc-intake"
+                      ? "sc-intake"
+                      : "catalog";
   if (!(isSupervisor || isAdmin)) {
-    const allowedTabs = new Set<string>();
+    const allowedTabs = new Set<string>(["catalog"]);
     if (isAccounting) {
       allowedTabs.add("missing-invoice");
       allowedTabs.add("cash-payouts");
@@ -63,7 +66,7 @@ export default async function CsReportsPage({
     }
     if (isScManager) allowedTabs.add("sc-intake");
     if (!allowedTabs.has(tab)) {
-      tab = isScManager ? "sc-intake" : "cash-payouts";
+      tab = "catalog";
     }
   }
 
@@ -73,7 +76,7 @@ export default async function CsReportsPage({
     byAgent: [] as Array<{ name: string; count: number; confirmed: number }>,
   };
 
-  if (isSupervisor || isAdmin) {
+  if ((isSupervisor || isAdmin) && tab === "overview") {
     const agents = await listActiveCsAgents();
     const rows = await listCsConfirmationsForViewer({
       agentId: session.user.csAgentId,

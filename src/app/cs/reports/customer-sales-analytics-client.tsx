@@ -218,6 +218,159 @@ function egp(value: number) {
   return `${Math.round(value * 100) / 100} ج.م`;
 }
 
+const OUTCOME_LABEL: Record<OutcomeFilter, string> = {
+  all: "كل الحالات",
+  delivered: "تم بنجاح",
+  cancelled: "إلغاء",
+  refused: "رفض استلام",
+  return: "استرجاع",
+  exchange: "استبدال",
+};
+const VALUE_LABEL: Record<ValueBucket, string> = {
+  all: "كل القيم",
+  lt5000: "أقل من 5000",
+  "5to10": "5000 إلى 10000",
+  gt10000: "أكثر من 10000",
+};
+const CARRIER_LABEL: Record<CarrierFilter, string> = {
+  all: "كل شركات الشحن",
+  bosta: "بوسطة",
+  temima: "سيد تميمة",
+  couriers: "المناديب",
+  eid: "عيد",
+  momen: "مؤمن",
+};
+const PAYMENT_LABEL: Record<PaymentFilter, string> = {
+  all: "كل طرق الدفع",
+  cod: "دفع عند الاستلام",
+  fawry: "فوري",
+  prepaid: "مدفوع بالكامل",
+  deposit: "عليه ديبوزت",
+  card: "فيزا / بطاقة",
+};
+
+type AppliedFilters = {
+  from: string;
+  to: string;
+  outcome: OutcomeFilter;
+  valueBucket: ValueBucket;
+  governorate: string;
+  area: string;
+  carrier: CarrierFilter;
+  payment: PaymentFilter;
+};
+
+function productRowsFor(
+  panel: ProductPanel,
+  data: AnalyticsPayload | null,
+): Array<{
+  key: string;
+  name: string;
+  sku: string;
+  qty: number;
+  value: number;
+  stock?: number;
+  turnover?: number;
+}> {
+  if (panel === "top") {
+    return (data?.byProduct || []).map((row) => ({
+      key: `t:${row.name}:${row.sku}`,
+      name: row.name,
+      sku: row.sku,
+      qty: row.quantity,
+      value: row.value,
+    }));
+  }
+  if (panel === "least") {
+    return (data?.leastSold || []).map((row) => ({
+      key: `l:${row.name}:${row.sku}`,
+      name: row.name,
+      sku: row.sku,
+      qty: row.soldInPeriod,
+      value: row.value,
+      stock: row.stockQuantity,
+      turnover: row.turnover,
+    }));
+  }
+  if (panel === "stagnant") {
+    return (data?.stagnant || []).map((row) => ({
+      key: `s:${row.name}:${row.sku}`,
+      name: row.name,
+      sku: row.sku,
+      qty: row.soldInPeriod,
+      value: row.value,
+      stock: row.stockQuantity,
+      turnover: row.turnover,
+    }));
+  }
+  return (data?.motion || []).map((row) => ({
+    key: `m:${row.name}:${row.sku}`,
+    name: row.name,
+    sku: row.sku,
+    qty: row.soldInPeriod,
+    value: row.value,
+    stock: row.stockQuantity,
+    turnover: row.turnover,
+  }));
+}
+
+function ProductPanelTable({
+  panel,
+  data,
+  loading,
+}: {
+  panel: ProductPanel;
+  data: AnalyticsPayload | null;
+  loading: boolean;
+}) {
+  const rows = productRowsFor(panel, data);
+  const showStockCols = panel !== "top";
+  return (
+    <table className="w-full border-collapse text-right text-sm">
+      <thead className="bg-[#F5F5F0] text-xs font-extrabold">
+        <tr>
+          <th className="border border-black/10 px-2 py-2">المنتج</th>
+          {showStockCols ? <th className="border border-black/10 px-2 py-2">مخزون</th> : null}
+          <th className="border border-black/10 px-2 py-2">{panel === "top" ? "الكمية" : "مبيعات الفترة"}</th>
+          {showStockCols ? <th className="border border-black/10 px-2 py-2">دوران</th> : null}
+          <th className="border border-black/10 px-2 py-2">القيمة</th>
+        </tr>
+      </thead>
+      <tbody>
+        {rows.length ? (
+          rows.map((row) => (
+            <tr key={row.key}>
+              <td className="border border-black/10 px-2 py-2 font-bold">
+                {row.name}
+                {row.sku ? (
+                  <div className="text-[11px] text-[#14213D]/55" dir="ltr">
+                    {row.sku}
+                  </div>
+                ) : null}
+              </td>
+              {showStockCols ? <td className="border border-black/10 px-2 py-2 font-bold">{row.stock ?? 0}</td> : null}
+              <td className="border border-black/10 px-2 py-2 font-bold">{row.qty}</td>
+              {showStockCols ? (
+                <td className="border border-black/10 px-2 py-2 font-bold">{row.turnover ?? 0}</td>
+              ) : null}
+              <td className="border border-black/10 px-2 py-2 font-bold">{egp(row.value)}</td>
+            </tr>
+          ))
+        ) : (
+          <tr>
+            <td
+              colSpan={showStockCols ? 5 : 3}
+              className="px-3 py-6 text-center text-xs font-bold text-[#14213D]/50"
+            >
+              {loading ? "…" : "مفيش منتجات."}
+            </td>
+          </tr>
+        )}
+      </tbody>
+    </table>
+  );
+}
+
 export function CustomerSalesAnalyticsClient() {
   const [dateFrom, setDateFrom] = useState(cairoTodayYmd());
   const [dateTo, setDateTo] = useState(cairoTodayYmd());
@@ -232,6 +385,16 @@ export function CustomerSalesAnalyticsClient() {
   const [loading, setLoading] = useState(true);
   const [message, setMessage] = useState("");
   const [data, setData] = useState<AnalyticsPayload | null>(null);
+  const [applied, setApplied] = useState<AppliedFilters>({
+    from: cairoTodayYmd(),
+    to: cairoTodayYmd(),
+    outcome: "all",
+    valueBucket: "all",
+    governorate: "",
+    area: "",
+    carrier: "all",
+    payment: "all",
+  });
   const loadSeq = useRef(0);
   const [productPanel, setProductPanel] = useState<ProductPanel>("top");
 
@@ -290,21 +453,55 @@ export function CustomerSalesAnalyticsClient() {
         }
         if (local.body.dateFrom) setDateFrom(local.body.dateFrom);
         if (local.body.dateTo) setDateTo(local.body.dateTo);
+        setApplied({
+          from: local.body.dateFrom || params.from,
+          to: local.body.dateTo || params.to,
+          outcome: params.outcome,
+          valueBucket: params.valueBucket,
+          governorate: params.governorate,
+          area: params.area,
+          carrier: params.carrier,
+          payment: params.payment,
+        });
         setData(local.body);
 
         const full = await readReport("full");
         if (loadSeq.current !== seq) return;
         if (!full.res.ok) {
           setMessage(full.body.message || "تعذر إكمال مطابقة بوسطة. الأرقام الظاهرة من إشارات CS المحلية فقط.");
+          setData({
+            ...local.body,
+            bostaMatchStatus: "failed",
+            bostaNote: "تعذر إكمال مطابقة بوسطة. الأرقام المطبوعة من إشارات CS المحلية فقط.",
+          });
           setLoading(false);
           return;
         }
         if (full.body.dateFrom) setDateFrom(full.body.dateFrom);
         if (full.body.dateTo) setDateTo(full.body.dateTo);
+        setApplied({
+          from: full.body.dateFrom || params.from,
+          to: full.body.dateTo || params.to,
+          outcome: params.outcome,
+          valueBucket: params.valueBucket,
+          governorate: params.governorate,
+          area: params.area,
+          carrier: params.carrier,
+          payment: params.payment,
+        });
         setData(full.body);
       } catch {
         if (loadSeq.current !== seq) return;
         setMessage("تعذر إكمال التحميل. لو ظهرت أرقام، فهي من إشارات CS المحلية فقط.");
+        setData((prev) =>
+          prev
+            ? {
+                ...prev,
+                bostaMatchStatus: "failed",
+                bostaNote: "تعذر إكمال مطابقة بوسطة. الأرقام المطبوعة من إشارات CS المحلية فقط.",
+              }
+            : prev,
+        );
       }
       if (loadSeq.current === seq) setLoading(false);
     },
@@ -390,65 +587,19 @@ export function CustomerSalesAnalyticsClient() {
     setAdBusy(false);
   }
 
-  const productRows: Array<{
-    key: string;
-    name: string;
-    sku: string;
-    qty: number;
-    value: number;
-    stock?: number;
-    turnover?: number;
-  }> =
-    productPanel === "top"
-      ? (data?.byProduct || []).map((row) => ({
-          key: `t:${row.name}:${row.sku}`,
-          name: row.name,
-          sku: row.sku,
-          qty: row.quantity,
-          value: row.value,
-        }))
-      : productPanel === "least"
-        ? (data?.leastSold || []).map((row) => ({
-            key: `l:${row.name}:${row.sku}`,
-            name: row.name,
-            sku: row.sku,
-            qty: row.soldInPeriod,
-            value: row.value,
-            stock: row.stockQuantity,
-            turnover: row.turnover,
-          }))
-        : productPanel === "stagnant"
-          ? (data?.stagnant || []).map((row) => ({
-              key: `s:${row.name}:${row.sku}`,
-              name: row.name,
-              sku: row.sku,
-              qty: row.soldInPeriod,
-              value: row.value,
-              stock: row.stockQuantity,
-              turnover: row.turnover,
-            }))
-          : (data?.motion || []).map((row) => ({
-              key: `m:${row.name}:${row.sku}`,
-              name: row.name,
-              sku: row.sku,
-              qty: row.soldInPeriod,
-              value: row.value,
-              stock: row.stockQuantity,
-              turnover: row.turnover,
-            }));
-
-  const showStockCols = productPanel !== "top";
+  const printReady = Boolean(data) && !loading && data?.bostaMatchStatus !== "pending";
+  const singleDay = Boolean(data?.dateFrom && data.dateFrom === data.dateTo);
 
   return (
-    <div className="space-y-4" dir="rtl">
-      <div>
+    <div className="space-y-4 sales-analytics-print" dir="rtl">
+      <div className="sales-print-hide">
         <h1 className="text-2xl font-extrabold text-[#14213D]">تحليلات العملاء والمبيعات</h1>
         <p className="text-sm font-bold text-[#14213D]/70">
           عدد الأوردرات والإيراد حسب الحالة والقيمة والمكان، مع نسب المرتجع لكل شركة ومنطقة وسبب، وتحليلات الدفع والديبوزت، وتسليم بوسطة وتكلفة الدعاية وحركة المخزون.
         </p>
       </div>
 
-      <div className="grid gap-2 rounded-2xl bg-white p-3 shadow ring-1 ring-[#14213D]/10">
+      <div className="sales-print-hide grid gap-2 rounded-2xl bg-white p-3 shadow ring-1 ring-[#14213D]/10">
         <div className="flex flex-wrap items-center gap-2">
           <div className={`${DATE_CONTROL} cs-date-field flex cursor-pointer items-center gap-1.5`} onClick={openDateField}>
             <span className="pointer-events-none shrink-0 text-[#14213D]/60">من</span>
@@ -539,6 +690,14 @@ export function CustomerSalesAnalyticsClient() {
           >
             {loading ? "جاري التحليل…" : "عرض"}
           </button>
+          <button
+            type="button"
+            disabled={!printReady}
+            onClick={() => window.print()}
+            className="h-9 rounded-lg bg-[#0D9488] px-3 text-xs font-extrabold text-white disabled:opacity-60"
+          >
+            {printReady ? "طباعة" : "استنى اكتمال الأرقام"}
+          </button>
           {(governorate || area || cityId || districtId) && (
             <button
               type="button"
@@ -570,6 +729,21 @@ export function CustomerSalesAnalyticsClient() {
             }}
           />
         </div>
+      </div>
+
+      <div className="sales-print-target space-y-4">
+      <div className="sales-print-only hidden">
+        <h1 className="text-xl font-extrabold">تحليلات العملاء والمبيعات</h1>
+        <p className="text-sm font-bold">
+          من {applied.from} إلى {applied.to}
+        </p>
+        <p className="text-xs font-bold">
+          الحالة: {OUTCOME_LABEL[applied.outcome]} · القيمة: {VALUE_LABEL[applied.valueBucket]} · الشحن:{" "}
+          {CARRIER_LABEL[applied.carrier]} · الدفع: {PAYMENT_LABEL[applied.payment]}
+          {applied.governorate || applied.area
+            ? ` · المكان: ${[applied.governorate, applied.area].filter(Boolean).join(" / ")}`
+            : " · المكان: كل المناطق"}
+        </p>
       </div>
 
       {message ? <p className="rounded-xl bg-red-50 px-3 py-2 text-sm font-bold text-red-800">{message}</p> : null}
@@ -1088,7 +1262,7 @@ export function CustomerSalesAnalyticsClient() {
 
       <section className="space-y-3 rounded-2xl bg-white p-3 shadow ring-1 ring-[#14213D]/10">
         <div className="text-sm font-extrabold text-[#14213D]">مصروف الدعاية / السوشيال</div>
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="sales-print-hide flex flex-wrap items-center gap-2">
           <div className={`${DATE_CONTROL} cs-date-field flex cursor-pointer items-center gap-1.5`} onClick={openDateField}>
             <span className="pointer-events-none shrink-0 text-[#14213D]/60">من</span>
             <input
@@ -1138,7 +1312,7 @@ export function CustomerSalesAnalyticsClient() {
             {adBusy ? "…" : "حفظ"}
           </button>
         </div>
-        {adMessage ? <p className="text-xs font-bold text-[#14213D]/70">{adMessage}</p> : null}
+        {adMessage ? <p className="sales-print-hide text-xs font-bold text-[#14213D]/70">{adMessage}</p> : null}
         {(data?.adSpend?.entries || []).length ? (
           <div className="overflow-x-auto">
             <table className="w-full border-collapse text-right text-sm">
@@ -1148,7 +1322,7 @@ export function CustomerSalesAnalyticsClient() {
                   <th className="border border-black/10 px-2 py-2">القناة</th>
                   <th className="border border-black/10 px-2 py-2">المبلغ</th>
                   <th className="border border-black/10 px-2 py-2">ملاحظة</th>
-                  <th className="border border-black/10 px-2 py-2"> </th>
+                  <th className="sales-print-hide border border-black/10 px-2 py-2"> </th>
                 </tr>
               </thead>
               <tbody>
@@ -1160,7 +1334,7 @@ export function CustomerSalesAnalyticsClient() {
                     <td className="border border-black/10 px-2 py-2 font-bold">{row.channel || "—"}</td>
                     <td className="border border-black/10 px-2 py-2 font-bold">{egp(row.amountEgp)}</td>
                     <td className="border border-black/10 px-2 py-2 font-bold">{row.note || "—"}</td>
-                    <td className="border border-black/10 px-2 py-2">
+                    <td className="sales-print-hide border border-black/10 px-2 py-2">
                       <button
                         type="button"
                         disabled={adBusy}
@@ -1210,12 +1384,12 @@ export function CustomerSalesAnalyticsClient() {
             </tbody>
           </table>
           <p className="px-3 py-2 text-[11px] font-bold text-[#14213D]/55">
-            «تم بنجاح» يشمل تسليم بوسطة خلال الفترة + تميمة/مندوب/علامات CS.
+            «تم بنجاح» يشمل مطابقة تسليم بوسطة لأوردرات الفترة + تميمة/مندوب/علامات CS. أوردرات تاريخ إنشائها برة الفلتر مش داخلة الجداول دي.
           </p>
         </section>
 
         <section className="overflow-x-auto rounded-2xl bg-white shadow ring-1 ring-[#14213D]/10">
-          <div className="flex flex-wrap items-center gap-2 border-b border-black/5 px-3 py-2">
+          <div className="sales-print-hide flex flex-wrap items-center gap-2 border-b border-black/5 px-3 py-2">
             <span className="text-sm font-extrabold text-[#14213D]">المنتجات</span>
             {(
               [
@@ -1237,52 +1411,24 @@ export function CustomerSalesAnalyticsClient() {
               </button>
             ))}
           </div>
-          <table className="w-full border-collapse text-right text-sm">
-            <thead className="bg-[#F5F5F0] text-xs font-extrabold">
-              <tr>
-                <th className="border border-black/10 px-2 py-2">المنتج</th>
-                {showStockCols ? <th className="border border-black/10 px-2 py-2">مخزون</th> : null}
-                <th className="border border-black/10 px-2 py-2">
-                  {productPanel === "top" ? "الكمية" : "مبيعات الفترة"}
-                </th>
-                {showStockCols ? <th className="border border-black/10 px-2 py-2">دوران</th> : null}
-                <th className="border border-black/10 px-2 py-2">القيمة</th>
-              </tr>
-            </thead>
-            <tbody>
-              {productRows.length ? (
-                productRows.map((row) => (
-                  <tr key={row.key}>
-                    <td className="border border-black/10 px-2 py-2 font-bold">
-                      {row.name}
-                      {row.sku ? (
-                        <div className="text-[11px] text-[#14213D]/55" dir="ltr">
-                          {row.sku}
-                        </div>
-                      ) : null}
-                    </td>
-                    {showStockCols ? (
-                      <td className="border border-black/10 px-2 py-2 font-bold">{row.stock ?? 0}</td>
-                    ) : null}
-                    <td className="border border-black/10 px-2 py-2 font-bold">{row.qty}</td>
-                    {showStockCols ? (
-                      <td className="border border-black/10 px-2 py-2 font-bold">{row.turnover ?? 0}</td>
-                    ) : null}
-                    <td className="border border-black/10 px-2 py-2 font-bold">{egp(row.value)}</td>
-                  </tr>
-                ))
-              ) : (
-                <tr>
-                  <td
-                    colSpan={showStockCols ? 5 : 3}
-                    className="px-3 py-6 text-center text-xs font-bold text-[#14213D]/50"
-                  >
-                    {loading ? "…" : "مفيش منتجات."}
-                  </td>
-                </tr>
-              )}
-            </tbody>
-          </table>
+          <div className="sales-print-hide">
+            <ProductPanelTable panel={productPanel} data={data} loading={loading} />
+          </div>
+          <div className="sales-print-only hidden space-y-3 p-2">
+            {(
+              [
+                ["top", "الأعلى مبيعًا"],
+                ["least", "الأقل مبيعًا"],
+                ["stagnant", "رواكد — مخزون اللحظة ومبيعات الفترة"],
+                ["motion", "دوران — مخزون اللحظة ومبيعات الفترة"],
+              ] as const
+            ).map(([id, label]) => (
+              <div key={id}>
+                <div className="mb-1 text-sm font-extrabold">{label}</div>
+                <ProductPanelTable panel={id} data={data} loading={loading} />
+              </div>
+            ))}
+          </div>
         </section>
       </div>
 
@@ -1329,7 +1475,9 @@ export function CustomerSalesAnalyticsClient() {
       </section>
 
       <section className="overflow-x-auto rounded-2xl bg-white shadow ring-1 ring-[#14213D]/10">
-        <div className="border-b border-black/5 px-3 py-2 text-sm font-extrabold text-[#14213D]">عيّنة أوردرات</div>
+        <div className="border-b border-black/5 px-3 py-2 text-sm font-extrabold text-[#14213D]">
+          {singleDay ? "أوردرات اليوم" : "عيّنة أوردرات"}
+        </div>
         <table className="min-w-[1100px] w-full border-collapse text-right text-sm">
           <thead className="bg-[#F5F5F0] text-xs font-extrabold">
             <tr>
@@ -1379,6 +1527,51 @@ export function CustomerSalesAnalyticsClient() {
           </tbody>
         </table>
       </section>
+      </div>
+
+      <style jsx global>{`
+        @media print {
+          body * {
+            visibility: hidden !important;
+          }
+          .sales-print-target,
+          .sales-print-target * {
+            visibility: visible !important;
+          }
+          .sales-print-target {
+            position: absolute;
+            inset: 0;
+            padding: 6mm;
+            background: white;
+            color: black;
+          }
+          .sales-print-hide {
+            display: none !important;
+          }
+          .sales-print-only {
+            display: block !important;
+          }
+          .sales-print-target table {
+            width: 100%;
+            border-collapse: collapse;
+          }
+          .sales-print-target th,
+          .sales-print-target td {
+            border: 1px solid #14213d !important;
+            padding: 4px 6px;
+          }
+          .sales-print-target thead {
+            display: table-header-group;
+          }
+          .sales-print-target tr {
+            break-inside: avoid;
+          }
+          @page {
+            size: A4 landscape;
+            margin: 8mm;
+          }
+        }
+      `}</style>
     </div>
   );
 }

@@ -620,39 +620,8 @@ function rowMatchesBostaDelivered(
   return false;
 }
 
-async function loadRowsByKeys(
-  prisma: NonNullable<ReturnType<typeof getPrismaClient>>,
-  trackings: string[],
-  orderRefs: string[],
-  excludeIds: Set<number>,
-) {
-  const out: RawRow[] = [];
-  const pushRows = async (clause: string, values: string[]) => {
-    if (!values.length) return;
-    const chunkSize = 200;
-    for (let i = 0; i < values.length; i += chunkSize) {
-      const slice = values.slice(i, i + chunkSize);
-      const marks = slice.map(() => "?").join(",");
-      const rows = await prisma.$queryRawUnsafe<RawRow[]>(
-        `SELECT
-            ${ANALYTICS_COLUMNS}
-          FROM CsOrderConfirmation c
-          WHERE ${clause.replace("__IN__", marks)}
-          LIMIT 2000`,
-        ...slice,
-      );
-      for (const row of rows) {
-        const id = Number(row.id);
-        if (excludeIds.has(id)) continue;
-        excludeIds.add(id);
-        out.push(row);
-      }
-    }
-  };
-
-  await pushRows("c.trackingNumber IN (__IN__)", trackings);
-  await pushRows("c.wooOrderNumber IN (__IN__)", orderRefs);
-  return out;
+function limitRows<T>(rows: T[], limit: number, unlimited: boolean) {
+  return unlimited ? rows : rows.slice(0, limit);
 }
 
 function accumulateProducts(
@@ -681,6 +650,7 @@ function accumulateProducts(
 
 async function buildMotionPanels(
   deliveredProducts: Map<string, { name: string; sku: string; quantity: number; value: number }>,
+  unlimited: boolean,
 ): Promise<{
   motion: ProductMotionRow[];
   stagnant: ProductMotionRow[];
@@ -704,9 +674,13 @@ async function buildMotionPanels(
         turnover: row.quantity,
         isStagnant: false,
       }))
-      .sort((a, b) => b.soldInPeriod - a.soldInPeriod || b.value - a.value)
-      .slice(0, MOTION_LIMIT);
-    return { motion: fallback, stagnant: [], leastSold: [], stockNote };
+      .sort((a, b) => b.soldInPeriod - a.soldInPeriod || b.value - a.value);
+    return {
+      motion: limitRows(fallback, MOTION_LIMIT, unlimited),
+      stagnant: [],
+      leastSold: [],
+      stockNote,
+    };
   }
 
   const soldBySku = new Map<string, { quantity: number; value: number; name: string }>();
@@ -774,17 +748,23 @@ async function buildMotionPanels(
   const sortedMotion = [...motion].sort(
     (a, b) => b.soldInPeriod - a.soldInPeriod || b.value - a.value || a.name.localeCompare(b.name, "ar"),
   );
-  const stagnant = motion
-    .filter((row) => row.isStagnant)
-    .sort((a, b) => b.stockQuantity - a.stockQuantity || a.soldInPeriod - b.soldInPeriod)
-    .slice(0, MOTION_LIMIT);
-  const leastSold = motion
-    .filter((row) => row.stockQuantity > 0)
-    .sort((a, b) => a.soldInPeriod - b.soldInPeriod || b.stockQuantity - a.stockQuantity)
-    .slice(0, MOTION_LIMIT);
+  const stagnant = limitRows(
+    motion
+      .filter((row) => row.isStagnant)
+      .sort((a, b) => b.stockQuantity - a.stockQuantity || a.soldInPeriod - b.soldInPeriod),
+    MOTION_LIMIT,
+    unlimited,
+  );
+  const leastSold = limitRows(
+    motion
+      .filter((row) => row.stockQuantity > 0)
+      .sort((a, b) => a.soldInPeriod - b.soldInPeriod || b.stockQuantity - a.stockQuantity),
+    MOTION_LIMIT,
+    unlimited,
+  );
 
   return {
-    motion: sortedMotion.slice(0, MOTION_LIMIT),
+    motion: limitRows(sortedMotion, MOTION_LIMIT, unlimited),
     stagnant,
     leastSold,
     stockNote,
@@ -801,6 +781,7 @@ export async function getCustomerSalesAnalytics(
   const dateFrom = isYmd(input.dateFrom) ? input.dateFrom : cairoTodayYmd();
   let dateTo = isYmd(input.dateTo) ? input.dateTo : dateFrom;
   if (dateTo < dateFrom) dateTo = dateFrom;
+  const singleDay = dateFrom === dateTo;
 
   const outcome = parseOutcome(input.outcome);
   const valueBucket = parseValueBucket(input.valueBucket);
@@ -871,13 +852,13 @@ export async function getCustomerSalesAnalytics(
       }
       if (bostaListed.incomplete) {
         bostaMatchStatus = "failed";
-        bostaNote = `بوسطة: ${bostaListed.message || "تصفح الشحنات المسلَّمة لم يكتمل."} — المطابقة جزئية من ${bostaListed.rows.length} شحنة، ومش نتيجة نهائية.`;
+        bostaNote = `بوسطة: ${bostaListed.message || "تصفح الشحنات المسلَّمة لم يكتمل."} — المطابقة جزئية من ${bostaListed.rows.length} شحنة، ومش نتيجة نهائية. جداول CS تعتمد تاريخ إنشاء الأوردر داخل الفترة فقط.`;
       } else if (bostaListed.rows.length) {
         bostaMatchStatus = "complete";
-        bostaNote = `تم بنجاح يشمل ${bostaListed.rows.length} شحنة بوسطة مُسلَّمة خلال الفترة (مطابقة على التتبع/رقم الأوردر).`;
+        bostaNote = `مطابقة بوسطة حدّثت حالة التسليم لأوردرات الفترة فقط، من ${bostaListed.rows.length} شحنة مُسلَّمة خلال الفترة. أوردرات تاريخ إنشائها برة الفلتر مش داخلة جداول CS.`;
       } else {
         bostaMatchStatus = "complete";
-        bostaNote = "مفيش شحنات بوسطة بحالة تسليم خلال الفترة من المنصة.";
+        bostaNote = "مفيش شحنات بوسطة بحالة تسليم خلال الفترة من المنصة. جداول CS تعتمد تاريخ إنشاء الأوردر داخل الفترة.";
       }
     }
   }
@@ -1156,7 +1137,7 @@ export async function getCustomerSalesAnalytics(
         accumulateProducts(snap, deliveredProductMap);
       }
 
-      if (sample.length < SAMPLE_LIMIT) {
+      if (singleDay || sample.length < SAMPLE_LIMIT) {
         const createdAt = isoOrNull(snap?.dateCreated) || isoOrNull(row.createdAt) || null;
         sample.push({
           confirmationId: id,
@@ -1180,17 +1161,6 @@ export async function getCustomerSalesAnalytics(
     await processRows(rows);
   }
 
-  // Include CS confirmations delivered by Bosta in-period even if createdAt is outside the window.
-  if (bostaTrackingSet.size || bostaOrderRefSet.size) {
-    const extra = await loadRowsByKeys(
-      prisma,
-      [...bostaTrackingSet],
-      [...bostaOrderRefSet],
-      new Set(seenIds),
-    );
-    if (extra.length) await processRows(extra);
-  }
-
   for (const row of deliveredProductMap.values()) {
     deliveredPieces += row.quantity;
   }
@@ -1201,7 +1171,7 @@ export async function getCustomerSalesAnalytics(
   const spendToSalesPct =
     deliveredRevenue > 0 ? Math.round((adSpend.total / deliveredRevenue) * 1000) / 10 : null;
 
-  const motionPanels = await buildMotionPanels(deliveredProductMap);
+  const motionPanels = await buildMotionPanels(deliveredProductMap, singleDay);
   if (motionPanels.stockNote) {
     warning = [warning, motionPanels.stockNote].filter(Boolean).join(" ");
   }
@@ -1225,13 +1195,16 @@ export async function getCustomerSalesAnalytics(
       cancelRate: row.count ? Math.round((row.cancelled / row.count) * 1000) / 10 : 0,
       refuseRate: row.count ? Math.round((row.refused / row.count) * 1000) / 10 : 0,
     }))
-    .sort((a, b) => b.count - a.count || b.value - a.value)
-    .slice(0, TOP_AREAS);
+    .sort((a, b) => b.count - a.count || b.value - a.value);
+  const byAreaLimited = limitRows(byArea, TOP_AREAS, singleDay);
 
-  const byProduct = [...byProductMap.values()]
-    .map((row) => ({ ...row, value: Math.round(row.value * 100) / 100 }))
-    .sort((a, b) => b.quantity - a.quantity || b.value - a.value)
-    .slice(0, TOP_PRODUCTS);
+  const byProduct = limitRows(
+    [...byProductMap.values()]
+      .map((row) => ({ ...row, value: Math.round(row.value * 100) / 100 }))
+      .sort((a, b) => b.quantity - a.quantity || b.value - a.value),
+    TOP_PRODUCTS,
+    singleDay,
+  );
 
   return {
     ok: true,
@@ -1266,7 +1239,7 @@ export async function getCustomerSalesAnalytics(
       entries: adSpend.entries,
     },
     byOutcome,
-    byArea,
+    byArea: byAreaLimited,
     byProduct,
     leastSold: motionPanels.leastSold,
     stagnant: motionPanels.stagnant,
@@ -1284,6 +1257,7 @@ export async function getCustomerSalesAnalytics(
       paymentCompare,
       temimaUnmarkedCount,
       bostaPlatform,
+      unlimited: singleDay,
     }),
     payments: {
       prepaidFullCount,
@@ -1313,7 +1287,11 @@ export async function getCustomerSalesAnalytics(
           refuseRate: pct(row.refused, row.count),
         }))
         .sort((a, b) => b.count - a.count),
-      byGovernorate: [...payGovMap.values()].sort((a, b) => b.count - a.count).slice(0, TOP_AREAS),
+      byGovernorate: limitRows(
+        [...payGovMap.values()].sort((a, b) => b.count - a.count),
+        TOP_AREAS,
+        singleDay,
+      ),
     },
     recommendations: buildRecommendations({
       orderCount,
@@ -1359,6 +1337,7 @@ function buildReturnsBlock(input: {
   paymentCompare: { cod: { count: number; refused: number }; prepaid: { count: number; refused: number } };
   temimaUnmarkedCount: number;
   bostaPlatform: BostaDashboardAnalytics | null;
+  unlimited: boolean;
 }): CustomerSalesAnalyticsResult["returns"] {
   const delivered = outcomeCount(input.byOutcomeMap, "delivered");
   const refused = outcomeCount(input.byOutcomeMap, "refused");
@@ -1405,23 +1384,29 @@ function buildReturnsBlock(input: {
         refuseRate: pct(row.refused, row.shipped),
       }))
       .sort((a, b) => b.shipped - a.shipped),
-    byArea: [...input.returnAreaMap.values()]
-      .map((row) => ({
-        ...row,
-        refuseRate: pct(row.refused, row.count),
-        returnRate: pct(row.returned, row.count),
-      }))
-      .sort((a, b) => b.refuseRate - a.refuseRate || b.refused - a.refused)
-      .slice(0, TOP_AREAS),
+    byArea: limitRows(
+      [...input.returnAreaMap.values()]
+        .map((row) => ({
+          ...row,
+          refuseRate: pct(row.refused, row.count),
+          returnRate: pct(row.returned, row.count),
+        }))
+        .sort((a, b) => b.refuseRate - a.refuseRate || b.refused - a.refused),
+      TOP_AREAS,
+      input.unlimited,
+    ),
     byReason: [...bostaReasons, ...localReasons].sort((a, b) => b.count - a.count),
-    byProduct: [...input.returnProductMap.values()]
-      .filter((row) => row.refused > 0 || row.returned > 0)
-      .map((row) => ({
-        ...row,
-        refuseRate: pct(row.refused, row.sold),
-      }))
-      .sort((a, b) => b.refused + b.returned - (a.refused + a.returned) || b.refuseRate - a.refuseRate)
-      .slice(0, TOP_PRODUCTS),
+    byProduct: limitRows(
+      [...input.returnProductMap.values()]
+        .filter((row) => row.refused > 0 || row.returned > 0)
+        .map((row) => ({
+          ...row,
+          refuseRate: pct(row.refused, row.sold),
+        }))
+        .sort((a, b) => b.refused + b.returned - (a.refused + a.returned) || b.refuseRate - a.refuseRate),
+      TOP_PRODUCTS,
+      input.unlimited,
+    ),
     depositCompare: {
       withDeposit: {
         ...input.depositCompare.withDeposit,

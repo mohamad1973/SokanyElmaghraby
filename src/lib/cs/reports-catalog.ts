@@ -27,7 +27,7 @@ export function csReportCatalog(flags: CsReportFlags): CsReportLink[] {
     {
       id: "overview",
       label: "رقابة عامة",
-      href: "/cs/reports",
+      href: "/cs/reports?tab=overview",
       description: "ملخص الأوردرات حسب الحالة والمسؤول",
       show: flags.isSupervisor || flags.isAdmin,
     },
