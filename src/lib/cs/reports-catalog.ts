@@ -77,7 +77,7 @@ export function csReportCatalog(flags: CsReportFlags): CsReportLink[] {
       id: "customer-sales",
       label: "تحليلات العملاء والمبيعات",
       href: "/cs/reports?tab=customer-sales",
-      description: "أوردرات وإيراد حسب الحالة والقيمة ومنطقة بوسطة والمنتجات",
+      description: "اختيار إجمالي للطباعة أو تفصيلي للموبايل، بأرقام الفترة الفعلية",
       show: flags.isSupervisor || flags.isAdmin || flags.isAccounting,
     },
     {

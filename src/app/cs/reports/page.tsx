@@ -9,7 +9,7 @@ import { ReportsHub } from "./reports-hub";
 export default async function CsReportsPage({
   searchParams,
 }: {
-  searchParams?: Promise<{ tab?: string }>;
+  searchParams?: Promise<{ tab?: string; view?: string }>;
 }) {
   const session = await requireCsSession();
   if (!session?.user.csAgentId) redirect("/cs/login");
@@ -26,6 +26,7 @@ export default async function CsReportsPage({
 
   const params = (await searchParams) || {};
   const requested = params.tab;
+  const salesView = params.view === "summary" || params.view === "detail" ? params.view : "";
   let tab:
     | "catalog"
     | "overview"
@@ -114,6 +115,7 @@ export default async function CsReportsPage({
   return (
     <ReportsHub
       tab={tab}
+      salesView={salesView}
       overview={overview}
       flags={{
         isSupervisor,

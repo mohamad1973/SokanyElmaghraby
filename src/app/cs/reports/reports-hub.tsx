@@ -16,6 +16,7 @@ import { StaffPerformanceReportClient } from "./staff-performance-report-client"
 
 export function ReportsHub({
   tab,
+  salesView,
   overview,
   flags,
 }: {
@@ -30,6 +31,7 @@ export function ReportsHub({
     | "sc-intake"
     | "staff-duties"
     | "staff-performance";
+  salesView?: "" | "summary" | "detail";
   overview: {
     byStatus: Array<{ status: string; count: number }>;
     byAgent: Array<{ name: string; count: number; confirmed: number }>;
@@ -93,7 +95,36 @@ export function ReportsHub({
       ) : tab === "customer-returns" && canCustomerReturns ? (
         <CustomerReturnsReportClient />
       ) : tab === "customer-sales" && canCustomerSales ? (
-        <CustomerSalesAnalyticsClient />
+        salesView === "summary" || salesView === "detail" ? (
+          <CustomerSalesAnalyticsClient mode={salesView} />
+        ) : (
+          <div className="space-y-3">
+            <div>
+              <h1 className="text-2xl font-extrabold text-[#14213D]">تحليلات العملاء والمبيعات</h1>
+              <p className="text-sm font-bold text-[#14213D]/70">اختاري شكل التقرير: إجمالي للطباعة، أو تفصيلي للموبايل والتطبيق.</p>
+            </div>
+            <div className="grid gap-3 sm:grid-cols-2">
+              <Link
+                href="/cs/reports?tab=customer-sales&view=summary"
+                className="rounded-2xl bg-white p-4 shadow ring-1 ring-[#14213D]/10 transition hover:bg-[#E6B325]/20"
+              >
+                <p className="text-lg font-extrabold text-[#14213D]">إجمالي</p>
+                <p className="mt-1 text-xs font-bold leading-5 text-[#14213D]/70">
+                  إجماليات الفترة: الطلبات، المسلَّم، الفاقد، الدعاية، والدفع. مناسب للطباعة.
+                </p>
+              </Link>
+              <Link
+                href="/cs/reports?tab=customer-sales&view=detail"
+                className="rounded-2xl bg-white p-4 shadow ring-1 ring-[#14213D]/10 transition hover:bg-[#E6B325]/20"
+              >
+                <p className="text-lg font-extrabold text-[#14213D]">تفصيلي</p>
+                <p className="mt-1 text-xs font-bold leading-5 text-[#14213D]/70">
+                  الجداول الكاملة للمناطق والمنتجات والأوردرات والمرتجعات. مناسب للموبايل والتطبيق.
+                </p>
+              </Link>
+            </div>
+          </div>
+        )
       ) : tab === "cash-payouts" && canCashPayouts ? (
         <CashPayoutReportClient />
       ) : tab === "overview" && canLeadTabs ? (

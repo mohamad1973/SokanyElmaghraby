@@ -371,7 +371,7 @@ function ProductPanelTable({
   );
 }
 
-export function CustomerSalesAnalyticsClient() {
+export function CustomerSalesAnalyticsClient({ mode = "detail" }: { mode?: "summary" | "detail" }) {
   const [dateFrom, setDateFrom] = useState(cairoTodayYmd());
   const [dateTo, setDateTo] = useState(cairoTodayYmd());
   const [outcome, setOutcome] = useState<OutcomeFilter>("all");
@@ -589,14 +589,62 @@ export function CustomerSalesAnalyticsClient() {
 
   const printReady = Boolean(data) && !loading && data?.bostaMatchStatus !== "pending";
   const singleDay = Boolean(data?.dateFrom && data.dateFrom === data.dateTo);
+  const deliveredRow = data?.byOutcome?.find((row) => row.outcome === "delivered");
+  const cancelledRow = data?.byOutcome?.find((row) => row.outcome === "cancelled");
+  const refusedRow = data?.byOutcome?.find((row) => row.outcome === "refused");
+  const returnRow = data?.byOutcome?.find((row) => row.outcome === "return");
+  const exchangeRow = data?.byOutcome?.find((row) => row.outcome === "exchange");
+  const requestedValue = data?.kpis?.totalValue || 0;
+  const deliveredValue = deliveredRow?.value || data?.adSpend?.deliveredRevenue || 0;
+  const lostValue =
+    (cancelledRow?.value || data?.returns?.cancelledValue || 0) +
+    (refusedRow?.value || data?.returns?.refusedValue || 0) +
+    (returnRow?.value || data?.returns?.returnValue || 0) +
+    (exchangeRow?.value || data?.returns?.exchangeValue || 0);
+  const lostRate = requestedValue ? Math.round((lostValue / requestedValue) * 1000) / 10 : 0;
+  const deliveredRate = data?.kpis?.orderCount
+    ? Math.round(((deliveredRow?.count || data?.returns?.deliveredCount || 0) / data.kpis.orderCount) * 1000) / 10
+    : 0;
+  const adTotal = data?.adSpend?.total || 0;
+  const roas = adTotal > 0 ? Math.round((deliveredValue / adTotal) * 10) / 10 : null;
+  const prepaidRow = data?.payments?.byMethod?.find((row) => row.key === "prepaid");
+  const codRow = data?.payments?.byMethod?.find((row) => row.key === "cod");
 
   return (
-    <div className="space-y-4 sales-analytics-print" dir="rtl">
+    <div className={`space-y-4 sales-analytics-print ${mode === "summary" ? "sales-summary-print" : ""}`} dir="rtl">
       <div className="sales-print-hide">
-        <h1 className="text-2xl font-extrabold text-[#14213D]">تحليلات العملاء والمبيعات</h1>
+        <h1 className="text-2xl font-extrabold text-[#14213D]">
+          {mode === "summary" ? "تحليلات المبيعات — إجمالي" : "تحليلات العملاء والمبيعات — تفصيلي"}
+        </h1>
         <p className="text-sm font-bold text-[#14213D]/70">
-          عدد الأوردرات والإيراد حسب الحالة والقيمة والمكان، مع نسب المرتجع لكل شركة ومنطقة وسبب، وتحليلات الدفع والديبوزت، وتسليم بوسطة وتكلفة الدعاية وحركة المخزون.
+          {mode === "summary"
+            ? "إجماليات الفترة من الطلب إلى المسلَّم والفاقد والدعاية. الأرقام من أوردرات الفترة الفعلية، والعائد على ما اتسلّم مش على قيمة الطلب."
+            : "عدد الأوردرات والإيراد حسب الحالة والقيمة والمكان، مع نسب المرتجع لكل شركة ومنطقة وسبب، وتحليلات الدفع والديبوزت، وتسليم بوسطة وتكلفة الدعاية وحركة المخزون."}
         </p>
+        <div className="mt-2 flex flex-wrap gap-2">
+          <Link
+            href="/cs/reports?tab=customer-sales&view=summary"
+            className={`h-9 rounded-lg px-3 text-xs font-extrabold leading-9 ${
+              mode === "summary" ? "bg-[#14213D] text-white" : "bg-[#E5E5E5] text-[#14213D]"
+            }`}
+          >
+            إجمالي
+          </Link>
+          <Link
+            href="/cs/reports?tab=customer-sales&view=detail"
+            className={`h-9 rounded-lg px-3 text-xs font-extrabold leading-9 ${
+              mode === "detail" ? "bg-[#14213D] text-white" : "bg-[#E5E5E5] text-[#14213D]"
+            }`}
+          >
+            تفصيلي
+          </Link>
+          <Link
+            href="/cs/reports?tab=customer-sales"
+            className="h-9 rounded-lg bg-[#F5F5F0] px-3 text-xs font-extrabold leading-9 text-[#14213D]"
+          >
+            اختيار التقرير
+          </Link>
+        </div>
       </div>
 
       <div className="sales-print-hide grid gap-2 rounded-2xl bg-white p-3 shadow ring-1 ring-[#14213D]/10">
@@ -732,6 +780,7 @@ export function CustomerSalesAnalyticsClient() {
       </div>
 
       <div className="sales-print-target space-y-4">
+      {mode === "detail" ? (
       <div className="sales-print-only hidden">
         <h1 className="text-xl font-extrabold">تحليلات العملاء والمبيعات</h1>
         <p className="text-sm font-bold">
@@ -745,6 +794,7 @@ export function CustomerSalesAnalyticsClient() {
             : " · المكان: كل المناطق"}
         </p>
       </div>
+      ) : null}
 
       {message ? <p className="rounded-xl bg-red-50 px-3 py-2 text-sm font-bold text-red-800">{message}</p> : null}
       {data?.warning ? (
@@ -772,6 +822,142 @@ export function CustomerSalesAnalyticsClient() {
         </p>
       ) : null}
 
+      {mode === "summary" ? (
+        <div className="space-y-3">
+          <div className="sales-print-only hidden">
+            <h1 className="text-xl font-extrabold">تحليلات المبيعات — إجمالي</h1>
+            <p className="text-sm font-bold">
+              من {applied.from} إلى {applied.to}
+            </p>
+            <p className="text-xs font-bold">
+              الأرقام على أوردرات الفترة. العائد محسوب على قيمة المسلَّم بعد اكتمال المطابقة.
+            </p>
+          </div>
+          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+            <div className="rounded-2xl bg-white p-4 shadow ring-1 ring-[#14213D]/10">
+              <p className="text-xs font-bold text-[#14213D]/60">قيمة الطلبات</p>
+              <p className="mt-1 text-2xl font-extrabold text-[#14213D]">{egp(requestedValue)}</p>
+              <p className="text-[11px] font-bold text-[#14213D]/55">
+                {data?.kpis?.orderCount ?? 0} أوردر · متوسط {egp(data?.kpis?.averageValue || 0)}
+              </p>
+            </div>
+            <div className="rounded-2xl bg-white p-4 shadow ring-1 ring-[#14213D]/10">
+              <p className="text-xs font-bold text-[#14213D]/60">صافي المسلَّم</p>
+              <p className="mt-1 text-2xl font-extrabold text-[#14213D]">{egp(deliveredValue)}</p>
+              <p className="text-[11px] font-bold text-[#14213D]/55">
+                {deliveredRow?.count ?? data?.returns?.deliveredCount ?? 0} أوردر · {deliveredRate}% من الطلبات
+              </p>
+            </div>
+            <div className="rounded-2xl bg-white p-4 shadow ring-1 ring-[#14213D]/10">
+              <p className="text-xs font-bold text-[#14213D]/60">الفاقد</p>
+              <p className="mt-1 text-2xl font-extrabold text-[#14213D]">{egp(lostValue)}</p>
+              <p className="text-[11px] font-bold text-[#14213D]/55">{lostRate}% من قيمة الطلبات</p>
+            </div>
+            <div className="rounded-2xl bg-white p-4 shadow ring-1 ring-[#14213D]/10">
+              <p className="text-xs font-bold text-[#14213D]/60">العائد على صرف الدعاية</p>
+              <p className="mt-1 text-2xl font-extrabold text-[#14213D]">{roas == null ? "—" : `×${roas}`}</p>
+              <p className="text-[11px] font-bold text-[#14213D]/55">
+                صرف {egp(adTotal)} · مسلَّم {egp(deliveredValue)}
+              </p>
+            </div>
+          </div>
+          <section className="overflow-x-auto rounded-2xl bg-white shadow ring-1 ring-[#14213D]/10">
+            <div className="border-b border-black/5 px-3 py-2 text-sm font-extrabold text-[#14213D]">من الطلب إلى المسلَّم</div>
+            <table className="w-full border-collapse text-right text-sm">
+              <thead className="bg-[#F5F5F0] text-xs font-extrabold">
+                <tr>
+                  <th className="border border-black/10 px-2 py-2">البند</th>
+                  <th className="border border-black/10 px-2 py-2">العدد</th>
+                  <th className="border border-black/10 px-2 py-2">القيمة</th>
+                  <th className="border border-black/10 px-2 py-2">من الطلبات</th>
+                </tr>
+              </thead>
+              <tbody>
+                {[
+                  {
+                    label: "قيمة الطلبات",
+                    count: data?.kpis?.orderCount ?? 0,
+                    value: requestedValue,
+                    rate: 100,
+                  },
+                  {
+                    label: "تم بنجاح / مسلَّم",
+                    count: deliveredRow?.count ?? 0,
+                    value: deliveredValue,
+                    rate: deliveredRate,
+                  },
+                  {
+                    label: "إلغاء",
+                    count: cancelledRow?.count ?? data?.returns?.cancelledCount ?? 0,
+                    value: cancelledRow?.value ?? data?.returns?.cancelledValue ?? 0,
+                    rate: data?.returns?.cancelledCountRate ?? 0,
+                  },
+                  {
+                    label: "رفض استلام",
+                    count: refusedRow?.count ?? data?.returns?.refusedCount ?? 0,
+                    value: refusedRow?.value ?? data?.returns?.refusedValue ?? 0,
+                    rate: data?.returns?.refusedCountRate ?? 0,
+                  },
+                  {
+                    label: "استرجاع",
+                    count: returnRow?.count ?? data?.returns?.returnCount ?? 0,
+                    value: returnRow?.value ?? data?.returns?.returnValue ?? 0,
+                    rate: data?.returns?.returnCountRate ?? 0,
+                  },
+                  {
+                    label: "استبدال",
+                    count: exchangeRow?.count ?? data?.returns?.exchangeCount ?? 0,
+                    value: exchangeRow?.value ?? data?.returns?.exchangeValue ?? 0,
+                    rate: data?.returns?.exchangeCountRate ?? 0,
+                  },
+                ].map((row) => (
+                  <tr key={row.label}>
+                    <td className="border border-black/10 px-2 py-2 font-bold">{row.label}</td>
+                    <td className="border border-black/10 px-2 py-2 font-bold">{row.count}</td>
+                    <td className="border border-black/10 px-2 py-2 font-bold">{egp(row.value)}</td>
+                    <td className="border border-black/10 px-2 py-2 font-bold">{row.rate}%</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </section>
+          <div className="grid gap-3 sm:grid-cols-2">
+            <section className="rounded-2xl bg-white p-4 shadow ring-1 ring-[#14213D]/10">
+              <p className="text-sm font-extrabold text-[#14213D]">الدفع</p>
+              <p className="mt-2 text-sm font-bold text-[#14213D]">
+                عند الاستلام: {codRow?.count ?? 0} · {egp(codRow?.value || 0)} · متوسط {egp(codRow?.average || 0)}
+              </p>
+              <p className="text-sm font-bold text-[#14213D]">
+                مدفوع بالكامل: {data?.payments?.prepaidFullCount ?? prepaidRow?.count ?? 0} ·{" "}
+                {egp(data?.payments?.prepaidFullValue || prepaidRow?.value || 0)}
+              </p>
+              <p className="text-sm font-bold text-[#14213D]">
+                فوري مدفوع / حاول / فشل: {data?.payments?.fawryPaidCount ?? 0} / {data?.payments?.fawryAttemptedCount ?? 0} /{" "}
+                {data?.payments?.fawryFailedCount ?? 0}
+              </p>
+            </section>
+            <section className="rounded-2xl bg-white p-4 shadow ring-1 ring-[#14213D]/10">
+              <p className="text-sm font-extrabold text-[#14213D]">الدعاية على المسلَّم</p>
+              <p className="mt-2 text-sm font-bold text-[#14213D]">صرف الفترة: {egp(adTotal)}</p>
+              <p className="text-sm font-bold text-[#14213D]">
+                قطع مسلَّمة: {data?.adSpend?.soldPieces ?? 0} · تكلفة القطعة:{" "}
+                {data?.adSpend?.costPerPiece == null ? "—" : egp(data.adSpend.costPerPiece)}
+              </p>
+              <p className="text-sm font-bold text-[#14213D]">
+                نسبة الدعاية من إيراد التسليم: {data?.adSpend?.spendToSalesPct == null ? "—" : `${data.adSpend.spendToSalesPct}%`}
+              </p>
+            </section>
+          </div>
+          {!printReady ? (
+            <p className="sales-print-hide rounded-xl bg-sky-50 px-3 py-2 text-sm font-bold text-sky-950">
+              جاري اكتمال الأرقام. الطباعة تستنى النتيجة النهائية للفترة.
+            </p>
+          ) : null}
+        </div>
+      ) : null}
+
+      {mode === "detail" ? (
+      <>
       <div className="grid gap-3 sm:grid-cols-3">
         <div className="rounded-2xl bg-white p-4 shadow ring-1 ring-[#14213D]/10">
           <p className="text-xs font-bold text-[#14213D]/60">عدد الأوردرات</p>
@@ -1527,6 +1713,8 @@ export function CustomerSalesAnalyticsClient() {
           </tbody>
         </table>
       </section>
+      </>
+      ) : null}
       </div>
 
       <style jsx global>{`
@@ -1569,6 +1757,10 @@ export function CustomerSalesAnalyticsClient() {
           @page {
             size: A4 landscape;
             margin: 8mm;
+          }
+          .sales-summary-print @page {
+            size: A4 portrait;
+            margin: 10mm;
           }
         }
       `}</style>
