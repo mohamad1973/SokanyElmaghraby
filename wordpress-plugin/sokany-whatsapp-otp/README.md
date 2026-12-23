@@ -2,7 +2,7 @@
 
 WordPress plugin for WhatsApp OTP customer flows **and** WooCommerce order confirmation via MazBot.
 
-**Current version: 1.3.5**
+**Current version: 1.3.6**
 
 ## What It Does
 
@@ -109,8 +109,8 @@ Also: `/reset-password`, `/register`, `/login`, `/change-password` (unchanged fo
 
 - `{{1}}` customer name
 - `{{2}}` order number
-- `{{3}}` line summary
-- `{{4}}` total (`1,500 ج.م`)
+- `{{3}}` line summary (`اسم المنتج x1 | 994 جنيه | 994 جنيه`)
+- `{{4}}` total (`1,500 جنيه`)
 
 Confirm button URL stays configured inside the MazBot template.
 
@@ -122,7 +122,7 @@ Confirm button URL stays configured inside the MazBot template.
 
 ## Install / upgrade
 
-1. Upload the ZIP from **Plugins → Add New → Upload Plugin** so version shows **v1.3.3** (WordPress dashboard upload — no file manager needed).
+1. Upload the ZIP from **Plugins → Add New → Upload Plugin** so version shows **v1.3.6** (WordPress dashboard upload — no file manager needed).
 2. Keep Live + MazBot credentials.
 3. Enable order notifications + Order Template ID.
 4. Lost-password phone OTP is **on by default** (Settings → SOKANY WhatsApp OTP).
@@ -131,6 +131,11 @@ Confirm button URL stays configured inside the MazBot template.
 7. Check WooCommerce → Status → Logs → `sokany-whatsapp-otp` if needed.
 
 ## Changelog
+
+### 1.3.6
+
+- Sanitize order WhatsApp variables before MazBot: HTML entities, UTF-8, `×` → `x`, `ج.م` → `جنيه`
+- Send MazBot JSON with `JSON_UNESCAPED_UNICODE` and `Content-Type: application/json; charset=utf-8`
 
 ### 1.3.3
 

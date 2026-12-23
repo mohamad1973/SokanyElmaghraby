@@ -219,16 +219,17 @@
 ### SOKANY WhatsApp OTP
 
 - **المسار في المشروع:** `wordpress-plugin/sokany-whatsapp-otp/`
-- **كود الريبو (أحدث):** `1.3.3` — يشمل واجهة lost-password داخل البلجن
-- **التثبيت الموصى به حالياً على السيرفر (مستقر):** `1.2.4` + بلجن صغير منفصل لـ lost-password
-- **ZIP إنتاج مستقر:** `dist/sokany-whatsapp-otp-1.2.4.zip` (نفس 1.2.3 + مطابقة موبايل أقوى فقط)
-- **ZIP سابق:** `dist/sokany-whatsapp-otp-1.2.3.zip`
-- **ZIP تجريبي أحدث:** `dist/sokany-whatsapp-otp.zip` (1.3.3 — ارفعه فقط بعد حذف المجلد القديم بالكامل)
+- **كود الريبو (أحدث):** `1.3.6` — يشمل واجهة lost-password داخل البلجن + تنضيف متغيرات واتساب الأوردر
+- **التثبيت الموصى به حالياً على السيرفر (مستقر):** `1.2.5` + بلجن صغير منفصل لـ lost-password
+- **ZIP إنتاج مستقر:** `dist/sokany-whatsapp-otp-1.2.5.zip` (1.2.4 UTF-8 نظيف + ملخص أوردر `x` و`جنيه` بدل الرموز البايظة)
+- **ZIP سابق:** `dist/sokany-whatsapp-otp-1.2.4.zip`
+- **ZIP تجريبي أحدث:** `dist/sokany-whatsapp-otp-1.3.6.zip` (ارفعه فقط بعد حذف المجلد القديم بالكامل؛ لا تستبدل به 1.2.5 على السيرفر الحالي)
 - **توثيق API:** `wordpress-plugin/sokany-whatsapp-otp/README.md`
 - **REST Base:** `https://sokany-eg.com/wp-json/sokany-otp/v1` — **لازم يظهر في** `https://sokany-eg.com/wp-json/` كمفتاح `sokany-otp` وإلا OTP/واتساب الأوردر عاطلان
 - **Endpoints (1.2.x):** `/request`, `/verify`, `/login`, `/reset-password`, `/register`, `/change-password`
 - **Endpoints إضافية (1.3.x):** `/account-session`, `/lost-password-session`
 - **Test Mode (بلجن):** الكود يظهر في Settings → SOKANY WhatsApp OTP
+- **v1.3.6 / v1.2.5:** تنضيف `{{3}}`/`{{4}}` قبل MazBot (`x` و`جنيه`) + JSON UTF-8. على sokany-eg.com ارفع `1.2.5` وليس 1.3.x حتى لا يتغير OTP/lost-password.
 - **v1.3.3:** واجهة lost-password بموبايل/OTP داخل البلجن + `/lost-password-session` — رفع ZIP من لوحة Plugins
 - **v1.3.2:** تحسين `find_user_by_phone` (صيغ مصر + أرقام بفواصل)
 - **v1.3.1:** endpoint `/lost-password-session`
@@ -240,7 +241,7 @@
 #### تثبيت نظيف من هوستنجر (إصلاح rest_no_route / مطابقة الموبايل)
 
 1. File Manager → احذف بالكامل إن وُجد: `public_html/wp-content/plugins/sokany-whatsapp-otp` (مهم إذا ظهر مجلد متداخل بعد رفع Replace فاشل)
-2. ووردبريس → إضافات → ارفع `dist/sokany-whatsapp-otp-1.2.4.zip` → فعّل
+2. ووردبريس → إضافات → ارفع `dist/sokany-whatsapp-otp-1.2.5.zip` → فعّل
 3. تحقق: افتح `https://sokany-eg.com/wp-json/sokany-otp/v1` (لازم بدون 404 namespace)
 4. Settings → SOKANY WhatsApp OTP: Live + MazBot + Template OTP + Template الأوردر + تفعيل إشعار الأوردر
 5. ارفع وفعّل `dist/sokany-lost-password-otp.zip` إن لم يكن مفعّلاً (واجهة نسيت كلمة المرور على Woo)
@@ -544,6 +545,7 @@
 
 | الموضوع | ماذا فُعل | Commit / ملفات |
 |---------|-----------|----------------|
+| حروف واتساب تأكيد الأوردر | ملف 1.2.4 على sokany-eg.com كان ترميزه تالف ويرسل `×`/`ج.م` بايظين. 1.2.5 UTF-8 ينضّف الملخص والإجمالي ويرسل JSON UTF-8. بدون CS | `dist/sokany-whatsapp-otp-1.2.5.zip`, `wordpress-plugin/sokany-whatsapp-otp/` |
 | إجمالي وتفصيلي لتحليلات المبيعات | بعد اختيار تقرير المبيعات: إجمالي للطباعة بأرقام الفترة الفعلية (طلبات/مسلَّم/فاقد/دعاية/دفع)، وتفصيلي للجداول على الموبايل. بدون حسابات | `reports-hub.tsx`, `customer-sales-analytics-client.tsx`, `reports/page.tsx` |
 | طباعة تحليلات المبيعات وفتح التقارير | `/cs/reports` كتالوج فقط؛ التقرير المفتوح من غير قائمة ولا تابات مع زر رجوع. جداول CS على تاريخ إنشاء الأوردر داخل الفلتر، ويوم واحد يعرض التفاصيل كاملة. طباعة مسطرة بعد اكتمال المطابقة. بدون حسابات | `reports-hub.tsx`, `customer-sales-analytics*`, `reports-catalog.ts` |
 | حماية وصف المنتج الطويل على Woo | سنابت يمنع تحديث REST/ERP من تفريغ `description` وصور الإيديتور؛ المسح اليدوي من الأدمن مسموح. بدون CS وبدون Next | `wordpress-plugin/snippets/sokany-protect-long-description-v1.0.php`, `snippets/README.md` |

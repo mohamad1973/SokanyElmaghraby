@@ -2,7 +2,7 @@
 /**
  * Plugin Name: SOKANY WhatsApp OTP
  * Description: WhatsApp OTP + customer order confirmation via MazBot for WooCommerce (Classic, Blocks, REST) and My Account OTP.
- * Version: 1.3.5
+ * Version: 1.3.6
  * Author: SOKANY Egypt
  */
 
@@ -17,7 +17,7 @@ final class Sokany_WhatsApp_OTP {
     use Sokany_WhatsApp_OTP_Order_Trait;
     use Sokany_WhatsApp_OTP_Account_Trait;
 
-    private const VERSION = '1.3.5';
+    private const VERSION = '1.3.6';
     private const OPTION_KEY = 'sokany_whatsapp_otp_settings';
     private const LAST_TEST_OTP_OPTION = 'sokany_whatsapp_otp_last_test';
     private const LAST_ORDER_WA_OPTION = 'sokany_mazbot_last_order_wa';
@@ -287,10 +287,10 @@ final class Sokany_WhatsApp_OTP {
                 <p>
                     <code>{{1}}</code> = اسم العميل —
                     <code>{{2}}</code> = رقم الأوردر —
-                    <code>{{3}}</code> = ملخص الأصناف (اسم ×كمية | سعر الوحدة | قيمة السطر) —
+                    <code>{{3}}</code> = ملخص الأصناف (اسم xكمية | سعر الوحدة | قيمة السطر) —
                     <code>{{4}}</code> = إجمالي الأوردر بالجنيه.
                 </p>
-                <p class="description">مثال {{3}}: <code>خلاط سوكاني ×2 | 500 ج.م | 1000 ج.م</code> — يُرسل بعد اكتمال بنود الطلب (REST/checkout) وليس عند إنشاء الطلب فارغاً.</p>
+                <p class="description">مثال {{3}}: <code>خلاط سوكاني x2 | 500 جنيه | 1000 جنيه</code> — يُرسل بعد اكتمال بنود الطلب (REST/checkout) وليس عند إنشاء الطلب فارغاً.</p>
                 <p><strong>زر URL في القالب</strong> بعنوان «تأكيد الأوردر» ورابط ثابت إلى واتساب الشركة <code>01156111015</code> برسالة «تأكيد الاوردر»:</p>
                 <p dir="ltr" style="text-align:left;"><code><?php echo esc_html(self::ORDER_CONFIRM_WA_URL); ?></code></p>
             </div>
@@ -566,11 +566,11 @@ final class Sokany_WhatsApp_OTP {
                     </tr>
                     <tr>
                         <th scope="row">المنتجات</th>
-                        <td><input type="text" name="order_test_products" class="regular-text" value="خلاط سوكاني ×2 | 500 ج.م | 1000 ج.م" /></td>
+                        <td><input type="text" name="order_test_products" class="regular-text" value="خلاط سوكاني x2 | 500 جنيه | 1000 جنيه" /></td>
                     </tr>
                     <tr>
                         <th scope="row">قيمة تجريبية</th>
-                        <td><input type="text" name="order_test_total" class="regular-text" value="1500 ج.م" /></td>
+                        <td><input type="text" name="order_test_total" class="regular-text" value="1500 جنيه" /></td>
                     </tr>
                 </table>
                 <?php submit_button('إرسال اختبار قالب الأوردر عبر MazBot', 'secondary'); ?>
@@ -1468,7 +1468,7 @@ final class Sokany_WhatsApp_OTP {
             if (!is_object($item) || !method_exists($item, 'get_name')) {
                 continue;
             }
-            $name = trim(wp_strip_all_tags((string) $item->get_name()));
+            $name = self::sanitize_whatsapp_text((string) $item->get_name());
             if ($name !== '') {
                 return true;
             }
@@ -1486,7 +1486,80 @@ final class Sokany_WhatsApp_OTP {
             $name = trim((string) $order->get_billing_company());
         }
 
-        return $name !== '' ? $name : 'عميل';
+        return self::sanitize_whatsapp_text($name !== '' ? $name : 'عميل');
+    }
+
+    /**
+     * Clean template variables before MazBot so WhatsApp does not garble × / ج.م / HTML.
+     */
+    private static function sanitize_whatsapp_text(string $text): string {
+        $text = html_entity_decode($text, ENT_QUOTES | ENT_HTML5, 'UTF-8');
+        $text = wp_strip_all_tags($text);
+        $text = str_replace(["\xC2\xA0", "\xE2\x80\xAF"], ' ', $text);
+
+        if (function_exists('mb_check_encoding') && !mb_check_encoding($text, 'UTF-8') && function_exists('mb_convert_encoding')) {
+            $converted = @mb_convert_encoding($text, 'UTF-8', 'UTF-8,Windows-1256,ISO-8859-6');
+            if (is_string($converted) && $converted !== '') {
+                $text = $converted;
+            }
+        } elseif (function_exists('mb_convert_encoding')) {
+            $converted = @mb_convert_encoding($text, 'UTF-8', 'UTF-8');
+            if (is_string($converted) && $converted !== '') {
+                $text = $converted;
+            }
+        }
+
+        $text = strtr($text, [
+            '×' => 'x',
+            '✕' => 'x',
+            '✖' => 'x',
+            '⨯' => 'x',
+            'ج.م.' => 'جنيه',
+            'ج.م' => 'جنيه',
+            'ج٫م' => 'جنيه',
+        ]);
+
+        $cleaned = preg_replace('/[\x{200B}-\x{200F}\x{202A}-\x{202E}\x{2060}-\x{2069}\x{FEFF}\x{FFFD}]/u', '', $text);
+        if (is_string($cleaned)) {
+            $text = $cleaned;
+        }
+        $cleaned = preg_replace('/[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]/u', '', $text);
+        if (is_string($cleaned)) {
+            $text = $cleaned;
+        }
+        $cleaned = preg_replace('/\s+/u', ' ', $text);
+        if (is_string($cleaned)) {
+            $text = $cleaned;
+        }
+
+        return trim($text);
+    }
+
+    /**
+     * @param mixed $payload
+     */
+    private static function encode_mazbot_json($payload): string {
+        $flags = JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES;
+        if (defined('JSON_INVALID_UTF8_SUBSTITUTE')) {
+            $flags |= JSON_INVALID_UTF8_SUBSTITUTE;
+        }
+
+        $encoded = wp_json_encode($payload, $flags);
+
+        return is_string($encoded) ? $encoded : '{}';
+    }
+
+    /**
+     * @param array<string,string> $headers
+     * @return array<string,string>
+     */
+    private static function mazbot_json_headers(array $headers): array {
+        $contentType = (string) ($headers['Content-Type'] ?? '');
+        if ($contentType === '' || stripos($contentType, 'application/json') === 0) {
+            $headers['Content-Type'] = 'application/json; charset=utf-8';
+        }
+
+        return $headers;
     }
 
     private static function format_money_egp(float $amount): string {
@@ -1495,7 +1568,7 @@ final class Sokany_WhatsApp_OTP {
             $formatted = substr($formatted, 0, -3);
         }
 
-        return $formatted . ' ج.م';
+        return $formatted . ' جنيه';
     }
 
     /**
@@ -1516,14 +1589,14 @@ final class Sokany_WhatsApp_OTP {
             if (!is_object($item) || !method_exists($item, 'get_name')) {
                 continue;
             }
-            $name = trim(wp_strip_all_tags((string) $item->get_name()));
+            $name = self::sanitize_whatsapp_text((string) $item->get_name());
             if ($name === '') {
                 continue;
             }
             $qty = method_exists($item, 'get_quantity') ? max(1, (int) $item->get_quantity()) : 1;
             $line_total = method_exists($item, 'get_total') ? (float) $item->get_total() : 0.0;
             $unit = $qty > 0 ? ($line_total / $qty) : $line_total;
-            $lines[] = $name . ' ×' . $qty . ' | ' . self::format_money_egp($unit) . ' | ' . self::format_money_egp($line_total);
+            $lines[] = $name . ' x' . $qty . ' | ' . self::format_money_egp($unit) . ' | ' . self::format_money_egp($line_total);
         }
 
         if (!$lines) {
@@ -1533,17 +1606,17 @@ final class Sokany_WhatsApp_OTP {
         $summary = implode('، ', $lines);
         if (function_exists('mb_strlen') && function_exists('mb_substr')) {
             if (mb_strlen($summary) > self::ORDER_PRODUCTS_MAX_CHARS) {
-                return mb_substr($summary, 0, self::ORDER_PRODUCTS_MAX_CHARS - 1) . '…';
+                return self::sanitize_whatsapp_text(mb_substr($summary, 0, self::ORDER_PRODUCTS_MAX_CHARS - 3) . '...');
             }
 
-            return $summary;
+            return self::sanitize_whatsapp_text($summary);
         }
 
         if (strlen($summary) > self::ORDER_PRODUCTS_MAX_CHARS) {
-            return substr($summary, 0, self::ORDER_PRODUCTS_MAX_CHARS - 3) . '...';
+            return self::sanitize_whatsapp_text(substr($summary, 0, self::ORDER_PRODUCTS_MAX_CHARS - 3) . '...');
         }
 
-        return $summary;
+        return self::sanitize_whatsapp_text($summary);
     }
 
     /**
@@ -1558,6 +1631,17 @@ final class Sokany_WhatsApp_OTP {
         string $order_total,
         array $context = []
     ) {
+        $customer_name = self::sanitize_whatsapp_text($customer_name);
+        $order_number = self::sanitize_whatsapp_text($order_number);
+        $products = self::sanitize_whatsapp_text($products);
+        $order_total = self::sanitize_whatsapp_text($order_total);
+        if ($customer_name === '') {
+            $customer_name = 'عميل';
+        }
+        if ($products === '') {
+            $products = 'منتج';
+        }
+
         $settings = self::settings();
         $template_id = (int) ($settings['mazbot_order_template_id'] ?? 0);
 
@@ -1784,8 +1868,8 @@ final class Sokany_WhatsApp_OTP {
     private static function mazbot_http_post(string $url, array $headers, array $payload) {
         $response = wp_remote_post($url, [
             'timeout' => 20,
-            'headers' => $headers,
-            'body' => wp_json_encode($payload),
+            'headers' => self::mazbot_json_headers($headers),
+            'body' => self::encode_mazbot_json($payload),
         ]);
 
         if (is_wp_error($response)) {
@@ -1931,7 +2015,7 @@ final class Sokany_WhatsApp_OTP {
         $body_matchs = [];
         foreach ($body_values as $key => $value) {
             $index = (string) $key;
-            $normalized_values[$index] = (string) $value;
+            $normalized_values[$index] = self::sanitize_whatsapp_text((string) $value);
             $body_matchs[$index] = 'input_value';
         }
 
@@ -2057,14 +2141,14 @@ final class Sokany_WhatsApp_OTP {
             return new WP_Error('sokany_whatsapp_not_configured', 'بيانات WhatsApp API غير مكتملة.', ['status' => 500]);
         }
 
-        $headers = ['Content-Type' => 'application/json'];
+        $headers = ['Content-Type' => 'application/json; charset=utf-8'];
         $token_value = trim($settings['api_token_prefix'] . ' ' . $settings['api_token']);
         $headers[$settings['api_token_header'] ?: 'Authorization'] = $token_value;
 
         $response = wp_remote_post($settings['api_base_url'], [
             'timeout' => 20,
             'headers' => $headers,
-            'body' => wp_json_encode([
+            'body' => self::encode_mazbot_json([
                 'to' => $phone,
                 'sender' => $settings['sender_id'],
                 'template' => $settings['template_name'],
