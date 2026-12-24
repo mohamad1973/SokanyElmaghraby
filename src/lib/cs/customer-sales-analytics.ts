@@ -13,7 +13,7 @@ import {
 import { getPrismaClient } from "@/lib/db";
 import { getReorderProducts } from "@/lib/reorder-report";
 import { fetchBostaDashboardAnalytics, listBostaDeliveredDeliveries, type BostaDashboardAnalytics } from "@/lib/shipping/bosta-client";
-import { normalizeArabicCityKey } from "@/lib/shipping/bosta-zones";
+import { getBostaStatusLabelAr, normalizeArabicCityKey, normalizeBostaStatus } from "@/lib/shipping/bosta-zones";
 
 export type SalesOutcomeFilter = "all" | "delivered" | "cancelled" | "refused" | "return" | "exchange";
 export type SalesValueBucket = "all" | "lt5000" | "5to10" | "gt10000";
@@ -135,6 +135,15 @@ export type CustomerSalesAnalyticsResult = {
       exchanged: number;
       refuseRate: number;
       value: number;
+      marked: number;
+      confirmed: number;
+      invoiced: number;
+      handed: number;
+      notLeft: number;
+      succeeded: number;
+      shippingOther: number;
+      shippingGap: number;
+      statusBreakdown: Array<{ label: string; count: number }>;
     }>;
     byArea: Array<{
       governorate: string;
@@ -350,6 +359,157 @@ function isBostaRefused(status: string | null | undefined) {
   );
 }
 
+type CarrierFunnel = {
+  marked: number;
+  confirmed: number;
+  invoiced: number;
+  handed: number;
+  succeeded: number;
+  shippingOther: number;
+  statusBreakdown: Map<string, number>;
+};
+
+function emptyFunnel(): CarrierFunnel {
+  return {
+    marked: 0,
+    confirmed: 0,
+    invoiced: 0,
+    handed: 0,
+    succeeded: 0,
+    shippingOther: 0,
+    statusBreakdown: new Map(),
+  };
+}
+
+function truthyFlag(value: boolean | number | string | null | undefined) {
+  return value === true || Number(value) === 1;
+}
+
+function hasText(value: string | null | undefined) {
+  return Boolean(String(value || "").trim());
+}
+
+function isOrderConfirmed(row: RawRow) {
+  return String(row.status || "").trim() === "CONFIRMED" || Boolean(row.confirmedAt);
+}
+
+function isBostaReceived(status: string | null | undefined) {
+  const key = normalizeBostaStatus(status);
+  if (!key) return false;
+  return /picked_up|received_at_warehouse|in_transit|out_for_delivery|delivered|returned|exception|cancel|terminated|failed|^24$|^30$|^41$|^45$|^46$|^47$|^48$|^49$/.test(
+    key,
+  );
+}
+
+function funnelHanded(row: RawRow, carrierKey: string, temimaSheetIds: Set<number>, laterBostaDelivered: boolean) {
+  if (carrierKey === "bosta") {
+    return truthyFlag(row.handedToCarrier) || isBostaReceived(row.bostaStatus) || laterBostaDelivered || isBostaDelivered(row.bostaStatus);
+  }
+  if (carrierKey === "temima") {
+    return temimaSheetIds.has(Number(row.id)) || truthyFlag(row.handedToCarrier) || Boolean(row.courierAgentId);
+  }
+  if (carrierKey === "eid" || carrierKey === "momen") {
+    return isOrderConfirmed(row) && hasText(row.invoiceNumber) && Boolean(row.monaCourierId || row.courierAgentId);
+  }
+  return truthyFlag(row.handedToCarrier);
+}
+
+function funnelSucceeded(row: RawRow, carrierKey: string, laterBostaDelivered: boolean) {
+  if (carrierKey === "bosta") return laterBostaDelivered || isBostaDelivered(row.bostaStatus);
+  if (carrierKey === "temima") {
+    return String(row.temimaSupervisorResult || "").trim() === "collect" || String(row.courierOutcome || "").trim() === "delivered";
+  }
+  if (carrierKey === "eid" || carrierKey === "momen") {
+    const mona = String(row.monaSupervisorResult || row.monaOutcome || "").trim();
+    return mona === "delivered" || String(row.courierOutcome || "").trim() === "delivered";
+  }
+  return truthyFlag(row.deliveredToCustomer);
+}
+
+function funnelOtherStatus(row: RawRow, carrierKey: string, temimaSheetIds: Set<number>) {
+  const kind = String(row.fulfillmentKind || "").trim();
+  if (kind === "return") return "استرجاع";
+  if (kind === "exchange") return "استبدال";
+
+  if (carrierKey === "bosta") {
+    const status = String(row.bostaStatus || "").trim();
+    if (status && !isBostaDelivered(status)) return getBostaStatusLabelAr(status);
+    if (String(row.status || "").trim() === "CANCELLED") return "إلغاء";
+    return "";
+  }
+
+  if (carrierKey === "temima") {
+    const temima = String(row.temimaSupervisorResult || "").trim();
+    const courier = String(row.courierOutcome || "").trim();
+    if (temima === "return" || courier === "refused") return "مرتجع شحن";
+    if (String(row.status || "").trim() === "CANCELLED") return "إلغاء";
+    if (temimaSheetIds.has(Number(row.id)) || Boolean(row.courierAgentId) || truthyFlag(row.handedToCarrier)) return "على الشيت";
+    return "";
+  }
+
+  if (carrierKey === "eid" || carrierKey === "momen") {
+    const mona = String(row.monaSupervisorResult || row.monaOutcome || "").trim();
+    const courier = String(row.courierOutcome || "").trim();
+    if (mona === "refused" || courier === "refused") return "رفض استلام";
+    if (String(row.status || "").trim() === "CANCELLED") return "إلغاء";
+    if (row.monaCourierId || row.courierAgentId) return "مع المندوب";
+    return "";
+  }
+
+  if (String(row.status || "").trim() === "CANCELLED") return "إلغاء";
+  return "";
+}
+
+function applyFunnel(
+  funnel: CarrierFunnel,
+  row: RawRow,
+  carrierKey: string,
+  temimaSheetIds: Set<number>,
+  laterBostaDelivered: boolean,
+) {
+  funnel.marked += 1;
+  if (isOrderConfirmed(row)) funnel.confirmed += 1;
+  if (hasText(row.invoiceNumber)) funnel.invoiced += 1;
+  const handed = funnelHanded(row, carrierKey, temimaSheetIds, laterBostaDelivered);
+  if (!handed) return;
+  funnel.handed += 1;
+  if (funnelSucceeded(row, carrierKey, laterBostaDelivered)) {
+    funnel.succeeded += 1;
+    return;
+  }
+  const other = funnelOtherStatus(row, carrierKey, temimaSheetIds);
+  if (!other) return;
+  funnel.shippingOther += 1;
+  funnel.statusBreakdown.set(other, (funnel.statusBreakdown.get(other) || 0) + 1);
+}
+
+async function loadTemimaSheetIds(
+  prisma: NonNullable<ReturnType<typeof getPrismaClient>>,
+  ids: number[],
+) {
+  const onSheet = new Set<number>();
+  if (!ids.length) return onSheet;
+  for (let index = 0; index < ids.length; index += 500) {
+    const chunk = ids.slice(index, index + 500);
+    const placeholders = chunk.map(() => "?").join(", ");
+    const [frozen, edits] = await Promise.all([
+      prisma.$queryRawUnsafe<Array<{ confirmationId: number }>>(
+        `SELECT confirmationId FROM CsTemimaSheetFreeze WHERE confirmationId IN (${placeholders})`,
+        ...chunk,
+      ),
+      prisma.$queryRawUnsafe<Array<{ confirmationId: number; kind: string }>>(
+        `SELECT confirmationId, kind FROM CsTemimaSheetEdit WHERE confirmationId IN (${placeholders})`,
+        ...chunk,
+      ),
+    ]);
+    for (const row of frozen) onSheet.add(Number(row.confirmationId));
+    for (const row of edits) {
+      if (row.kind === "include") onSheet.add(Number(row.confirmationId));
+    }
+  }
+  return onSheet;
+}
+
 function normalizeOrderRef(value: string | null | undefined) {
   return String(value || "")
     .trim()
@@ -443,6 +603,11 @@ type RawRow = {
   depositAmount: unknown;
   depositPaid: boolean | number | null;
   depositApprovalStatus: string | null;
+  confirmedAt: Date | string | null;
+  invoiceNumber: string | null;
+  handedToCarrier: boolean | number | null;
+  courierAgentId: number | null;
+  monaCourierId: number | null;
 };
 
 const ANALYTICS_COLUMNS = `
@@ -464,7 +629,12 @@ const ANALYTICS_COLUMNS = `
             c.monaRefusalReason,
             c.depositAmount,
             c.depositPaid,
-            c.depositApprovalStatus`;
+            c.depositApprovalStatus,
+            c.confirmedAt,
+            c.invoiceNumber,
+            c.handedToCarrier,
+            c.courierAgentId,
+            c.monaCourierId`;
 
 function paymentInfo(snap: Record<string, unknown> | null) {
   const method = String(snap?.paymentMethod || "");
@@ -831,25 +1001,39 @@ export async function getCustomerSalesAnalytics(
   let bostaMatchStatus: BostaMatchStatus = "pending";
   const bostaTrackingSet = new Set<string>();
   const bostaOrderRefSet = new Set<string>();
+  const laterBostaTrackingSet = new Set<string>();
+  const laterBostaOrderRefSet = new Set<string>();
+  const addDeliveredRows = (
+    rows: Array<{ trackingNumber?: string; businessReference?: string }>,
+    trackingSet: Set<string>,
+    orderRefSet: Set<string>,
+  ) => {
+    for (const row of rows) {
+      const tracking = String(row.trackingNumber || "").trim().toUpperCase();
+      if (tracking) trackingSet.add(tracking);
+      const ref = normalizeOrderRef(row.businessReference);
+      if (ref) orderRefSet.add(ref);
+    }
+  };
   if (localOnly) {
     bostaNote = "جاري مطابقة شحنات بوسطة. الأرقام الحالية من إشارات CS المحلية فقط، ولسه مش النتيجة النهائية.";
   } else {
-    const [bostaListed, bostaPlatformResult] = await Promise.all([
+    const laterTo = dateTo < cairoTodayYmd() ? cairoTodayYmd() : dateTo;
+    const [bostaListed, bostaPlatformResult, laterListed] = await Promise.all([
       listBostaDeliveredDeliveries({ from: dateFrom, to: dateTo }),
       fetchBostaDashboardAnalytics({ from: dateFrom, to: dateTo }),
+      laterTo !== dateTo ? listBostaDeliveredDeliveries({ from: dateFrom, to: laterTo }) : Promise.resolve(null),
     ]);
     bostaPlatform = bostaPlatformResult.ok ? bostaPlatformResult.data : null;
     bostaPlatformError = bostaPlatformResult.ok ? "" : bostaPlatformResult.message;
     if (!bostaListed.ok) {
       bostaMatchStatus = "failed";
       bostaNote = `بوسطة: ${bostaListed.message} — التحليل كمّل بالإشارات المحلية فقط.`;
+      if (laterListed?.ok) addDeliveredRows(laterListed.rows, laterBostaTrackingSet, laterBostaOrderRefSet);
     } else {
-      for (const row of bostaListed.rows) {
-        const tracking = String(row.trackingNumber || "").trim().toUpperCase();
-        if (tracking) bostaTrackingSet.add(tracking);
-        const ref = normalizeOrderRef(row.businessReference);
-        if (ref) bostaOrderRefSet.add(ref);
-      }
+      addDeliveredRows(bostaListed.rows, bostaTrackingSet, bostaOrderRefSet);
+      addDeliveredRows(bostaListed.rows, laterBostaTrackingSet, laterBostaOrderRefSet);
+      if (laterListed?.ok) addDeliveredRows(laterListed.rows, laterBostaTrackingSet, laterBostaOrderRefSet);
       if (bostaListed.incomplete) {
         bostaMatchStatus = "failed";
         bostaNote = `بوسطة: ${bostaListed.message || "تصفح الشحنات المسلَّمة لم يكتمل."} — المطابقة جزئية من ${bostaListed.rows.length} شحنة، ومش نتيجة نهائية. جداول CS تعتمد تاريخ إنشاء الأوردر داخل الفترة فقط.`;
@@ -894,6 +1078,7 @@ export async function getCustomerSalesAnalytics(
       value: number;
     }
   >();
+  const funnelMap = new Map<string, CarrierFunnel & { key: string; label: string }>();
   const returnAreaMap = new Map<
     string,
     { governorate: string; area: string; count: number; refused: number; returned: number }
@@ -947,8 +1132,6 @@ export async function getCustomerSalesAnalytics(
       const matchedBosta = rowMatchesBostaDelivered(row, bostaTrackingSet, bostaOrderRefSet);
       const derived = deriveOutcome(row, matchedBosta);
       if (matchedBosta && derived === "delivered") bostaDeliveredMatched += 1;
-      if (outcome !== "all" && derived !== outcome) continue;
-
       const amount = moneyOf(snap);
       if (!inValueBucket(amount, valueBucket)) continue;
 
@@ -962,6 +1145,17 @@ export async function getCustomerSalesAnalytics(
       const govLabel = place.governorate || String(snap?.governorate || "").trim() || "—";
       const areaLabel = place.area || String(snap?.area || "").trim() || "—";
       const carrierInfo = carrierOf(row.shippingCompany);
+      const laterBostaDelivered = rowMatchesBostaDelivered(row, laterBostaTrackingSet, laterBostaOrderRefSet);
+      const funnelAgg = funnelMap.get(carrierInfo.key) || { key: carrierInfo.key, label: carrierInfo.label, ...emptyFunnel() };
+      applyFunnel(funnelAgg, row, carrierInfo.key, temimaSheetIds, laterBostaDelivered);
+      funnelMap.set(carrierInfo.key, funnelAgg);
+      if (carrierInfo.key === "eid" || carrierInfo.key === "momen") {
+        const couriersFunnel = funnelMap.get("couriers") || { key: "couriers", label: "المناديب", ...emptyFunnel() };
+        applyFunnel(couriersFunnel, row, carrierInfo.key, temimaSheetIds, laterBostaDelivered);
+        funnelMap.set("couriers", couriersFunnel);
+      }
+
+      if (outcome !== "all" && derived !== outcome) continue;
 
       orderCount += 1;
       totalValue += amount;
@@ -1156,6 +1350,10 @@ export async function getCustomerSalesAnalytics(
   };
 
   const monthChunks = await monthRowsPromise;
+  const temimaSheetIds = await loadTemimaSheetIds(
+    prisma,
+    monthChunks.flatMap((rows) => rows.map((row) => Number(row.id)).filter((id) => id > 0)),
+  );
   for (const rows of monthChunks) {
     if (rows.length >= CHUNK_ROW_CAP) truncated = true;
     await processRows(rows);
@@ -1250,6 +1448,7 @@ export async function getCustomerSalesAnalytics(
       totalValue,
       byOutcomeMap,
       carrierMap,
+      funnelMap,
       returnAreaMap,
       reasonMap,
       returnProductMap,
@@ -1330,6 +1529,7 @@ function buildReturnsBlock(input: {
       value: number;
     }
   >;
+  funnelMap: Map<string, CarrierFunnel & { key: string; label: string }>;
   returnAreaMap: Map<string, { governorate: string; area: string; count: number; refused: number; returned: number }>;
   reasonMap: Map<string, { carrier: string; reason: string; count: number }>;
   returnProductMap: Map<string, { name: string; sku: string; refused: number; returned: number; sold: number }>;
@@ -1377,13 +1577,38 @@ function buildReturnsBlock(input: {
     exchangeValue: moneyRound(exchanged.value),
     exchangeCountRate: pct(exchanged.count, input.orderCount),
     temimaUnmarkedCount: input.temimaUnmarkedCount,
-    byCarrier: [...input.carrierMap.values()]
-      .map((row) => ({
-        ...row,
-        value: moneyRound(row.value),
-        refuseRate: pct(row.refused, row.shipped),
-      }))
-      .sort((a, b) => b.shipped - a.shipped),
+    byCarrier: [...new Set([...input.carrierMap.keys(), ...input.funnelMap.keys()])]
+      .map((key) => {
+        const row = input.carrierMap.get(key) || {
+          key,
+          label: input.funnelMap.get(key)?.label || key,
+          shipped: 0,
+          delivered: 0,
+          refused: 0,
+          cancelled: 0,
+          returned: 0,
+          exchanged: 0,
+          value: 0,
+        };
+        const funnel = input.funnelMap.get(key) || emptyFunnel();
+        return {
+          ...row,
+          value: moneyRound(row.value),
+          refuseRate: pct(row.refused, row.shipped),
+          marked: funnel.marked,
+          confirmed: funnel.confirmed,
+          invoiced: funnel.invoiced,
+          handed: funnel.handed,
+          notLeft: funnel.marked - funnel.handed,
+          succeeded: funnel.succeeded,
+          shippingOther: funnel.shippingOther,
+          shippingGap: funnel.handed - funnel.succeeded - funnel.shippingOther,
+          statusBreakdown: [...funnel.statusBreakdown.entries()]
+            .map(([label, count]) => ({ label, count }))
+            .sort((a, b) => b.count - a.count || a.label.localeCompare(b.label, "ar")),
+        };
+      })
+      .sort((a, b) => b.marked - a.marked || b.shipped - a.shipped),
     byArea: limitRows(
       [...input.returnAreaMap.values()]
         .map((row) => ({

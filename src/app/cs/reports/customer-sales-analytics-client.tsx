@@ -128,6 +128,15 @@ type AnalyticsPayload = {
       exchanged: number;
       refuseRate: number;
       value: number;
+      marked: number;
+      confirmed: number;
+      invoiced: number;
+      handed: number;
+      notLeft: number;
+      succeeded: number;
+      shippingOther: number;
+      shippingGap: number;
+      statusBreakdown: Array<{ label: string; count: number }>;
     }>;
     byArea: Array<{
       governorate: string;
@@ -1015,20 +1024,23 @@ export function CustomerSalesAnalyticsClient({ mode = "detail" }: { mode?: "summ
         <p className="text-[11px] font-bold text-[#14213D]/60">
           لم يُسجَّل على شيت تميمة: {data?.returns?.temimaUnmarkedCount ?? 0}
         </p>
-        <div className="grid gap-3 lg:grid-cols-2">
-          <div className="overflow-x-auto">
+        <div className="overflow-x-auto">
             <div className="mb-1 text-xs font-extrabold text-[#14213D]">شركات الشحن</div>
-            <table className="min-w-[720px] w-full border-collapse text-right text-sm">
+            <p className="mb-2 text-[11px] font-bold text-[#14213D]/60">
+              معلم = أوردرات الفترة المعلَّمة للشركة. مؤكد ومسجل فاتورة من نفس الأوردرات. مسلم: بوسطة بعد الاستلام الفعلي، تميمة بعد نزول الشيت، والمندوب بعد الحفظ والفاتورة والتعيين. لم يخرج = معلم − مسلم. تم بنجاح وحالة الشحن بالحالة الحالية لنفس الأوردرات، مش بتاريخ يوم الفلتر. فرق = مسلم − تم بنجاح − الحالات المعروفة.
+            </p>
+            <table className="min-w-[980px] w-full border-collapse text-right text-sm">
               <thead className="bg-[#F5F5F0] text-xs font-extrabold">
                 <tr>
                   <th className="border border-black/10 px-2 py-2">الشركة</th>
-                  <th className="border border-black/10 px-2 py-2">صادر</th>
-                  <th className="border border-black/10 px-2 py-2">تم</th>
-                  <th className="border border-black/10 px-2 py-2">مرتجع شحن</th>
-                  <th className="border border-black/10 px-2 py-2">إلغاء</th>
-                  <th className="border border-black/10 px-2 py-2">استرجاع</th>
-                  <th className="border border-black/10 px-2 py-2">استبدال</th>
-                  <th className="border border-black/10 px-2 py-2">نسبة المرتجع</th>
+                  <th className="border border-black/10 px-2 py-2">معلم</th>
+                  <th className="border border-black/10 px-2 py-2">مؤكد</th>
+                  <th className="border border-black/10 px-2 py-2">مسجل فاتورة</th>
+                  <th className="border border-black/10 px-2 py-2">مسلم</th>
+                  <th className="border border-black/10 px-2 py-2">لم يخرج</th>
+                  <th className="border border-black/10 px-2 py-2">تم بنجاح</th>
+                  <th className="border border-black/10 px-2 py-2">حالة الشحن</th>
+                  <th className="border border-black/10 px-2 py-2">فرق</th>
                 </tr>
               </thead>
               <tbody>
@@ -1036,25 +1048,34 @@ export function CustomerSalesAnalyticsClient({ mode = "detail" }: { mode?: "summ
                   data!.returns!.byCarrier.map((row) => (
                     <tr key={row.key}>
                       <td className="border border-black/10 px-2 py-2 font-bold">{row.label}</td>
-                      <td className="border border-black/10 px-2 py-2 font-bold">{row.shipped}</td>
-                      <td className="border border-black/10 px-2 py-2 font-bold">{row.delivered}</td>
-                      <td className="border border-black/10 px-2 py-2 font-bold">{row.refused}</td>
-                      <td className="border border-black/10 px-2 py-2 font-bold">{row.cancelled}</td>
-                      <td className="border border-black/10 px-2 py-2 font-bold">{row.returned}</td>
-                      <td className="border border-black/10 px-2 py-2 font-bold">{row.exchanged}</td>
-                      <td className="border border-black/10 px-2 py-2 font-bold">{row.refuseRate}%</td>
+                      <td className="border border-black/10 px-2 py-2 font-bold">{row.marked ?? 0}</td>
+                      <td className="border border-black/10 px-2 py-2 font-bold">{row.confirmed ?? 0}</td>
+                      <td className="border border-black/10 px-2 py-2 font-bold">{row.invoiced ?? 0}</td>
+                      <td className="border border-black/10 px-2 py-2 font-bold">{row.handed ?? 0}</td>
+                      <td className="border border-black/10 px-2 py-2 font-bold">{row.notLeft ?? 0}</td>
+                      <td className="border border-black/10 px-2 py-2 font-bold">{row.succeeded ?? 0}</td>
+                      <td className="border border-black/10 px-2 py-2 font-bold">
+                        {row.shippingOther ?? 0}
+                        {row.statusBreakdown?.length ? (
+                          <div className="mt-1 text-[11px] font-bold text-[#14213D]/60">
+                            {row.statusBreakdown.map((item) => `${item.label} ${item.count}`).join(" · ")}
+                          </div>
+                        ) : null}
+                      </td>
+                      <td className="border border-black/10 px-2 py-2 font-bold">{row.shippingGap ?? 0}</td>
                     </tr>
                   ))
                 ) : (
                   <tr>
-                    <td colSpan={8} className="px-3 py-4 text-center text-xs font-bold text-[#14213D]/50">
+                    <td colSpan={9} className="px-3 py-4 text-center text-xs font-bold text-[#14213D]/50">
                       {loading ? "…" : "مفيش شركات."}
                     </td>
                   </tr>
                 )}
               </tbody>
             </table>
-          </div>
+        </div>
+        <div className="grid gap-3 lg:grid-cols-2">
           <div className="overflow-x-auto">
             <div className="mb-1 text-xs font-extrabold text-[#14213D]">أسباب الارتجاع</div>
             <table className="w-full border-collapse text-right text-sm">
