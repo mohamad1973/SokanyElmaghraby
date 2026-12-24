@@ -18,6 +18,12 @@ export type TemimaSheetOrder = {
 
 export type TemimaCutoff = { dayYmd: string; minutes: number };
 
+export type TemimaSheetLocker = {
+  dayYmd: string;
+  username: string;
+  name: string;
+};
+
 export function cutoffMinutes(hour: number, minute: number) {
   return hour * 60 + minute;
 }

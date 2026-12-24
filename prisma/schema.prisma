@@ -652,10 +652,12 @@ model CsCourierCashDay {
 }
 
 model CsTemimaSheetCutoff {
-  id        Int      @id @default(autoincrement())
-  dayYmd    String   @unique @db.VarChar(10)
-  minutes   Int
-  createdAt DateTime @default(now())
+  id               Int      @id @default(autoincrement())
+  dayYmd           String   @unique @db.VarChar(10)
+  minutes          Int
+  lockedByAgentId  Int?
+  lockedByUsername String?  @db.VarChar(191)
+  createdAt        DateTime @default(now())
 }
 
 model CsTemimaSheetEdit {

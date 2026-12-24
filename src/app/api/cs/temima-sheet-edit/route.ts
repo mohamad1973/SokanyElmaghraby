@@ -33,8 +33,8 @@ export async function POST(request: Request) {
     if (!canPrintSheet) return NextResponse.json({ message: "غير مصرح." }, { status: 403 });
     const result =
       body.action === "record-print"
-        ? await recordTemimaSheetPrint(dayYmd, Number(body.copies) || 1)
-        : await closeTemimaSheetFromPrint(dayYmd);
+        ? await recordTemimaSheetPrint(dayYmd, Number(body.copies) || 1, session.user.csAgentId)
+        : await closeTemimaSheetFromPrint(dayYmd, session.user.csAgentId);
     return NextResponse.json(result.ok ? result : { message: result.message }, { status: result.ok ? 200 : 400 });
   }
   if (!viewer.isAdmin) return NextResponse.json({ message: "غير مصرح." }, { status: 403 });
@@ -43,7 +43,7 @@ export async function POST(request: Request) {
     return NextResponse.json(result.ok ? result : { message: result.message }, { status: result.ok ? 200 : 400 });
   }
   if (body?.action === "freeze") {
-    const result = await freezePreparedTemimaDay(dayYmd);
+    const result = await freezePreparedTemimaDay(dayYmd, session.user.csAgentId);
     return NextResponse.json(result.ok ? result : { message: result.message }, { status: result.ok ? 200 : 400 });
   }
   if (body?.action === "serial") {

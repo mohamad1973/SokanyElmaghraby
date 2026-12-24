@@ -3,7 +3,7 @@ import "server-only";
 import { getPrismaClient } from "@/lib/db";
 import { serializeCsQueueItem } from "@/lib/cs/confirmations";
 import { addCairoYmdDays, cairoClock, cairoTodayYmd, cairoYmdBounds } from "@/lib/cs/order-window";
-import { ensureTemimaDayCutoff, listTemimaCutoffs } from "@/lib/cs/temima-cutoff";
+import { ensureTemimaDayCutoff, listTemimaCutoffs, recordTemimaSheetLocker } from "@/lib/cs/temima-cutoff";
 import {
   addTemimaFreezeIds,
   clearTemimaPrepareHold,
@@ -377,14 +377,15 @@ async function ensureClosedDaysFrozen(dateFrom: string, dateTo: string) {
   }
 }
 
-export async function closeTemimaSheetFromPrint(dayYmd: string) {
+export async function closeTemimaSheetFromPrint(dayYmd: string, agentId?: number) {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(dayYmd)) return { ok: false as const, message: "اليوم غير صحيح." };
   if (await hasTemimaFreezeDay(dayYmd)) {
     return { ok: true as const, dayYmd, frozen: true as const, message: "الشيت متقفل." };
   }
-  const cutoff = await ensureTemimaDayCutoff(dayYmd);
+  const cutoff = await ensureTemimaDayCutoff(dayYmd, agentId);
   if (!cutoff.ok) return cutoff;
-  const frozen = await freezePreparedTemimaDay(dayYmd);
+  if (agentId) await recordTemimaSheetLocker(dayYmd, agentId);
+  const frozen = await freezePreparedTemimaDay(dayYmd, agentId);
   if (!frozen.ok) return frozen;
   await markTemimaWarehouseSheetPrinted(dayYmd);
   return { ...frozen, minutes: cutoff.minutes };
@@ -406,7 +407,7 @@ async function markTemimaWarehouseSheetPrinted(dayYmd: string) {
   });
 }
 
-export async function recordTemimaSheetPrint(dayYmd: string, copies: number) {
+export async function recordTemimaSheetPrint(dayYmd: string, copies: number, agentId?: number) {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(dayYmd)) return { ok: false as const, message: "اليوم غير صحيح." };
   const copyCount = Number.isInteger(copies) && copies > 0 ? Math.min(copies, 20) : 1;
   const count = await incrementTemimaSheetPrintCount(dayYmd);
@@ -430,7 +431,7 @@ export async function recordTemimaSheetPrint(dayYmd: string, copies: number) {
       message: `تم تسجيل الطباعة (${count}/4).`,
     };
   }
-  const result = await closeTemimaSheetFromPrint(dayYmd);
+  const result = await closeTemimaSheetFromPrint(dayYmd, agentId);
   if (!result.ok) return result;
   return {
     ...result,
@@ -443,12 +444,13 @@ export async function recordTemimaSheetPrint(dayYmd: string, copies: number) {
 }
 
 /** Admin backfill: snapshot the orders visible on a prepared day. A second press does not replace the snapshot. */
-export async function freezePreparedTemimaDay(dayYmd: string) {
+export async function freezePreparedTemimaDay(dayYmd: string, agentId?: number) {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(dayYmd)) return { ok: false as const, message: "اليوم غير صحيح." };
   if (await hasTemimaFreezeDay(dayYmd)) {
     return { ok: true as const, dayYmd, frozen: true as const, message: "الشيت متجمد من وقت القفل." };
   }
-  const cutoff = await ensureTemimaDayCutoff(dayYmd);
+  const cutoff = await ensureTemimaDayCutoff(dayYmd, agentId);
+  if (cutoff.ok && agentId) await recordTemimaSheetLocker(dayYmd, agentId);
   if (!cutoff.ok) {
     return { ok: false as const, message: "تعذر قفل اليوم. حدّد يوم واحد في من/إلى وحاول تاني." };
   }

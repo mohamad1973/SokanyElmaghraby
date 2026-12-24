@@ -28,6 +28,7 @@ import {
   onUnifiedSayedSheet,
   type TemimaCutoff,
   type TemimaSheetEdit,
+  type TemimaSheetLocker,
 } from "@/lib/cs/temima-sheet";
 import { temimaDisplayMoneyOf } from "@/lib/cs/temima-money-display";
 
@@ -765,6 +766,7 @@ function TemimaCutoffBox({
   busy,
   closed,
   canEditClosed,
+  lockedByUsername,
   onLockNow,
   onLockMinutes,
   onReopen,
@@ -773,6 +775,7 @@ function TemimaCutoffBox({
   busy: boolean;
   closed: boolean;
   canEditClosed: boolean;
+  lockedByUsername?: string;
   onLockNow: () => Promise<void>;
   onLockMinutes: (minutes: number) => Promise<void>;
   onReopen: () => Promise<void>;
@@ -813,6 +816,9 @@ function TemimaCutoffBox({
           "قفل شيت سيد تميمة"
         )}
       </p>
+      {canEditClosed && closed && lockedByUsername ? (
+        <p className="mt-1 text-xs font-extrabold text-[#14213D]">قفل اليوزر: {lockedByUsername}</p>
+      ) : null}
       <div className="mt-2 flex flex-wrap items-center gap-2">
         <button
           type="button"
@@ -881,6 +887,7 @@ type Props = {
   canReopenTemimaSheet?: boolean;
   frozenTemimaDays?: string[];
   temimaCutoffs?: TemimaCutoff[];
+  temimaSheetLockers?: TemimaSheetLocker[];
   temimaSheetEdits?: TemimaSheetEdit[];
   agents?: Array<{ id: number; name: string }>;
   couriers?: Array<{ id: number; name: string }>;
@@ -933,6 +940,7 @@ export function CsQueueClient({
   canReopenTemimaSheet = false,
   frozenTemimaDays = [],
   temimaCutoffs = [],
+  temimaSheetLockers = [],
   temimaSheetEdits = [],
   agents = [],
   couriers = [],
@@ -955,6 +963,7 @@ export function CsQueueClient({
   const [printMode, setPrintMode] = useState<PrintMode>("none");
   const [printingCourierId, setPrintingCourierId] = useState<number | null>(null);
   const [cutoffs, setCutoffs] = useState<TemimaCutoff[]>(temimaCutoffs);
+  const [sheetLockers, setSheetLockers] = useState<TemimaSheetLocker[]>(temimaSheetLockers);
   const [sheetEdits, setSheetEdits] = useState<TemimaSheetEdit[]>(temimaSheetEdits);
   const [addOpen, setAddOpen] = useState(false);
   const [addOrders, setAddOrders] = useState("");
@@ -983,7 +992,13 @@ export function CsQueueClient({
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(body),
     });
-    const data = (await res.json()) as { message?: string; dayYmd?: string; minutes?: number; frozen?: boolean };
+    const data = (await res.json()) as {
+      message?: string;
+      dayYmd?: string;
+      minutes?: number;
+      frozen?: boolean;
+      lockedByUsername?: string;
+    };
     setCutoffBusy(false);
     if (!res.ok || !data.dayYmd || data.minutes == null) {
       setMessage(data.message || "تعذر حفظ الوقت.");
@@ -1007,6 +1022,12 @@ export function CsQueueClient({
     if (isCourierSupervisor) await loadSayedSheet(applied);
     // Keep red lock state even if the sheet reload omits the freeze day briefly.
     setFrozenDays((prev) => (prev.includes(dayYmd) ? prev : [...prev, dayYmd]));
+    if (data.lockedByUsername) {
+      setSheetLockers((prev) => [
+        ...prev.filter((row) => row.dayYmd !== dayYmd),
+        { dayYmd, username: data.lockedByUsername as string, name: "" },
+      ]);
+    }
     const clock = formatCutoffClock12(data.minutes);
     setMessage(
       hadToday ? `اتقفل وتجمد الشيت عند ${clock}.` : `شيت سيد اتقفل وتجمد النهاردة عند ${clock}.`,
@@ -1663,6 +1684,7 @@ export function CsQueueClient({
     if (data.frozen) {
       setFrozenDays((prev) => (prev.includes(dayYmd) ? prev : [...prev, dayYmd]));
       if (isCourierSupervisor) void loadTemimaLate();
+      void refreshSheetLockers();
     }
     if (typeof data.minutes === "number") {
       setCutoffs((prev) => {
@@ -1672,6 +1694,13 @@ export function CsQueueClient({
       });
     }
     return { ok: true as const, frozen: Boolean(data.frozen), message: data.message || "" };
+  }
+
+  async function refreshSheetLockers() {
+    if (!canReopenTemimaSheet) return;
+    const res = await fetch("/api/cs/temima-cutoff");
+    const data = (await res.json().catch(() => null)) as { lockers?: TemimaSheetLocker[] } | null;
+    if (Array.isArray(data?.lockers)) setSheetLockers(data.lockers);
   }
 
   async function reopenSheetDay(dayYmd: string) {
@@ -1691,6 +1720,7 @@ export function CsQueueClient({
     }
     setFrozenDays((prev) => prev.filter((day) => day !== dayYmd));
     setCutoffs((prev) => prev.filter((row) => row.dayYmd !== dayYmd));
+    setSheetLockers((prev) => prev.filter((row) => row.dayYmd !== dayYmd));
     if (isCourierSupervisor) await loadSayedSheet(applied);
     setMessage(data.message || "اتفتح الشيت.");
   }
@@ -2010,6 +2040,7 @@ export function CsQueueClient({
     await loadSayedSheet(applied);
     setFrozenDays((prev) => (prev.includes(sheetDay) ? prev : [...prev, sheetDay]));
     await loadTemimaLate();
+    await refreshSheetLockers();
     setMessage(data.message || "اتقفل وتجمد.");
   }
 
@@ -2189,6 +2220,7 @@ export function CsQueueClient({
           busy={cutoffBusy || sheetEditBusy}
           closed={todayFrozen}
           canEditClosed={canReopenTemimaSheet}
+          lockedByUsername={sheetLockers.find((row) => row.dayYmd === todayYmd)?.username || ""}
           onLockNow={() => lockCutoff({ now: true })}
           onLockMinutes={(minutes) => lockCutoff({ minutes })}
           onReopen={() => reopenSheetDay(cairoTodayYmd())}
@@ -2509,6 +2541,11 @@ export function CsQueueClient({
               {sheetEditBusy ? "جاري التحميل" : "قفل وتجميد"}
             </button>
           </div>
+          {canReopenTemimaSheet && sheetFrozen ? (
+            <p className="text-xs font-extrabold text-[#14213D]">
+              قفل اليوزر: {sheetLockers.find((row) => row.dayYmd === sheetDay)?.username || "غير مسجّل"}
+            </p>
+          ) : null}
           {canEditTemimaSheet && addOpen ? (
             <div className="grid gap-2">
               <div className="flex flex-wrap items-end gap-2">

@@ -6,7 +6,7 @@ import { listCsQueuePage, resolveCsViewer } from "@/lib/cs/confirmations";
 import { cairoTodayYmd, cairoYesterdayYmd } from "@/lib/cs/order-window";
 import { listCourierAgents } from "@/lib/cs/courier-dispatch";
 import { isConnectivityOutage, outageUserMessage } from "@/lib/cs/outage-message";
-import { listTemimaCutoffs } from "@/lib/cs/temima-cutoff";
+import { listTemimaCutoffs, listTemimaSheetLockers } from "@/lib/cs/temima-cutoff";
 import { listTemimaFrozenDays } from "@/lib/cs/temima-sheet-freeze";
 import { listTemimaSheetEdits, listUnifiedSayedSheet } from "@/lib/cs/temima-sheet-edits";
 import { temimaShippingFeeAmount } from "@/lib/cs/temima-shipping-fee";
@@ -123,9 +123,10 @@ export default async function CsHomePage({
       : [];
     const couriers = isCourierSupervisor ? await listCourierAgents() : [];
     const today = cairoTodayYmd();
-    const [temimaCutoffs, frozenTemimaDays] = await Promise.all([
+    const [temimaCutoffs, frozenTemimaDays, temimaSheetLockers] = await Promise.all([
       isCourierSupervisor || isSupervisor ? listTemimaCutoffs() : Promise.resolve([]),
       isCourierSupervisor || isSupervisor ? listTemimaFrozenDays("2024-01-01", today) : Promise.resolve(new Set<string>()),
+      viewer.isAdmin ? listTemimaSheetLockers() : Promise.resolve([]),
     ]);
 
     const query = (await searchParams) || {};
@@ -152,6 +153,7 @@ export default async function CsHomePage({
         canReopenTemimaSheet={viewer.isAdmin}
         frozenTemimaDays={[...frozenTemimaDays]}
         temimaCutoffs={temimaCutoffs}
+        temimaSheetLockers={temimaSheetLockers}
         temimaSheetEdits={temimaSheetEdits}
         initialHasMore={initialHasMore}
         initialTotal={initialTotal}
