@@ -7,6 +7,7 @@ import { cairoTodayYmd, cairoYesterdayYmd } from "@/lib/cs/order-window";
 import { listCourierAgents } from "@/lib/cs/courier-dispatch";
 import { isConnectivityOutage, outageUserMessage } from "@/lib/cs/outage-message";
 import { listTemimaCutoffs, listTemimaSheetLockers } from "@/lib/cs/temima-cutoff";
+import { canLockTemimaCutoff } from "@/lib/cs/temima-sheet";
 import { listTemimaFrozenDays } from "@/lib/cs/temima-sheet-freeze";
 import { listTemimaSheetEdits, listUnifiedSayedSheet } from "@/lib/cs/temima-sheet-edits";
 import { temimaShippingFeeAmount } from "@/lib/cs/temima-shipping-fee";
@@ -145,7 +146,10 @@ export default async function CsHomePage({
         canPressOfficial={isCourierSupervisor || viewer.isAdmin}
         canEditClosedWeek={viewer.isAdmin}
         canOpenOrders={!isCourierSupervisor || viewer.isAdmin}
-        canSetTemimaCutoff={isSupervisor && !isCourierSupervisor}
+        canSetTemimaCutoff={canLockTemimaCutoff({
+          isAdmin: viewer.isAdmin,
+          username: viewer.agent?.username,
+        })}
         canPrintQueue={isSupervisor && !isCourierSupervisor}
         canReprintWarehouseSheet={viewer.isAdmin || (isSupervisor && !isCourierSupervisor)}
         canEditInvoice={viewer.isAdmin || isSupervisor || isAccounting}

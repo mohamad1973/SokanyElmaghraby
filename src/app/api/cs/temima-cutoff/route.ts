@@ -3,6 +3,7 @@ import { NextResponse } from "next/server";
 import { ensureCsTables } from "@/lib/cs/agents";
 import { resolveCsViewer } from "@/lib/cs/confirmations";
 import { listTemimaCutoffs, listTemimaSheetLockers, lockTemimaCutoff } from "@/lib/cs/temima-cutoff";
+import { canLockTemimaCutoff } from "@/lib/cs/temima-sheet";
 import { captureTemimaSheetFreeze } from "@/lib/cs/temima-sheet-edits";
 import { hasTemimaFreezeDay } from "@/lib/cs/temima-sheet-freeze";
 import { requireCsSession } from "@/lib/session-guards";
@@ -29,6 +30,14 @@ export async function GET() {
 export async function POST(request: Request) {
   const viewer = await viewerOrNull();
   if (!viewer) return NextResponse.json({ message: "غير مصرح." }, { status: 403 });
+  if (
+    !canLockTemimaCutoff({
+      isAdmin: viewer.isAdmin,
+      username: viewer.agent?.username,
+    })
+  ) {
+    return NextResponse.json({ message: "غير مصرح." }, { status: 403 });
+  }
   const body = (await request.json().catch(() => null)) as { now?: boolean; minutes?: number } | null;
   if (!body || (!body.now && !Number.isInteger(body.minutes))) {
     return NextResponse.json({ message: "الساعة غير صحيحة." }, { status: 400 });

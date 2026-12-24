@@ -18,6 +18,18 @@ export type TemimaSheetOrder = {
 
 export type TemimaCutoff = { dayYmd: string; minutes: number };
 
+const TEMIMA_CUTOFF_LOCK_USERNAMES = new Set(["mona", "hasnaa"]);
+
+/** قفل شيت سيد بالزر أو الساعة: أدمن أو mona أو hasnaa فقط. */
+export function canLockTemimaCutoff(input: { isAdmin?: boolean; username?: string | null }) {
+  if (input.isAdmin) return true;
+  const username = String(input.username || "")
+    .trim()
+    .toLowerCase()
+    .replace(/\s+/g, "");
+  return TEMIMA_CUTOFF_LOCK_USERNAMES.has(username);
+}
+
 export type TemimaSheetLocker = {
   dayYmd: string;
   username: string;
