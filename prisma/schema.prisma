@@ -24,6 +24,20 @@ model CategoryMenuSelection {
   @@index([sortOrder])
 }
 
+model StoreCustomMenuItem {
+  id        Int      @id @default(autoincrement())
+  title     String   @db.VarChar(191)
+  href      String?  @db.VarChar(500)
+  parentId  Int      @default(0)
+  sortOrder Int      @default(0)
+  iconUrl   String?  @db.VarChar(500)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([parentId])
+  @@index([sortOrder])
+}
+
 model Shipment {
   id              Int                 @id @default(autoincrement())
   wooOrderId      Int                 @unique

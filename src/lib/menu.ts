@@ -67,6 +67,10 @@ async function fetchJson<T>(url: string): Promise<T | null> {
 let headerMenuCache: { at: number; value: MenuNode[] } | null = null;
 const HEADER_MENU_CACHE_MS = 60_000;
 
+export function invalidateHeaderMenuCache() {
+  headerMenuCache = null;
+}
+
 export async function getHeaderMenu(): Promise<MenuNode[]> {
   if (headerMenuCache && Date.now() - headerMenuCache.at < HEADER_MENU_CACHE_MS) {
     return headerMenuCache.value;

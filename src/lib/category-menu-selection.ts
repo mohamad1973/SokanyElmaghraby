@@ -1,7 +1,13 @@
 import "server-only";
 
+import {
+  isCustomMenuId,
+  listCustomMenuItems,
+  updateCustomMenuItem,
+  type CustomMenuItemRecord,
+} from "./custom-menu-items";
 import { getPrismaClient, isDatabaseConfigured } from "./db";
-import type { Category, CategoryMenuSelectionNode, WooCategoryNode } from "./types";
+import type { Category, CategoryMenuSelectionNode, MenuNode, WooCategoryNode } from "./types";
 
 export type MenuSelectionSetting = {
   categoryId: number;
@@ -116,7 +122,7 @@ function wouldCreateCycle(
   let current = nextParentId;
   const visited = new Set<number>();
 
-  while (current > 0) {
+  while (current !== 0) {
     if (current === categoryId) {
       return true;
     }
@@ -344,14 +350,149 @@ export async function getCategoriesWithMenuSelection(
   };
 }
 
+type MixedMenuFlat = {
+  id: number;
+  title: string;
+  url: string;
+  href: string;
+  type: string;
+  object: string;
+  objectId: number;
+  slug: string;
+  parent: number;
+  count?: number;
+  image?: string;
+  iconUrl?: string;
+  permalink?: string;
+  showInMenu: boolean;
+  sortOrder: number;
+};
+
+function customItemToFlat(item: CustomMenuItemRecord): MixedMenuFlat {
+  return {
+    id: item.displayId,
+    title: item.title,
+    url: item.href,
+    href: item.href,
+    type: "custom",
+    object: "custom",
+    objectId: item.id,
+    slug: `custom-${item.id}`,
+    parent: item.parentId,
+    iconUrl: item.iconUrl || undefined,
+    showInMenu: true,
+    sortOrder: item.sortOrder,
+  };
+}
+
+function categoryToMixedFlat(category: CategoryMenuSelectionNode): MixedMenuFlat {
+  return {
+    id: category.id,
+    title: category.menuTitle?.trim() || category.title,
+    url: category.url,
+    href: category.href,
+    type: category.type,
+    object: category.object,
+    objectId: category.objectId,
+    slug: category.slug,
+    parent: category.parent,
+    count: category.count,
+    image: category.image,
+    iconUrl: category.iconUrl,
+    permalink: category.permalink,
+    showInMenu: category.showInMenu,
+    sortOrder: category.sortOrder,
+  };
+}
+
+function hasVisibleDescendant(id: number, childrenByParent: Map<number, MixedMenuFlat[]>, visible: Set<number>): boolean {
+  for (const child of childrenByParent.get(id) || []) {
+    if (visible.has(child.id) || child.showInMenu || hasVisibleDescendant(child.id, childrenByParent, visible)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function rebuildMixedMenuTree(flat: MixedMenuFlat[], parentId = 0): MenuNode[] {
+  return flat
+    .filter((item) => item.parent === parentId)
+    .sort((a, b) => a.sortOrder - b.sortOrder || a.title.localeCompare(b.title, "ar"))
+    .map((item) => ({
+      id: item.id,
+      title: item.title,
+      url: item.url,
+      href: item.href,
+      type: item.type,
+      object: item.object,
+      objectId: item.objectId,
+      slug: item.slug,
+      parent: item.parent,
+      count: item.count,
+      image: item.image,
+      iconUrl: item.iconUrl,
+      permalink: item.permalink,
+      children: rebuildMixedMenuTree(flat, item.id),
+    }));
+}
+
+export async function mergeCustomItemsIntoMenu(
+  categories: CategoryMenuSelectionNode[],
+  customItems: CustomMenuItemRecord[],
+  options?: { storefront?: boolean },
+): Promise<MenuNode[]> {
+  const categoryFlat = flattenSelectionTree(categories).map(categoryToMixedFlat);
+  const mixed = [...categoryFlat, ...customItems.map(customItemToFlat)];
+  const byId = new Map(mixed.map((item) => [item.id, item]));
+  const childrenByParent = new Map<number, MixedMenuFlat[]>();
+
+  for (const item of mixed) {
+    const parent = item.parent && byId.has(item.parent) ? item.parent : 0;
+    item.parent = parent;
+    const list = childrenByParent.get(parent) || [];
+    list.push(item);
+    childrenByParent.set(parent, list);
+  }
+
+  const visible = new Set<number>();
+  if (options?.storefront) {
+    for (const item of mixed) {
+      if (item.showInMenu || isCustomMenuId(item.id)) {
+        visible.add(item.id);
+      }
+    }
+    for (const item of mixed) {
+      if (!visible.has(item.id) && hasVisibleDescendant(item.id, childrenByParent, visible)) {
+        visible.add(item.id);
+      }
+    }
+  } else {
+    for (const item of mixed) {
+      if (item.showInMenu || isCustomMenuId(item.id)) {
+        visible.add(item.id);
+      }
+    }
+  }
+
+  const visibleFlat = mixed
+    .filter((item) => visible.has(item.id))
+    .map((item) => ({
+      ...item,
+      parent: item.parent && visible.has(item.parent) ? item.parent : 0,
+    }));
+
+  return rebuildMixedMenuTree(visibleFlat);
+}
+
 export async function getSelectedMenuCategories(categories: WooCategoryNode[]) {
   const result = await getCategoriesWithMenuSelection(categories);
+  const customItems = result.status.settingsAvailable ? await listCustomMenuItems().catch(() => []) : [];
 
   if (!result.status.settingsAvailable) {
     return categories;
   }
 
-  return toMenuNodes(filterMenuTree(result.categories));
+  return mergeCustomItemsIntoMenu(toMenuNodes(result.categories), customItems, { storefront: true });
 }
 
 export async function filterSelectedCategoryList(categories: Category[]): Promise<Category[]> {
@@ -462,6 +603,16 @@ export async function saveMenuStructure(items: MenuStructureItem[]) {
     if (parentOverride === item.id || wouldCreateCycle(item.id, parentOverride, parentById)) {
       parentOverride = 0;
       parentById.set(item.id, 0);
+    }
+
+    if (isCustomMenuId(item.id)) {
+      await updateCustomMenuItem(item.id, {
+        parentId: parentOverride,
+        sortOrder: item.sortOrder,
+        title: item.menuTitle || undefined,
+        iconUrl: item.iconUrl,
+      });
+      continue;
     }
 
     await updateCategoryMenuSelection(

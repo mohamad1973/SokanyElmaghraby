@@ -3,6 +3,7 @@ import { NextResponse } from "next/server";
 
 import { authOptions } from "@/lib/auth";
 import { saveMenuStructure, type MenuStructureItem } from "@/lib/category-menu-selection";
+import { invalidateHeaderMenuCache } from "@/lib/menu";
 
 export async function PUT(request: Request) {
   const session = await getServerSession(authOptions);
@@ -20,6 +21,7 @@ export async function PUT(request: Request) {
   const items = payload.items.filter(
     (item) =>
       Number.isInteger(item.id) &&
+      item.id !== 0 &&
       typeof item.slug === "string" &&
       item.slug.length > 0 &&
       Number.isInteger(item.parentOverride) &&
@@ -31,7 +33,9 @@ export async function PUT(request: Request) {
   }
 
   try {
-    return NextResponse.json(await saveMenuStructure(items));
+    const result = await saveMenuStructure(items);
+    invalidateHeaderMenuCache();
+    return NextResponse.json(result);
   } catch (error) {
     return NextResponse.json(
       {

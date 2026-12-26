@@ -29,8 +29,19 @@ import { PRESET_CATEGORY_ICONS } from "./category-menu-editor";
 
 const INDENT = 24;
 
+type CustomMenuItemView = {
+  id: number;
+  displayId: number;
+  title: string;
+  href: string;
+  parentId: number;
+  sortOrder: number;
+  iconUrl: string | null;
+};
+
 type WordpressMenuBuilderProps = {
   flatCategories: CategoryMenuSelectionNode[];
+  customItems: CustomMenuItemView[];
   disabled?: boolean;
   statusError?: string;
 };
@@ -46,31 +57,58 @@ type FlatMenuItem = {
   parentId: number;
   depth: number;
   sortOrder: number;
+  kind: "category" | "custom";
 };
 
-function buildFlatFromCategories(flatCategories: CategoryMenuSelectionNode[]): FlatMenuItem[] {
-  const inMenu = flatCategories.filter((item) => item.showInMenu);
+function buildFlatFromMenu(
+  flatCategories: CategoryMenuSelectionNode[],
+  customItems: CustomMenuItemView[],
+): FlatMenuItem[] {
+  const categoryItems: FlatMenuItem[] = flatCategories
+    .filter((item) => item.showInMenu)
+    .map((item) => ({
+      id: item.id,
+      slug: item.slug,
+      title: item.title,
+      href: item.href,
+      count: item.count,
+      iconUrl: item.iconUrl,
+      menuTitle: item.menuTitle ?? null,
+      parentId: item.parent,
+      depth: 0,
+      sortOrder: item.sortOrder,
+      kind: "category" as const,
+    }));
+
+  const customFlat: FlatMenuItem[] = customItems.map((item) => ({
+    id: item.displayId,
+    slug: `custom-${item.id}`,
+    title: item.title,
+    href: item.href,
+    count: 0,
+    iconUrl: item.iconUrl || undefined,
+    menuTitle: item.title,
+    parentId: item.parentId,
+    depth: 0,
+    sortOrder: item.sortOrder,
+    kind: "custom" as const,
+  }));
+
+  const inMenu = [...categoryItems, ...customFlat];
   const ids = new Set(inMenu.map((item) => item.id));
 
   function childrenOf(parentId: number, depth: number): FlatMenuItem[] {
     return inMenu
       .filter((item) => {
-        const effectiveParent = ids.has(item.parent) ? item.parent : 0;
+        const effectiveParent = ids.has(item.parentId) ? item.parentId : 0;
         return effectiveParent === parentId;
       })
       .sort((a, b) => a.sortOrder - b.sortOrder || a.title.localeCompare(b.title, "ar"))
       .flatMap((item) => {
         const node: FlatMenuItem = {
-          id: item.id,
-          slug: item.slug,
-          title: item.title,
-          href: item.href,
-          count: item.count,
-          iconUrl: item.iconUrl,
-          menuTitle: item.menuTitle ?? null,
+          ...item,
           parentId,
           depth,
-          sortOrder: item.sortOrder,
         };
         return [node, ...childrenOf(item.id, depth + 1)];
       });
@@ -170,9 +208,12 @@ function SortableMenuRow({
   disabled,
   isSaving,
   titleDraft,
+  hrefDraft,
   onToggleExpand,
   onTitleDraftChange,
+  onHrefDraftChange,
   onSaveTitle,
+  onSaveHref,
   onSetIcon,
   onUploadIcon,
   onRemove,
@@ -183,9 +224,12 @@ function SortableMenuRow({
   disabled: boolean;
   isSaving: boolean;
   titleDraft: string;
+  hrefDraft: string;
   onToggleExpand: () => void;
   onTitleDraftChange: (value: string) => void;
+  onHrefDraftChange: (value: string) => void;
   onSaveTitle: () => void;
+  onSaveHref: () => void;
   onSetIcon: (url: string | null, clear?: boolean) => void;
   onUploadIcon: (file: File | null) => void;
   onRemove: () => void;
@@ -230,7 +274,7 @@ function SortableMenuRow({
         </div>
         <div className="flex shrink-0 items-center gap-2">
           <span className="rounded bg-white px-2 py-0.5 text-[11px] font-bold text-[#646970] ring-1 ring-[#c3c4c7]">
-            تصنيف
+            {item.kind === "custom" ? (item.href ? "رابط" : "مجموعة") : "تصنيف"}
           </span>
           <button
             type="button"
@@ -245,9 +289,13 @@ function SortableMenuRow({
 
       {expanded ? (
         <div className="space-y-3 border-t border-[#c3c4c7] bg-white px-3 py-3">
-          <p className="text-xs text-[#646970]">
-            اسم ووردبريس: <span className="font-bold text-[#1d2327]">{item.title}</span>
-          </p>
+          {item.kind === "category" ? (
+            <p className="text-xs text-[#646970]">
+              اسم ووردبريس: <span className="font-bold text-[#1d2327]">{item.title}</span>
+            </p>
+          ) : (
+            <p className="text-xs text-[#646970]">منيو مخصصة من الداشبورد</p>
+          )}
 
           <label className="grid gap-1 text-xs font-bold text-[#1d2327]">
             اسم العرض في الموقع
@@ -271,14 +319,40 @@ function SortableMenuRow({
             </div>
           </label>
 
-          <div className="flex flex-wrap gap-2">
-            <Link
-              href={item.href}
-              className="rounded border border-[#c3c4c7] bg-[#f6f7f7] px-2.5 py-1 text-xs font-bold text-[#2271b1]"
-            >
-              عرض في المتجر
-            </Link>
-          </div>
+          {item.kind === "custom" ? (
+            <label className="grid gap-1 text-xs font-bold text-[#1d2327]">
+              الرابط
+              <div className="flex flex-wrap gap-2">
+                <input
+                  type="text"
+                  value={hrefDraft}
+                  disabled={disabled || isSaving}
+                  onChange={(event) => onHrefDraftChange(event.target.value)}
+                  placeholder="/Groupbuying أو https://..."
+                  className="min-w-[200px] flex-1 rounded border border-[#8c8f94] px-2 py-1.5 text-sm"
+                />
+                <button
+                  type="button"
+                  disabled={disabled || isSaving}
+                  onClick={onSaveHref}
+                  className="rounded bg-[#2271b1] px-3 py-1.5 text-xs font-bold text-white disabled:opacity-50"
+                >
+                  حفظ الرابط
+                </button>
+              </div>
+            </label>
+          ) : null}
+
+          {item.href ? (
+            <div className="flex flex-wrap gap-2">
+              <Link
+                href={item.href}
+                className="rounded border border-[#c3c4c7] bg-[#f6f7f7] px-2.5 py-1 text-xs font-bold text-[#2271b1]"
+              >
+                عرض في المتجر
+              </Link>
+            </div>
+          ) : null}
 
           <div className="grid gap-2">
             <p className="text-xs font-bold text-[#1d2327]">أيقونة المنيو</p>
@@ -335,7 +409,7 @@ function SortableMenuRow({
             onClick={onRemove}
             className="text-xs font-bold text-[#b32d2e] hover:underline disabled:opacity-50"
           >
-            إزالة من القائمة
+            {item.kind === "custom" ? "حذف المنيو" : "إزالة من القائمة"}
           </button>
         </div>
       ) : null}
@@ -345,6 +419,7 @@ function SortableMenuRow({
 
 export function WordpressMenuBuilder({
   flatCategories,
+  customItems,
   disabled = false,
   statusError,
 }: WordpressMenuBuilderProps) {
@@ -357,15 +432,19 @@ export function WordpressMenuBuilder({
   const [selectedIds, setSelectedIds] = useState<Set<number>>(new Set());
   const [expandedIds, setExpandedIds] = useState<Set<number>>(new Set());
   const [titleDrafts, setTitleDrafts] = useState<Record<number, string>>({});
-  const [items, setItems] = useState<FlatMenuItem[]>(() => buildFlatFromCategories(flatCategories));
+  const [hrefDrafts, setHrefDrafts] = useState<Record<number, string>>({});
+  const [customTitle, setCustomTitle] = useState("");
+  const [customHref, setCustomHref] = useState("");
+  const [customParentId, setCustomParentId] = useState("0");
+  const [items, setItems] = useState<FlatMenuItem[]>(() => buildFlatFromMenu(flatCategories, customItems));
   const [activeId, setActiveId] = useState<number | null>(null);
   const [overId, setOverId] = useState<number | null>(null);
   const [offsetLeft, setOffsetLeft] = useState(0);
   const offsetLeftRef = useRef(0);
 
   useEffect(() => {
-    setItems(buildFlatFromCategories(flatCategories));
-  }, [flatCategories]);
+    setItems(buildFlatFromMenu(flatCategories, customItems));
+  }, [flatCategories, customItems]);
 
   const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 6 } }));
 
@@ -433,7 +512,7 @@ export function WordpressMenuBuilder({
           parentOverride: item.parentId,
           sortOrder: item.sortOrder,
           showInMenu: true,
-          menuTitle: item.menuTitle,
+          menuTitle: item.kind === "custom" ? item.menuTitle || item.title : item.menuTitle,
           iconUrl: item.iconUrl || null,
         })),
       }),
@@ -444,11 +523,79 @@ export function WordpressMenuBuilder({
     if (!response.ok) {
       const payload = (await response.json().catch(() => null)) as { message?: string } | null;
       setError(payload?.message || "تعذر حفظ ترتيب القائمة.");
-      setItems(buildFlatFromCategories(flatCategories));
+      setItems(buildFlatFromMenu(flatCategories, customItems));
       return false;
     }
 
     setMessage("تم حفظ ترتيب القائمة.");
+    router.refresh();
+    return true;
+  }
+
+  async function addCustomItem(asChild: boolean) {
+    const title = customTitle.trim();
+    if (!title) {
+      setError("اكتب اسم المنيو.");
+      return;
+    }
+
+    const parentId = asChild ? Number(customParentId) : 0;
+    if (asChild && (!Number.isInteger(parentId) || parentId === 0)) {
+      setError("اختار المنيو الأب قبل إضافة منيو فرعية.");
+      return;
+    }
+
+    const siblingSorts = items.filter((item) => item.parentId === parentId).map((item) => item.sortOrder);
+    const sortOrder = (siblingSorts.length ? Math.max(...siblingSorts) : 0) + 10;
+
+    setIsSaving(true);
+    setError("");
+    setMessage("");
+
+    const response = await fetch("/api/admin/custom-menu-items", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        title,
+        href: customHref.trim() || null,
+        parentId,
+        sortOrder,
+      }),
+    });
+
+    setIsSaving(false);
+
+    if (!response.ok) {
+      const payload = (await response.json().catch(() => null)) as { message?: string } | null;
+      setError(payload?.message || "تعذر إضافة المنيو.");
+      return;
+    }
+
+    setCustomTitle("");
+    setCustomHref("");
+    setMessage(asChild ? "تمت إضافة المنيو الفرعية." : "تمت إضافة المنيو الرئيسية.");
+    router.refresh();
+  }
+
+  async function patchCustomItem(displayId: number, body: Record<string, unknown>) {
+    setIsSaving(true);
+    setError("");
+    setMessage("");
+
+    const response = await fetch(`/api/admin/custom-menu-items/${displayId}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    });
+
+    setIsSaving(false);
+
+    if (!response.ok) {
+      const payload = (await response.json().catch(() => null)) as { message?: string } | null;
+      setError(payload?.message || "تعذر حفظ المنيو.");
+      return false;
+    }
+
     router.refresh();
     return true;
   }
@@ -747,6 +894,76 @@ export function WordpressMenuBuilder({
               </div>
             </div>
           </details>
+
+          <details open className="border-b border-[#c3c4c7]">
+            <summary className="cursor-pointer list-none bg-[#f6f7f7] px-4 py-3 text-sm font-bold text-[#1d2327] marker:content-none [&::-webkit-details-marker]:hidden">
+              <span className="inline-flex w-full items-center justify-between">
+                رابط مخصص
+                <span className="text-xs font-normal text-[#646970]">▾</span>
+              </span>
+            </summary>
+            <div className="space-y-3 px-3 pb-3 pt-2">
+              <label className="grid gap-1 text-xs font-bold text-[#1d2327]">
+                اسم المنيو
+                <input
+                  type="text"
+                  value={customTitle}
+                  disabled={disabled || isSaving}
+                  onChange={(event) => setCustomTitle(event.target.value)}
+                  placeholder="مثال: الشراء الجماعي"
+                  className="rounded border border-[#8c8f94] px-2 py-1.5 text-sm"
+                />
+              </label>
+              <label className="grid gap-1 text-xs font-bold text-[#1d2327]">
+                الرابط اختياري
+                <input
+                  type="text"
+                  value={customHref}
+                  disabled={disabled || isSaving}
+                  onChange={(event) => setCustomHref(event.target.value)}
+                  placeholder="/Groupbuying أو /outlet أو رابط خارجي"
+                  className="rounded border border-[#8c8f94] px-2 py-1.5 text-sm"
+                />
+              </label>
+              <label className="grid gap-1 text-xs font-bold text-[#1d2327]">
+                المنيو الأب للفرعية
+                <select
+                  value={customParentId}
+                  disabled={disabled || isSaving}
+                  onChange={(event) => setCustomParentId(event.target.value)}
+                  className="rounded border border-[#8c8f94] px-2 py-1.5 text-sm"
+                >
+                  <option value="0">بدون أب</option>
+                  {items.map((item) => (
+                    <option key={item.id} value={String(item.id)}>
+                      {`${"— ".repeat(item.depth)}${item.menuTitle?.trim() || item.title}`}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <div className="flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  disabled={disabled || isSaving}
+                  onClick={() => void addCustomItem(false)}
+                  className="rounded bg-[#2271b1] px-3 py-1.5 text-xs font-bold text-white hover:bg-[#135e96] disabled:opacity-50"
+                >
+                  إضافة كمنيو رئيسية
+                </button>
+                <button
+                  type="button"
+                  disabled={disabled || isSaving}
+                  onClick={() => void addCustomItem(true)}
+                  className="rounded border border-[#2271b1] bg-white px-3 py-1.5 text-xs font-bold text-[#2271b1] disabled:opacity-50"
+                >
+                  إضافة كمنيو فرعية
+                </button>
+              </div>
+              <p className="text-[11px] leading-5 text-[#646970]">
+                لو الرابط فاضي تبقى المنيو عنوان تجميعي يفتح العناصر اللي تحتها.
+              </p>
+            </div>
+          </details>
         </aside>
 
         <section className="rounded border border-[#c3c4c7] bg-white">
@@ -773,7 +990,7 @@ export function WordpressMenuBuilder({
           <div className="p-4">
             {!items.length ? (
               <div className="rounded border border-dashed border-[#c3c4c7] bg-[#f6f7f7] px-4 py-10 text-center text-sm text-[#646970]">
-                أضف تصنيفات من العمود الأيسر لبناء القائمة.
+                أضف تصنيفات أو روابط مخصصة من العمود الأيسر لبناء القائمة.
               </div>
             ) : (
               <DndContext
@@ -798,12 +1015,28 @@ export function WordpressMenuBuilder({
                         disabled={disabled}
                         isSaving={isSaving}
                         titleDraft={titleDrafts[item.id] ?? item.menuTitle ?? ""}
+                        hrefDraft={hrefDrafts[item.id] ?? item.href ?? ""}
                         onToggleExpand={() => toggleExpand(item.id)}
                         onTitleDraftChange={(value) =>
                           setTitleDrafts((prev) => ({ ...prev, [item.id]: value }))
                         }
+                        onHrefDraftChange={(value) =>
+                          setHrefDrafts((prev) => ({ ...prev, [item.id]: value }))
+                        }
                         onSaveTitle={async () => {
                           const draft = (titleDrafts[item.id] ?? item.menuTitle ?? "").trim();
+                          if (item.kind === "custom") {
+                            const ok = await patchCustomItem(item.id, {
+                              title: draft || item.title,
+                              parentId: item.parentId,
+                              sortOrder: item.sortOrder,
+                              iconUrl: item.iconUrl || null,
+                            });
+                            if (ok) {
+                              setMessage("تم حفظ اسم العرض.");
+                            }
+                            return;
+                          }
                           const ok = await patchCategory(item.id, {
                             slug: item.slug,
                             showInMenu: true,
@@ -817,7 +1050,28 @@ export function WordpressMenuBuilder({
                             setMessage("تم حفظ اسم العرض.");
                           }
                         }}
+                        onSaveHref={async () => {
+                          const draft = (hrefDrafts[item.id] ?? item.href ?? "").trim();
+                          const ok = await patchCustomItem(item.id, {
+                            href: draft || null,
+                            parentId: item.parentId,
+                            sortOrder: item.sortOrder,
+                            iconUrl: item.iconUrl || null,
+                          });
+                          if (ok) {
+                            setMessage("تم حفظ الرابط.");
+                          }
+                        }}
                         onSetIcon={async (url, clear) => {
+                          if (item.kind === "custom") {
+                            await patchCustomItem(item.id, {
+                              parentId: item.parentId,
+                              sortOrder: item.sortOrder,
+                              iconUrl: url,
+                              clearIcon: clear,
+                            });
+                            return;
+                          }
                           await patchCategory(item.id, {
                             slug: item.slug,
                             showInMenu: true,
@@ -849,6 +1103,14 @@ export function WordpressMenuBuilder({
                             setError(payload?.message || "تعذر رفع الأيقونة.");
                             return;
                           }
+                          if (item.kind === "custom") {
+                            await patchCustomItem(item.id, {
+                              parentId: item.parentId,
+                              sortOrder: item.sortOrder,
+                              iconUrl: payload.url,
+                            });
+                            return;
+                          }
                           await patchCategory(item.id, {
                             slug: item.slug,
                             showInMenu: true,
@@ -859,6 +1121,22 @@ export function WordpressMenuBuilder({
                           });
                         }}
                         onRemove={async () => {
+                          if (item.kind === "custom") {
+                            setIsSaving(true);
+                            setError("");
+                            const response = await fetch(`/api/admin/custom-menu-items/${item.id}`, {
+                              method: "DELETE",
+                            });
+                            setIsSaving(false);
+                            if (!response.ok) {
+                              const payload = (await response.json().catch(() => null)) as { message?: string } | null;
+                              setError(payload?.message || "تعذر حذف المنيو.");
+                              return;
+                            }
+                            setMessage("تم حذف المنيو.");
+                            router.refresh();
+                            return;
+                          }
                           const ok = await patchCategory(item.id, {
                             slug: item.slug,
                             showInMenu: false,

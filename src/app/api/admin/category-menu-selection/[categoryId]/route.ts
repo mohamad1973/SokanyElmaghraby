@@ -3,7 +3,7 @@ import { NextResponse } from "next/server";
 
 import { authOptions } from "@/lib/auth";
 import { swapCategorySortOrder, updateCategoryMenuSelection } from "@/lib/category-menu-selection";
-import { getWordPressCategoryTree } from "@/lib/menu";
+import { getWordPressCategoryTree, invalidateHeaderMenuCache } from "@/lib/menu";
 
 type RouteContext = {
   params: Promise<{
@@ -39,31 +39,33 @@ export async function PATCH(request: Request, context: RouteContext) {
   try {
     if (payload.move === "up" || payload.move === "down") {
       const wooTree = await getWordPressCategoryTree();
-      return NextResponse.json(await swapCategorySortOrder(numericCategoryId, payload.move, wooTree));
+      const result = await swapCategorySortOrder(numericCategoryId, payload.move, wooTree);
+      invalidateHeaderMenuCache();
+      return NextResponse.json(result);
     }
 
     if (!payload.slug) {
       return NextResponse.json({ message: "Invalid category payload." }, { status: 400 });
     }
 
-    return NextResponse.json(
-      await updateCategoryMenuSelection(
-        {
-          id: numericCategoryId,
-          slug: payload.slug,
-        },
-        {
-          slug: payload.slug,
-          showInMenu: payload.showInMenu,
-          sortOrder: payload.sortOrder,
-          parentOverride: payload.parentOverride,
-          iconUrl: payload.iconUrl,
-          clearIcon: payload.clearIcon,
-          menuTitle: payload.menuTitle,
-          clearMenuTitle: payload.clearMenuTitle,
-        },
-      ),
+    const updated = await updateCategoryMenuSelection(
+      {
+        id: numericCategoryId,
+        slug: payload.slug,
+      },
+      {
+        slug: payload.slug,
+        showInMenu: payload.showInMenu,
+        sortOrder: payload.sortOrder,
+        parentOverride: payload.parentOverride,
+        iconUrl: payload.iconUrl,
+        clearIcon: payload.clearIcon,
+        menuTitle: payload.menuTitle,
+        clearMenuTitle: payload.clearMenuTitle,
+      },
     );
+    invalidateHeaderMenuCache();
+    return NextResponse.json(updated);
   } catch (error) {
     return NextResponse.json(
       {

@@ -3,6 +3,7 @@ import { NextResponse } from "next/server";
 
 import { authOptions } from "@/lib/auth";
 import { bulkUpdateCategoryMenuSelection } from "@/lib/category-menu-selection";
+import { invalidateHeaderMenuCache } from "@/lib/menu";
 
 export async function POST(request: Request) {
   const session = await getServerSession(authOptions);
@@ -36,7 +37,9 @@ export async function POST(request: Request) {
   }
 
   try {
-    return NextResponse.json(await bulkUpdateCategoryMenuSelection(items));
+    const result = await bulkUpdateCategoryMenuSelection(items);
+    invalidateHeaderMenuCache();
+    return NextResponse.json(result);
   } catch (error) {
     return NextResponse.json(
       {
