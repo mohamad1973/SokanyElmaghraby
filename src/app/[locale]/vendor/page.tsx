@@ -1,6 +1,7 @@
 import { redirect } from "next/navigation";
 
 import { getPrismaClient } from "@/lib/db";
+import { ensureGbGradeWarrantyColumns } from "@/lib/group-buy/ensure-grade-warranty";
 import { getVendorSession, isVendorApproved } from "@/lib/vendor-account";
 
 import { VendorDashboardClient } from "./vendor-dashboard-client";
@@ -16,6 +17,12 @@ export default async function VendorDashboardPage() {
   const prisma = getPrismaClient();
   if (!prisma) {
     return <p className="p-8 text-sm">تعذر الاتصال بقاعدة البيانات.</p>;
+  }
+
+  try {
+    await ensureGbGradeWarrantyColumns();
+  } catch {
+    // columns may already exist
   }
 
   const [profile, submissions] = await Promise.all([
@@ -52,6 +59,12 @@ export default async function VendorDashboardPage() {
             campaignOutcome: item.campaignOutcome,
             publishedOnStore: item.publishedOnStore,
             createdAt: item.createdAt.toISOString(),
+            productCondition: item.productCondition,
+            warrantyPeriod: item.warrantyPeriod,
+            warrantyType: item.warrantyType,
+            defectNature: item.defectNature,
+            outletDefect: item.outletDefect,
+            outletKind: item.outletKind,
           }))}
         />
       </div>

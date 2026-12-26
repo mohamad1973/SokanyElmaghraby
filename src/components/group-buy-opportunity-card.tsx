@@ -1,5 +1,11 @@
 import { CampaignCountdown } from "@/components/campaign-countdown";
 import { CampaignQtyMeter } from "@/components/campaign-qty-meter";
+import {
+  defectNatureLabel,
+  gradeLabel,
+  warrantyPeriodLabel,
+  warrantyTypeLabel,
+} from "@/lib/group-buy/grade-warranty";
 import type { GroupBuyOpportunity } from "@/lib/group-buy/opportunities";
 import { Link } from "@/i18n/navigation";
 
@@ -43,6 +49,10 @@ function formatMoney(value: number | null | undefined) {
 }
 
 export function GroupBuyOpportunityCard({ item }: { item: GroupBuyOpportunity }) {
+  const grade = gradeLabel(item);
+  const warrantyPeriod = warrantyPeriodLabel(item);
+  const warrantyType = warrantyTypeLabel(item.warrantyType);
+  const defectNature = defectNatureLabel(item.defectNature);
   const discountPercent =
     item.suggestedRetailPrice &&
     item.suggestedGroupPrice &&
@@ -73,11 +83,9 @@ export function GroupBuyOpportunityCard({ item }: { item: GroupBuyOpportunity })
               خصم {discountPercent}%
             </span>
           ) : null}
-          {item.isOutletLot ? (
-            <span className="rounded-full bg-amber-100 px-2.5 py-1 text-[11px] font-bold text-amber-800">
-              أوتليت
-            </span>
-          ) : null}
+          <span className="rounded-full bg-amber-100 px-2.5 py-1 text-[11px] font-bold text-amber-800">
+            {grade}
+          </span>
           <span className="rounded-full bg-[#ECFCCB] px-2.5 py-1 text-[11px] font-bold text-[#4D7C0F]">
             شراء جماعي
           </span>
@@ -89,21 +97,28 @@ export function GroupBuyOpportunityCard({ item }: { item: GroupBuyOpportunity })
           {item.productName}
         </h3>
 
-        {item.outletDefect ? (
+        <div className="space-y-1 text-xs leading-5 text-[#3F3F46]">
+          <p className="font-bold">الفرز: {grade}</p>
+          {warrantyPeriod ? <p>فترة الضمان: {warrantyPeriod}</p> : null}
+          {warrantyType ? (
+            <p className="inline-flex items-center gap-1 font-bold text-[#6B7280]">
+              <ShieldIcon />
+              نوع الضمان: {warrantyType}
+            </p>
+          ) : null}
+        </div>
+
+        {item.isOutletLot || item.outletDefect ? (
           <div className="flex gap-1.5 rounded-lg bg-[#FFFBEB] px-2.5 py-2 text-[11px] leading-5 text-[#B45309]">
             <InfoIcon />
-            <p className="min-w-0">ملاحظة أوتليت: {item.outletDefect}</p>
+            <p className="min-w-0">
+              {defectNature || "فرز تاني"}
+              {item.outletDefect ? ` — ${item.outletDefect}` : ""}
+            </p>
           </div>
         ) : (
           <p className="text-xs text-[#6B7280]">{item.vendorCompanyName}</p>
         )}
-
-        {item.warrantyMonths ? (
-          <p className="inline-flex items-center gap-1 text-xs font-bold text-[#6B7280]">
-            <ShieldIcon />
-            ضمان أوتليت {item.warrantyMonths} شهور
-          </p>
-        ) : null}
 
         <CampaignQtyMeter
           reserved={item.reservedQuantity}

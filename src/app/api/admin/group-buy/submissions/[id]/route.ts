@@ -7,10 +7,12 @@ import {
   GB_APPROVAL_STATUS,
   GB_CAMPAIGN_OUTCOME,
 } from "@/lib/group-buy/constants";
+import { ensureGbGradeWarrantyColumns } from "@/lib/group-buy/ensure-grade-warranty";
+import { parseGradeWarranty } from "@/lib/group-buy/grade-warranty";
 import { publishSubmissionToWoo } from "@/lib/group-buy/publish-woo";
 
 type Body = {
-  action?: "approve" | "reject" | "needs_revision" | "update_outlet";
+  action?: "approve" | "reject" | "needs_revision" | "update_outlet" | "hide";
   adminNote?: string;
   dealDurationDays?: number;
   isOutletLot?: boolean;
@@ -18,6 +20,10 @@ type Body = {
   outletKind?: string;
   stampMethod?: string;
   warrantyMonths?: number | null;
+  warrantyPeriod?: string;
+  warrantyType?: string;
+  defectNature?: string;
+  grade?: string;
   maxQtyPerOrder?: number;
 };
 
@@ -47,6 +53,15 @@ export async function PATCH(
     /* empty */
   }
 
+  try {
+    await ensureGbGradeWarrantyColumns();
+  } catch (error) {
+    return NextResponse.json(
+      { message: error instanceof Error ? error.message : "تعذر تجهيز حقول الفرز والضمان." },
+      { status: 500 },
+    );
+  }
+
   const submission = await prisma.gbProductSubmission.findUnique({
     where: { id },
     include: { vendor: { include: { vendorProfile: true } } },
@@ -57,21 +72,42 @@ export async function PATCH(
   }
 
   if (body.action === "update_outlet") {
+    let specs;
+    try {
+      specs = parseGradeWarranty({
+        grade: body.grade,
+        warrantyPeriod: body.warrantyPeriod,
+        warrantyType: body.warrantyType,
+        defectNature: body.defectNature,
+        outletDefect: body.outletDefect,
+      });
+    } catch (error) {
+      return NextResponse.json(
+        { message: error instanceof Error ? error.message : "بيانات الفرز والضمان غير مكتملة." },
+        { status: 400 },
+      );
+    }
+
     const updated = await prisma.gbProductSubmission.update({
       where: { id },
       data: {
-        isOutletLot: Boolean(body.isOutletLot),
-        outletDefect: body.outletDefect?.trim() || null,
-        outletKind: body.outletKind?.trim() || null,
-        stampMethod: body.stampMethod?.trim() || null,
-        warrantyMonths:
-          body.warrantyMonths === null || body.warrantyMonths === undefined
-            ? null
-            : Math.max(0, Math.floor(Number(body.warrantyMonths) || 0)) || null,
+        ...specs,
         maxQtyPerOrder: Math.max(1, Math.floor(Number(body.maxQtyPerOrder) || 3)),
       },
     });
     return NextResponse.json({ ok: true, submission: updated });
+  }
+
+  if (body.action === "hide") {
+    await prisma.gbProductSubmission.update({
+      where: { id },
+      data: {
+        publishedOnStore: false,
+        adminHidden: true,
+        adminNote: body.adminNote?.trim() || submission.adminNote,
+      },
+    });
+    return NextResponse.json({ ok: true, hidden: true });
   }
 
   if (body.action === "reject") {

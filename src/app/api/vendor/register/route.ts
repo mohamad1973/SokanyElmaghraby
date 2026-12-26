@@ -3,6 +3,8 @@ import bcrypt from "bcryptjs";
 
 import { getPrismaClient, isDatabaseConfigured } from "@/lib/db";
 import { GB_APPROVAL_STATUS, GB_ROLES } from "@/lib/group-buy/constants";
+import { ensureGbGradeWarrantyColumns } from "@/lib/group-buy/ensure-grade-warranty";
+import { parseGradeWarranty } from "@/lib/group-buy/grade-warranty";
 import { isValidProductImageUrl, toAbsoluteMediaUrl } from "@/lib/vendor-image-upload";
 
 type VendorRegisterBody = {
@@ -23,6 +25,11 @@ type VendorRegisterBody = {
   suggestedRetailPrice?: number;
   suggestedGroupPrice?: number;
   productImageUrl?: string;
+  grade?: string;
+  warrantyPeriod?: string;
+  warrantyType?: string;
+  defectNature?: string;
+  outletDefect?: string;
 };
 
 export async function POST(request: Request) {
@@ -80,6 +87,25 @@ export async function POST(request: Request) {
     return NextResponse.json({ message: "صورة المنتج الأول مطلوبة." }, { status: 400 });
   }
 
+  let specs;
+  try {
+    specs = parseGradeWarranty(body);
+  } catch (error) {
+    return NextResponse.json(
+      { message: error instanceof Error ? error.message : "بيانات الفرز والضمان غير مكتملة." },
+      { status: 400 },
+    );
+  }
+
+  try {
+    await ensureGbGradeWarrantyColumns();
+  } catch (error) {
+    return NextResponse.json(
+      { message: error instanceof Error ? error.message : "تعذر تجهيز حقول الفرز والضمان." },
+      { status: 500 },
+    );
+  }
+
   const existing = await prisma.gbUser.findUnique({ where: { username } });
   if (existing) {
     return NextResponse.json({ message: "اسم المستخدم مستخدم بالفعل." }, { status: 409 });
@@ -122,6 +148,7 @@ export async function POST(request: Request) {
           vendorSettlementUnitPrice: settlement,
           productImageUrl,
           status: GB_APPROVAL_STATUS.PENDING,
+          ...specs,
         },
       },
     },

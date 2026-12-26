@@ -221,6 +221,9 @@ model GbProductSubmission {
   outletKind                String?   @db.VarChar(64)
   stampMethod               String?   @db.VarChar(128)
   warrantyMonths            Int?
+  warrantyPeriod            String?   @db.VarChar(191)
+  warrantyType              String?   @db.VarChar(191)
+  defectNature              String?   @db.VarChar(32)
   maxQtyPerOrder            Int       @default(3)
   createdAt                 DateTime  @default(now())
   updatedAt                 DateTime  @updatedAt

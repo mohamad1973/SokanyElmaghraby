@@ -7,10 +7,12 @@ export function AdminGroupBuyActions({
   id,
   canApprove,
   canDecide,
+  canHide,
 }: {
   id: string;
   canApprove: boolean;
   canDecide?: boolean;
+  canHide?: boolean;
 }) {
   const router = useRouter();
   const [loading, setLoading] = useState(false);
@@ -44,6 +46,30 @@ export function AdminGroupBuyActions({
       } else if (action === "needs_revision") {
         setMessage("تم طلب التعديل من الفيندور.");
         setRevisionNote("");
+      }
+      router.refresh();
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  async function hideFromStore() {
+    if (!window.confirm("إلغاء الصنف وإخفاؤه من الشراء الجماعي؟ الحجوزات الحالية تفضل للمراجعة.")) {
+      return;
+    }
+    setLoading(true);
+    setMessage(null);
+    try {
+      const res = await fetch(`/api/admin/group-buy/submissions/${id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "hide" }),
+      });
+      const data = (await res.json().catch(() => ({}))) as { message?: string };
+      if (!res.ok) {
+        setMessage(data.message || "فشل الإلغاء");
+      } else {
+        setMessage("تم إلغاء الصنف وإخفاؤه من الموقع.");
       }
       router.refresh();
     } finally {
@@ -108,6 +134,16 @@ export function AdminGroupBuyActions({
           >
             إلغاء
           </button>
+          {canHide ? (
+            <button
+              type="button"
+              disabled={loading}
+              onClick={() => void hideFromStore()}
+              className="rounded-md border border-red-200 px-3 py-2 text-xs font-bold text-red-700 disabled:opacity-50"
+            >
+              إلغاء من الموقع
+            </button>
+          ) : null}
         </div>
         <a href={`/campaign/offer/${id}`} className="text-xs font-bold text-zinc-600 underline">
           فتح الحملة
@@ -119,12 +155,25 @@ export function AdminGroupBuyActions({
 
   if (!canApprove) {
     return (
-      <a
-        href={`/campaign/offer/${id}`}
-        className="rounded-md border border-black/10 px-3 py-2 text-xs font-bold"
-      >
-        فتح الحملة
-      </a>
+      <div className="flex flex-col items-end gap-2">
+        <a
+          href={`/campaign/offer/${id}`}
+          className="rounded-md border border-black/10 px-3 py-2 text-xs font-bold"
+        >
+          فتح الحملة
+        </a>
+        {canHide ? (
+          <button
+            type="button"
+            disabled={loading}
+            onClick={() => void hideFromStore()}
+            className="rounded-md border border-red-200 px-3 py-2 text-xs font-bold text-red-700 disabled:opacity-50"
+          >
+            إلغاء من الموقع
+          </button>
+        ) : null}
+        {message ? <p className="max-w-xs text-xs text-amber-800">{message}</p> : null}
+      </div>
     );
   }
 

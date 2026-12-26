@@ -51,6 +51,9 @@ function buildPayload(submission: GbProductSubmission) {
               key: "_sokany_outlet_warranty_months",
               value: String(submission.warrantyMonths || ""),
             },
+            { key: "_sokany_warranty_period", value: submission.warrantyPeriod || "" },
+            { key: "_sokany_warranty_type", value: submission.warrantyType || "" },
+            { key: "_sokany_defect_nature", value: submission.defectNature || "" },
             { key: "_sokany_outlet_stamp", value: submission.stampMethod || "" },
           ]
         : []),
@@ -64,8 +67,15 @@ function buildPayload(submission: GbProductSubmission) {
     ];
     payload.short_description = [
       "أوتليت — شراء جماعي للأفراد",
+      submission.outletKind ? `الفرز: ${submission.outletKind}` : null,
+      submission.defectNature === "HIDDEN" ? "عيب خفي" : submission.defectNature === "VISIBLE" ? "عيب ظاهر" : null,
       submission.outletDefect ? `العيب: ${submission.outletDefect}` : null,
-      submission.warrantyMonths ? `ضمان ${submission.warrantyMonths} شهر` : null,
+      submission.warrantyPeriod
+        ? `فترة الضمان: ${submission.warrantyPeriod}`
+        : submission.warrantyMonths
+          ? `ضمان ${submission.warrantyMonths} شهر`
+          : null,
+      submission.warrantyType ? `نوع الضمان: ${submission.warrantyType}` : null,
       `الكمية المستهدفة ${submission.suggestedQuantity}`,
     ]
       .filter(Boolean)

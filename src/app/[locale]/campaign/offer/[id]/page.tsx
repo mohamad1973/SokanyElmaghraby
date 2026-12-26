@@ -6,6 +6,13 @@ import { CampaignQtyMeter } from "@/components/campaign-qty-meter";
 import { GroupBuyReserveForm } from "@/components/group-buy-reserve-form";
 import { getPrismaClient, isDatabaseConfigured } from "@/lib/db";
 import { GB_APPROVAL_STATUS } from "@/lib/group-buy/constants";
+import { ensureGbGradeWarrantyColumns } from "@/lib/group-buy/ensure-grade-warranty";
+import {
+  defectNatureLabel,
+  gradeLabel,
+  warrantyPeriodLabel,
+  warrantyTypeLabel,
+} from "@/lib/group-buy/grade-warranty";
 import { outletLotFromSubmission } from "@/lib/group-buy/outlet-lot";
 import { Link } from "@/i18n/navigation";
 
@@ -32,12 +39,23 @@ export default async function GroupBuyOfferPage({ params }: Props) {
   const prisma = getPrismaClient();
   if (!prisma) notFound();
 
+  try {
+    await ensureGbGradeWarrantyColumns();
+  } catch {
+    // columns may already exist
+  }
+
   const offer = await prisma.gbProductSubmission.findUnique({
     where: { id },
     include: { vendor: { include: { vendorProfile: true } } },
   });
 
-  if (!offer || offer.status !== GB_APPROVAL_STATUS.APPROVED || offer.adminHidden) {
+  if (
+    !offer ||
+    offer.status !== GB_APPROVAL_STATUS.APPROVED ||
+    offer.adminHidden ||
+    !offer.publishedOnStore
+  ) {
     notFound();
   }
 
@@ -64,7 +82,7 @@ export default async function GroupBuyOfferPage({ params }: Props) {
 
         <div>
           <p className="inline-flex rounded-md bg-zinc-950 px-2.5 py-1 text-sm font-bold text-brand-gold">
-            {outlet.isOutletLot ? "أوتليت — شراء جماعي" : "شراء جماعي"}
+            {gradeLabel(outlet)} — شراء جماعي
           </p>
           <h1 className="mt-2 text-4xl font-bold text-zinc-950">{offer.productName}</h1>
           <p className="mt-2 text-sm text-zinc-500">فيندور: {company}</p>
@@ -73,16 +91,22 @@ export default async function GroupBuyOfferPage({ params }: Props) {
             <p className="text-sm text-zinc-500 line-through">{offer.suggestedRetailPrice} ج.م</p>
           ) : null}
 
-          {outlet.isOutletLot || outlet.outletDefect ? (
-            <div className="mt-5 space-y-2 rounded-[1.5rem] bg-amber-50 p-5 text-sm leading-7 text-amber-950">
-              {outlet.outletKind ? <p>النوع: {outlet.outletKind}</p> : null}
-              {outlet.outletDefect ? <p className="font-bold">العيب: {outlet.outletDefect}</p> : null}
-              {outlet.stampMethod ? <p>الختم: {outlet.stampMethod}</p> : null}
-              {outlet.warrantyMonths ? (
-                <p className="font-bold">ضمان أوتليت: {outlet.warrantyMonths} شهر ضد عيوب الصناعة</p>
-              ) : null}
-            </div>
-          ) : null}
+          <div className="mt-5 space-y-2 rounded-[1.5rem] bg-amber-50 p-5 text-sm leading-7 text-amber-950">
+            <p className="font-bold">الفرز: {gradeLabel(outlet)}</p>
+            {warrantyPeriodLabel(outlet) ? <p>فترة الضمان: {warrantyPeriodLabel(outlet)}</p> : null}
+            {warrantyTypeLabel(outlet.warrantyType) ? (
+              <p className="font-bold">نوع الضمان: {warrantyTypeLabel(outlet.warrantyType)}</p>
+            ) : null}
+            {outlet.isOutletLot || outlet.outletDefect ? (
+              <>
+                {defectNatureLabel(outlet.defectNature) ? (
+                  <p>طبيعة العيب: {defectNatureLabel(outlet.defectNature)}</p>
+                ) : null}
+                {outlet.outletDefect ? <p className="font-bold">العيب: {outlet.outletDefect}</p> : null}
+              </>
+            ) : null}
+            {outlet.stampMethod ? <p>الختم: {outlet.stampMethod}</p> : null}
+          </div>
 
           <p className="mt-4 leading-8 text-zinc-600 whitespace-pre-wrap">{offer.productDescription}</p>
 

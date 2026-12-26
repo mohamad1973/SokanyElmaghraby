@@ -14,6 +14,7 @@ import {
 } from "@/lib/group-buy/constants";
 import { getGroupBuyDepositPaymentMethods } from "@/lib/group-buy/deposit-payment";
 import { ensureBuyerWalletSchema } from "@/lib/group-buy/ensure-buyer-wallet";
+import { ensureGbGradeWarrantyColumns } from "@/lib/group-buy/ensure-grade-warranty";
 import { ensureGbOrderShippingColumns } from "@/lib/group-buy/ensure-order-shipping";
 import { buildOutletOrderNote, outletLotFromSubmission } from "@/lib/group-buy/outlet-lot";
 import { getBuyerWalletSnapshot } from "@/lib/group-buy/wallet";
@@ -64,6 +65,7 @@ export async function POST(request: Request) {
   try {
     await ensureGbOrderShippingColumns();
     await ensureBuyerWalletSchema();
+    await ensureGbGradeWarrantyColumns();
   } catch (error) {
     console.error("[group-buy/reserve] ensure columns failed", error);
   }
@@ -160,8 +162,12 @@ export async function POST(request: Request) {
     isOutletLot: outlet.isOutletLot,
     outletDefect: outlet.outletDefect,
     warrantyMonths: outlet.warrantyMonths,
+    warrantyPeriod: outlet.warrantyPeriod,
+    warrantyType: outlet.warrantyType,
+    defectNature: outlet.defectNature,
     stampMethod: outlet.stampMethod,
     outletKind: outlet.outletKind,
+    productCondition: outlet.productCondition,
     productName: submission.productName,
   });
   const noteWithBuyer = [

@@ -2,6 +2,8 @@ import { NextResponse } from "next/server";
 
 import { getPrismaClient } from "@/lib/db";
 import { GB_APPROVAL_STATUS } from "@/lib/group-buy/constants";
+import { ensureGbGradeWarrantyColumns } from "@/lib/group-buy/ensure-grade-warranty";
+import { parseGradeWarranty } from "@/lib/group-buy/grade-warranty";
 import { getVendorSession, isVendorApproved } from "@/lib/vendor-account";
 import { isValidProductImageUrl, toAbsoluteMediaUrl } from "@/lib/vendor-image-upload";
 
@@ -14,6 +16,12 @@ export async function GET() {
   const prisma = getPrismaClient();
   if (!prisma) {
     return NextResponse.json({ message: "تعذر الاتصال بقاعدة البيانات." }, { status: 503 });
+  }
+
+  try {
+    await ensureGbGradeWarrantyColumns();
+  } catch {
+    // listing can still work if columns already exist
   }
 
   const submissions = await prisma.gbProductSubmission.findMany({
@@ -49,6 +57,11 @@ export async function POST(request: Request) {
     suggestedRetailPrice?: number;
     suggestedGroupPrice?: number;
     productImageUrl?: string;
+    grade?: string;
+    warrantyPeriod?: string;
+    warrantyType?: string;
+    defectNature?: string;
+    outletDefect?: string;
   } | null;
 
   const productName = body?.productName?.trim();
@@ -67,6 +80,25 @@ export async function POST(request: Request) {
     return NextResponse.json({ message: "صورة المنتج مطلوبة (رفع أو رابط صالح)." }, { status: 400 });
   }
 
+  let specs;
+  try {
+    specs = parseGradeWarranty(body || {});
+  } catch (error) {
+    return NextResponse.json(
+      { message: error instanceof Error ? error.message : "بيانات الفرز والضمان غير مكتملة." },
+      { status: 400 },
+    );
+  }
+
+  try {
+    await ensureGbGradeWarrantyColumns();
+  } catch (error) {
+    return NextResponse.json(
+      { message: error instanceof Error ? error.message : "تعذر تجهيز حقول الفرز والضمان." },
+      { status: 500 },
+    );
+  }
+
   const settlement = Math.round(suggestedGroupPrice * 0.86 * 100) / 100;
 
   const submission = await prisma.gbProductSubmission.create({
@@ -81,6 +113,7 @@ export async function POST(request: Request) {
       vendorSettlementUnitPrice: settlement,
       productImageUrl,
       status: GB_APPROVAL_STATUS.PENDING,
+      ...specs,
     },
   });
 

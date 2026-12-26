@@ -1,5 +1,6 @@
 import { getPrismaClient, isDatabaseConfigured } from "@/lib/db";
 import { GB_APPROVAL_STATUS, GB_CAMPAIGN_OUTCOME } from "@/lib/group-buy/constants";
+import { ensureGbGradeWarrantyColumns } from "@/lib/group-buy/ensure-grade-warranty";
 import { outletLotFromSubmission } from "@/lib/group-buy/outlet-lot";
 
 export type GroupBuyOpportunity = {
@@ -19,6 +20,10 @@ export type GroupBuyOpportunity = {
   outletKind: string | null;
   stampMethod: string | null;
   warrantyMonths: number | null;
+  warrantyPeriod: string | null;
+  warrantyType: string | null;
+  defectNature: string | null;
+  productCondition: string | null;
   maxQtyPerOrder: number;
 };
 
@@ -36,6 +41,7 @@ export async function listActiveGroupBuyOpportunities(
   }
 
   try {
+    await ensureGbGradeWarrantyColumns();
     const rows = await prisma.gbProductSubmission.findMany({
       where: {
         status: GB_APPROVAL_STATUS.APPROVED,

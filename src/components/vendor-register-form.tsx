@@ -2,6 +2,7 @@
 
 import { FormEvent, useState } from "react";
 
+import { VendorGradeWarrantyFields } from "@/components/vendor/vendor-grade-warranty-fields";
 import { VendorProductImageField } from "@/components/vendor/vendor-product-image-field";
 
 export function VendorRegisterForm() {
@@ -9,6 +10,11 @@ export function VendorRegisterForm() {
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [productImageUrl, setProductImageUrl] = useState("");
+  const [grade, setGrade] = useState("");
+  const [warrantyPeriod, setWarrantyPeriod] = useState("");
+  const [warrantyType, setWarrantyType] = useState("");
+  const [defectNature, setDefectNature] = useState("");
+  const [outletDefect, setOutletDefect] = useState("");
 
   async function onSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -36,6 +42,11 @@ export function VendorRegisterForm() {
           suggestedRetailPrice: Number(payload.suggestedRetailPrice || 0) || undefined,
           suggestedGroupPrice: Number(payload.suggestedGroupPrice || 0),
           productImageUrl,
+          grade,
+          warrantyPeriod,
+          warrantyType,
+          defectNature,
+          outletDefect,
         }),
       });
       const data = (await response.json()) as { message?: string };
@@ -46,6 +57,11 @@ export function VendorRegisterForm() {
       setMessage(data.message || "تم التسجيل.");
       event.currentTarget.reset();
       setProductImageUrl("");
+      setGrade("");
+      setWarrantyPeriod("");
+      setWarrantyType("");
+      setDefectNature("");
+      setOutletDefect("");
     } catch {
       setError("خطأ في الاتصال.");
     } finally {
@@ -135,6 +151,20 @@ export function VendorRegisterForm() {
         وصف المنتج
         <textarea name="productDescription" rows={4} className={fieldClass} />
       </label>
+
+      <VendorGradeWarrantyFields
+        grade={grade}
+        warrantyPeriod={warrantyPeriod}
+        warrantyType={warrantyType}
+        defectNature={defectNature}
+        outletDefect={outletDefect}
+        onGradeChange={setGrade}
+        onWarrantyPeriodChange={setWarrantyPeriod}
+        onWarrantyTypeChange={setWarrantyType}
+        onDefectNatureChange={setDefectNature}
+        onOutletDefectChange={setOutletDefect}
+        fieldClass={fieldClass}
+      />
 
       <VendorProductImageField
         value={productImageUrl}

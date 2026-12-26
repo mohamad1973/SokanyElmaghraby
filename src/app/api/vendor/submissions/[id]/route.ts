@@ -2,6 +2,8 @@ import { NextResponse } from "next/server";
 
 import { getPrismaClient } from "@/lib/db";
 import { GB_APPROVAL_STATUS } from "@/lib/group-buy/constants";
+import { ensureGbGradeWarrantyColumns } from "@/lib/group-buy/ensure-grade-warranty";
+import { parseGradeWarranty } from "@/lib/group-buy/grade-warranty";
 import { getVendorSession } from "@/lib/vendor-account";
 import { isValidProductImageUrl, toAbsoluteMediaUrl } from "@/lib/vendor-image-upload";
 
@@ -42,6 +44,11 @@ export async function PATCH(
     suggestedRetailPrice?: number;
     suggestedGroupPrice?: number;
     productImageUrl?: string;
+    grade?: string;
+    warrantyPeriod?: string;
+    warrantyType?: string;
+    defectNature?: string;
+    outletDefect?: string;
   } | null;
 
   const productName = body?.productName?.trim() || existing.productName;
@@ -59,6 +66,31 @@ export async function PATCH(
   }
   if (!isValidProductImageUrl(productImageUrl)) {
     return NextResponse.json({ message: "صورة المنتج مطلوبة." }, { status: 400 });
+  }
+
+  let specs;
+  try {
+    specs = parseGradeWarranty({
+      grade: body?.grade ?? existing.productCondition,
+      warrantyPeriod: body?.warrantyPeriod ?? existing.warrantyPeriod,
+      warrantyType: body?.warrantyType ?? existing.warrantyType,
+      defectNature: body?.defectNature ?? existing.defectNature,
+      outletDefect: body?.outletDefect ?? existing.outletDefect,
+    });
+  } catch (error) {
+    return NextResponse.json(
+      { message: error instanceof Error ? error.message : "بيانات الفرز والضمان غير مكتملة." },
+      { status: 400 },
+    );
+  }
+
+  try {
+    await ensureGbGradeWarrantyColumns();
+  } catch (error) {
+    return NextResponse.json(
+      { message: error instanceof Error ? error.message : "تعذر تجهيز حقول الفرز والضمان." },
+      { status: 500 },
+    );
   }
 
   const settlement = Math.round(suggestedGroupPrice * 0.86 * 100) / 100;
@@ -83,6 +115,7 @@ export async function PATCH(
       status: GB_APPROVAL_STATUS.PENDING,
       adminNote: null,
       reviewedAt: null,
+      ...specs,
     },
   });
 

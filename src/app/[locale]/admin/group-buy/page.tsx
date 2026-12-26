@@ -11,6 +11,8 @@ import {
   GB_WALLET_WITHDRAWAL_STATUS,
 } from "@/lib/group-buy/constants";
 import { ensureBuyerWalletSchema } from "@/lib/group-buy/ensure-buyer-wallet";
+import { ensureGbGradeWarrantyColumns } from "@/lib/group-buy/ensure-grade-warranty";
+import { defectNatureLabel, gradeLabel, warrantyPeriodLabel, warrantyTypeLabel } from "@/lib/group-buy/grade-warranty";
 import { ensureGbOrderShippingColumns } from "@/lib/group-buy/ensure-order-shipping";
 
 import { AdminDepositOrders } from "./admin-deposit-orders";
@@ -40,6 +42,7 @@ export default async function AdminGroupBuyPage() {
   try {
     await ensureGbOrderShippingColumns();
     await ensureBuyerWalletSchema();
+    await ensureGbGradeWarrantyColumns();
   } catch {
     // columns may already exist; list query below will surface hard errors
   }
@@ -174,6 +177,20 @@ export default async function AdminGroupBuyPage() {
                           انتهت المدة — بانتظار قرار
                         </p>
                       ) : null}
+                      <p className="mt-1 text-xs font-bold text-zinc-700">
+                        {gradeLabel(item)}
+                        {warrantyPeriodLabel(item) ? ` — ضمان ${warrantyPeriodLabel(item)}` : ""}
+                        {warrantyTypeLabel(item.warrantyType) ? ` ضد ${warrantyTypeLabel(item.warrantyType)}` : ""}
+                      </p>
+                      {item.isOutletLot || item.outletDefect ? (
+                        <p className="mt-1 text-xs text-amber-900">
+                          {defectNatureLabel(item.defectNature) || "فرز تاني"}
+                          {item.outletDefect ? ` — ${item.outletDefect}` : ""}
+                        </p>
+                      ) : null}
+                      {item.adminHidden ? (
+                        <p className="mt-1 text-xs font-bold text-red-700">ملغي ومخفي من الموقع</p>
+                      ) : null}
                     </div>
                   </div>
                   <AdminGroupBuyActions
@@ -183,15 +200,19 @@ export default async function AdminGroupBuyPage() {
                       item.status === GB_APPROVAL_STATUS.NEEDS_REVISION
                     }
                     canDecide={canDecide}
+                    canHide={item.publishedOnStore && !item.adminHidden}
                   />
                 </div>
                 <AdminOutletLotFields
                   id={item.id}
-                  isOutletLot={item.isOutletLot}
-                  outletDefect={item.outletDefect}
+                  productCondition={item.productCondition}
                   outletKind={item.outletKind}
-                  stampMethod={item.stampMethod}
+                  isOutletLot={item.isOutletLot}
+                  warrantyPeriod={item.warrantyPeriod}
+                  warrantyType={item.warrantyType}
                   warrantyMonths={item.warrantyMonths}
+                  defectNature={item.defectNature}
+                  outletDefect={item.outletDefect}
                   maxQtyPerOrder={item.maxQtyPerOrder}
                 />
               </div>

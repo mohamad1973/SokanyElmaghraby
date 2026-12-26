@@ -3,6 +3,7 @@
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 
+import { VendorGradeWarrantyFields } from "@/components/vendor/vendor-grade-warranty-fields";
 import { VendorProductImageField } from "@/components/vendor/vendor-product-image-field";
 import { Link } from "@/i18n/navigation";
 
@@ -20,6 +21,12 @@ type Submission = {
   campaignOutcome: string;
   publishedOnStore: boolean;
   createdAt: string;
+  productCondition?: string | null;
+  warrantyPeriod?: string | null;
+  warrantyType?: string | null;
+  defectNature?: string | null;
+  outletDefect?: string | null;
+  outletKind?: string | null;
 };
 
 const EDITABLE = new Set(["PENDING", "NEEDS_REVISION", "REJECTED"]);
@@ -50,6 +57,11 @@ export function VendorDashboardClient({
   const [suggestedRetailPrice, setSuggestedRetailPrice] = useState("");
   const [suggestedGroupPrice, setSuggestedGroupPrice] = useState("");
   const [productImageUrl, setProductImageUrl] = useState("");
+  const [grade, setGrade] = useState("");
+  const [warrantyPeriod, setWarrantyPeriod] = useState("");
+  const [warrantyType, setWarrantyType] = useState("");
+  const [defectNature, setDefectNature] = useState("");
+  const [outletDefect, setOutletDefect] = useState("");
   const [editingId, setEditingId] = useState<string | null>(null);
 
   async function logout() {
@@ -67,6 +79,13 @@ export function VendorDashboardClient({
     setSuggestedRetailPrice(item.suggestedRetailPrice != null ? String(item.suggestedRetailPrice) : "");
     setSuggestedGroupPrice(item.suggestedGroupPrice != null ? String(item.suggestedGroupPrice) : "");
     setProductImageUrl(item.productImageUrl || "");
+    setGrade(
+      item.productCondition === "SECOND" || item.outletKind === "فرز تاني" ? "SECOND" : item.productCondition === "FIRST" || item.outletKind === "فرز أول" ? "FIRST" : "",
+    );
+    setWarrantyPeriod(item.warrantyPeriod || "");
+    setWarrantyType(item.warrantyType || "");
+    setDefectNature(item.defectNature || "");
+    setOutletDefect(item.outletDefect || "");
     setMessage("");
   }
 
@@ -79,6 +98,11 @@ export function VendorDashboardClient({
     setSuggestedRetailPrice("");
     setSuggestedGroupPrice("");
     setProductImageUrl("");
+    setGrade("");
+    setWarrantyPeriod("");
+    setWarrantyType("");
+    setDefectNature("");
+    setOutletDefect("");
   }
 
   async function submitProduct(event: React.FormEvent) {
@@ -97,6 +121,11 @@ export function VendorDashboardClient({
         suggestedRetailPrice: suggestedRetailPrice ? Number(suggestedRetailPrice) : undefined,
         suggestedGroupPrice: Number(suggestedGroupPrice),
         productImageUrl,
+        grade,
+        warrantyPeriod,
+        warrantyType,
+        defectNature,
+        outletDefect,
       };
       const res = await fetch(
         editingId ? `/api/vendor/submissions/${editingId}` : "/api/vendor/submissions",
@@ -223,6 +252,18 @@ export function VendorDashboardClient({
                 className="min-h-24 w-full rounded-xl border border-black/10 px-3 py-2"
               />
             </label>
+            <VendorGradeWarrantyFields
+              grade={grade}
+              warrantyPeriod={warrantyPeriod}
+              warrantyType={warrantyType}
+              defectNature={defectNature}
+              outletDefect={outletDefect}
+              onGradeChange={setGrade}
+              onWarrantyPeriodChange={setWarrantyPeriod}
+              onWarrantyTypeChange={setWarrantyType}
+              onDefectNatureChange={setDefectNature}
+              onOutletDefectChange={setOutletDefect}
+            />
             <VendorProductImageField
               value={productImageUrl}
               onChange={setProductImageUrl}
