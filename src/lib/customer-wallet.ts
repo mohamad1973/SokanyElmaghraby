@@ -9,6 +9,7 @@ import {
 } from "@/lib/buyer-account";
 import {
   createCustomerAccount,
+  findCustomerByEmail,
   findCustomerById,
   findCustomerByPhone,
   getCustomerSession,
@@ -88,15 +89,35 @@ export async function ensureStoreCustomerForPhone(input: {
     return { ...existing, phone: existing.phone || phone };
   }
 
+  const localEmail = `${phone}@customers.tooliano.local`;
+  const existingLocal = await findCustomerByEmail(localEmail).catch(() => null);
+  if (existingLocal) {
+    if (input.password) {
+      await setCustomerPasswordById(existingLocal.customerId, input.password);
+    }
+    return { ...existingLocal, phone: existingLocal.phone || phone };
+  }
+
   const buyer = await findBuyerByPhone(phone);
   const password = input.password && input.password.length >= 8 ? input.password : randomPassword();
-  const created = await createCustomerAccount({
-    name: input.name || buyer?.displayName || phone,
-    email: `${phone}@customers.tooliano.local`,
-    phone,
-    password,
-  });
-  return created;
+  try {
+    const created = await createCustomerAccount({
+      name: input.name || buyer?.displayName || phone,
+      email: localEmail,
+      phone,
+      password,
+    });
+    return created;
+  } catch (error) {
+    const recovered = (await findCustomerByPhone(phone)) || (await findCustomerByEmail(localEmail).catch(() => null));
+    if (recovered) {
+      if (input.password) {
+        await setCustomerPasswordById(recovered.customerId, input.password);
+      }
+      return { ...recovered, phone: recovered.phone || phone };
+    }
+    throw error;
+  }
 }
 
 export async function openCustomerSessionForPhone(input: {

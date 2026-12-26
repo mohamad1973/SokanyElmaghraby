@@ -41,7 +41,16 @@ export async function POST(request: Request) {
       await verifyOtp(payload.phone, payload.otp, "reset_password");
       const existing = await findCustomerByPhone(payload.phone);
       if (!existing) {
-        throw new Error("لا يوجد حساب متجر بهذا الرقم.");
+        const buyer = await findBuyerByPhone(payload.phone);
+        if (!buyer) {
+          throw new Error("لا يوجد حساب متجر بهذا الرقم.");
+        }
+        const session = await openCustomerSessionForPhone({
+          phone: payload.phone,
+          name: buyer.displayName || undefined,
+          password: payload.password,
+        });
+        return NextResponse.json({ ok: true, customer: session });
       }
       if (payload.password) {
         await setCustomerPasswordById(existing.customerId, payload.password);

@@ -18,6 +18,7 @@ type GbRow = {
   role: string;
   phone: string | null;
   email: string | null;
+  storeEmail?: string | null;
   disabled: boolean;
   createdAt: string;
   vendorStatus: string | null;
@@ -55,9 +56,11 @@ const roleLabel: Record<string, string> = {
 function PasswordBox({
   onSave,
   busy,
+  minLength = 8,
 }: {
   onSave: (password: string) => Promise<void>;
   busy: boolean;
+  minLength?: number;
 }) {
   const [password, setPassword] = useState("");
   const [msg, setMsg] = useState("");
@@ -74,7 +77,7 @@ function PasswordBox({
       />
       <button
         type="button"
-        disabled={busy || password.length < 6}
+        disabled={busy || password.length < minLength}
         onClick={async () => {
           setMsg("");
           try {
@@ -203,7 +206,7 @@ export function AdminUsersClient() {
         drivers?: DriverRow[];
         ok?: boolean;
       };
-      if (!res.ok) {
+      if (!res.ok || data.ok === false) {
         throw new Error(data.message || "فشل التحميل");
       }
       if (active === "staff") setStaff(data.staff || []);
@@ -301,7 +304,7 @@ export function AdminUsersClient() {
           <input
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            placeholder="بحث بالاسم / الإيميل / اليوزر"
+            placeholder="بحث بالاسم / الإيميل / اليوزر / الموبايل"
             className="min-w-[220px] flex-1 rounded border border-black/15 px-3 py-2 text-sm"
           />
           <button type="submit" className="rounded bg-[#1d2327] px-4 py-2 text-sm font-bold text-white">
@@ -343,8 +346,13 @@ export function AdminUsersClient() {
                 </p>
                 <p className="text-zinc-600">
                   {user.companyName || user.contactName || "—"} — {user.phone || "بدون هاتف"} —{" "}
-                  <span dir="ltr">{user.email || "—"}</span>
+                  <span dir="ltr">{user.storeEmail || user.email || "—"}</span>
                 </p>
+                {user.storeEmail ? (
+                  <p className="text-xs text-zinc-500">
+                    إيميل دخول المتجر: <span dir="ltr">{user.storeEmail}</span>
+                  </p>
+                ) : null}
                 {user.vendorStatus ? (
                   <p className="text-xs text-zinc-500">حالة الفيندور: {user.vendorStatus}</p>
                 ) : null}
@@ -469,6 +477,7 @@ export function AdminUsersClient() {
               <div className="space-y-2">
                 <PasswordBox
                   busy={busy}
+                  minLength={6}
                   onSave={async (password) => {
                     await patch({ kind: "driver", id: driver.id, password });
                   }}

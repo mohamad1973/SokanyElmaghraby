@@ -2,6 +2,11 @@ import "server-only";
 
 import bcrypt from "bcryptjs";
 
+import {
+  findStoreCustomerLoginByPhone,
+  normalizeEgyptianPhone,
+  parseWooCommerceErrorMessage,
+} from "@/lib/customer-account";
 import { getPrismaClient, isDatabaseConfigured } from "@/lib/db";
 import { GB_APPROVAL_STATUS, GB_ROLES } from "@/lib/group-buy/constants";
 
@@ -19,6 +24,7 @@ type WooCustomer = {
   last_name?: string;
   role?: string;
   billing?: { phone?: string };
+  shipping?: { phone?: string };
 };
 
 function hasWooCredentials() {
@@ -44,7 +50,7 @@ async function wooCustomersFetch<T>(path: string, init?: RequestInit): Promise<T
 
   if (!response.ok) {
     const message = await response.text().catch(() => "");
-    throw new Error(message || `Woo error ${response.status}`);
+    throw new Error(parseWooCommerceErrorMessage(message, response.status));
   }
 
   return (await response.json()) as T;
@@ -87,25 +93,73 @@ export async function listGbUsersForAdmin() {
     take: 200,
   });
 
+  const storeEmailByPhone = new Map<string, string>();
+  try {
+    for (let page = 1; page <= 2; page += 1) {
+      const recent = await wooCustomersFetch<WooCustomer[]>(
+        `customers?per_page=100&page=${page}&orderby=registered_date&order=desc&role=all`,
+      );
+      for (const customer of recent) {
+        const phones = [customer.billing?.phone, customer.shipping?.phone]
+          .map((value) => normalizeEgyptianPhone(value || ""))
+          .filter((value) => /^01\d{9}$/.test(value));
+        for (const phone of phones) {
+          if (!storeEmailByPhone.has(phone) && customer.email) {
+            storeEmailByPhone.set(phone, customer.email);
+          }
+        }
+      }
+      if (recent.length < 100) break;
+    }
+  } catch {
+    // Store emails are optional on the GB list; password reset still looks up by phone.
+  }
+
   return {
     ok: true as const,
-    users: users.map((user) => ({
-      id: user.id,
-      username: user.username,
-      role: user.role,
-      phone: user.phone,
-      email: user.email,
-      disabled: user.disabled,
-      createdAt: user.createdAt.toISOString(),
-      vendorStatus: user.vendorProfile?.status ?? null,
-      companyName: user.vendorProfile?.companyName ?? null,
-      contactName: user.vendorProfile?.contactName ?? null,
-    })),
+    users: users.map((user) => {
+      const phone = normalizeEgyptianPhone(user.phone || "");
+      return {
+        id: user.id,
+        username: user.username,
+        role: user.role,
+        phone: user.phone,
+        email: user.email,
+        storeEmail: (/^01\d{9}$/.test(phone) && storeEmailByPhone.get(phone)) || null,
+        disabled: user.disabled,
+        createdAt: user.createdAt.toISOString(),
+        vendorStatus: user.vendorProfile?.status ?? null,
+        companyName: user.vendorProfile?.companyName ?? null,
+        contactName: user.vendorProfile?.contactName ?? null,
+      };
+    }),
+  };
+}
+
+function mapAdminCustomer(customer: WooCustomer) {
+  return {
+    id: customer.id,
+    email: customer.email,
+    username: customer.username,
+    name: `${customer.first_name || ""} ${customer.last_name || ""}`.trim() || customer.username,
+    phone: customer.billing?.phone || customer.shipping?.phone || "",
+    role: customer.role || "customer",
   };
 }
 
 export async function listWooCustomersForAdmin(page = 1, search = "") {
   try {
+    const trimmed = search.trim();
+    const phone = normalizeEgyptianPhone(trimmed);
+    if (/^01\d{9}$/.test(phone)) {
+      const found = await findStoreCustomerLoginByPhone(phone);
+      if (!found) {
+        return { ok: true as const, customers: [] as const };
+      }
+      const customer = await wooCustomersFetch<WooCustomer>(`customers/${found.customerId}`);
+      return { ok: true as const, customers: [mapAdminCustomer(customer)] };
+    }
+
     const params = new URLSearchParams({
       per_page: "50",
       page: String(Math.max(1, page)),
@@ -113,21 +167,14 @@ export async function listWooCustomersForAdmin(page = 1, search = "") {
       order: "desc",
       role: "all",
     });
-    if (search.trim()) {
-      params.set("search", search.trim());
+    if (trimmed) {
+      params.set("search", trimmed);
     }
 
     const customers = await wooCustomersFetch<WooCustomer[]>(`customers?${params.toString()}`);
     return {
       ok: true as const,
-      customers: customers.map((customer) => ({
-        id: customer.id,
-        email: customer.email,
-        username: customer.username,
-        name: `${customer.first_name || ""} ${customer.last_name || ""}`.trim() || customer.username,
-        phone: customer.billing?.phone || "",
-        role: customer.role || "customer",
-      })),
+      customers: customers.map(mapAdminCustomer),
     };
   } catch (error) {
     return {
@@ -165,9 +212,9 @@ export async function listDriversForAdmin() {
   };
 }
 
-function validatePassword(password: string) {
-  if (!password || password.length < 6) {
-    return "كلمة المرور يجب ألا تقل عن 6 أحرف.";
+function validatePassword(password: string, minLength = 8) {
+  if (!password || password.length < minLength) {
+    return `كلمة المرور يجب ألا تقل عن ${minLength} أحرف.`;
   }
   return null;
 }
@@ -197,6 +244,17 @@ export async function updateGbUserAdmin(input: {
     const err = validatePassword(input.password);
     if (err) return { ok: false as const, message: err };
     data.passwordHash = await bcrypt.hash(input.password, 10);
+
+    const phone = normalizeEgyptianPhone(existing.phone || "");
+    if (/^01\d{9}$/.test(phone)) {
+      const storeCustomer = await findStoreCustomerLoginByPhone(phone);
+      if (storeCustomer) {
+        const storeReset = await updateWooCustomerPassword(storeCustomer.customerId, input.password);
+        if (!storeReset.ok) {
+          return storeReset;
+        }
+      }
+    }
   }
   if (typeof input.disabled === "boolean") {
     data.disabled = input.disabled;
@@ -255,7 +313,7 @@ export async function updateDriverAdmin(input: {
 }) {
   const { updateDriver } = await import("@/lib/dispatch/drivers");
   if (typeof input.password === "string" && input.password.length > 0) {
-    const err = validatePassword(input.password);
+    const err = validatePassword(input.password, 6);
     if (err) return { ok: false as const, message: err };
   }
 

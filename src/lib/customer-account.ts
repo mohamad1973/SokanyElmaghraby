@@ -26,6 +26,9 @@ type WooCustomer = {
     email?: string;
     phone?: string;
   };
+  shipping?: {
+    phone?: string;
+  };
 };
 
 export type CustomerSession = {
@@ -61,8 +64,18 @@ function mapWooCustomerToSession(customer: WooCustomer): CustomerSession {
       `${customer.first_name || customer.billing?.first_name || ""} ${customer.last_name || customer.billing?.last_name || ""}`.trim() ||
       customer.username ||
       customer.email,
-    phone: customer.billing?.phone || "",
+    phone: customer.billing?.phone || customer.shipping?.phone || "",
   };
+}
+
+function customerPhones(customer: WooCustomer) {
+  return [customer.billing?.phone, customer.shipping?.phone]
+    .map((value) => normalizeEgyptianPhone(value || ""))
+    .filter((value) => /^01\d{9}$/.test(value));
+}
+
+function customerMatchesPhone(customer: WooCustomer, normalized: string) {
+  return customerPhones(customer).includes(normalized);
 }
 
 function extractUserIdFromJwtToken(token: string): number | null {
@@ -333,26 +346,63 @@ export async function createCustomerAccount(input: {
   } satisfies CustomerSession;
 }
 
-export async function findCustomerByPhone(phone: string) {
+async function findWooCustomerByPhone(phone: string) {
   const normalized = normalizeEgyptianPhone(phone);
   if (!/^01\d{9}$/.test(normalized)) {
     return null;
   }
 
-  const customers = await wooFetch<WooCustomer[]>(
-    `customers?search=${encodeURIComponent(normalized)}&per_page=20`,
+  const searchHits = await wooFetch<WooCustomer[]>(
+    `customers?search=${encodeURIComponent(normalized)}&per_page=20&role=all`,
   ).catch(() => []);
 
-  const customer = (customers || []).find((row) => {
-    const billing = normalizeEgyptianPhone(row.billing?.phone || "");
-    return billing === normalized;
-  });
+  const searched = (searchHits || []).find((row) => customerMatchesPhone(row, normalized));
+  if (searched) {
+    return searched;
+  }
 
+  // Woo search does not index billing phone on this store, so scan newest accounts.
+  for (let page = 1; page <= 8; page += 1) {
+    const recent = await wooFetch<WooCustomer[]>(
+      `customers?per_page=100&page=${page}&orderby=registered_date&order=desc&role=all`,
+    ).catch(() => []);
+
+    if (!recent?.length) {
+      break;
+    }
+
+    const match = recent.find((row) => customerMatchesPhone(row, normalized));
+    if (match) {
+      return match;
+    }
+
+    if (recent.length < 100) {
+      break;
+    }
+  }
+
+  return null;
+}
+
+export async function findCustomerByPhone(phone: string) {
+  const customer = await findWooCustomerByPhone(phone);
   if (!customer) {
     return null;
   }
 
   return mapWooCustomerToSession(customer);
+}
+
+export async function findStoreCustomerLoginByPhone(phone: string) {
+  const customer = await findWooCustomerByPhone(phone);
+  if (!customer) {
+    return null;
+  }
+
+  return {
+    ...mapWooCustomerToSession(customer),
+    username: customer.username || customer.email,
+  };
 }
 
 export async function setCustomerPasswordById(customerId: number, password: string) {
@@ -398,6 +448,16 @@ export async function findCustomerById(userId: number) {
 }
 
 export async function loginCustomerWithWordPress(input: { username: string; password: string }) {
+  let loginId = input.username.trim();
+  const phone = normalizeEgyptianPhone(loginId);
+  if (/^01\d{9}$/.test(phone)) {
+    const customer = await findStoreCustomerLoginByPhone(phone);
+    if (!customer) {
+      throw new Error("البريد أو اسم المستخدم غير موجود. أنشئ حساباً جديداً أو استخدم بيانات حساب ووكومرس الصحيحة.");
+    }
+    loginId = customer.email || customer.username;
+  }
+
   const tokenUrl = new URL("/wp-json/jwt-auth/v1/token", siteUrl);
   const response = await fetch(tokenUrl, {
     method: "POST",
@@ -406,7 +466,7 @@ export async function loginCustomerWithWordPress(input: { username: string; pass
       "Content-Type": "application/json",
     },
     body: JSON.stringify({
-      username: input.username,
+      username: loginId,
       password: input.password,
     }),
   });

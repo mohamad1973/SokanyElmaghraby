@@ -31,17 +31,17 @@ export async function GET(request: Request) {
 
   if (tab === "gb") {
     const gb = await listGbUsersForAdmin();
-    return NextResponse.json(gb);
+    return NextResponse.json(gb, { status: gb.ok ? 200 : 503 });
   }
 
   if (tab === "customers") {
     const customers = await listWooCustomersForAdmin(page, search);
-    return NextResponse.json(customers);
+    return NextResponse.json(customers, { status: customers.ok ? 200 : 502 });
   }
 
   if (tab === "drivers") {
     const drivers = await listDriversForAdmin();
-    return NextResponse.json(drivers);
+    return NextResponse.json(drivers, { status: drivers.ok ? 200 : 503 });
   }
 
   const [gb, customers, drivers] = await Promise.all([

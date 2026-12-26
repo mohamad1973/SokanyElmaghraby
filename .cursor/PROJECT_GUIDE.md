@@ -546,6 +546,7 @@
 
 | الموضوع | ماذا فُعل | Commit / ملفات |
 |---------|-----------|----------------|
+| فتح حساب العميل وريسيت الباسورد | دخول المتجر بالموبايل، ولوكَب العميل حتى لو بحث Woo فاضي، ونسيت كلمة المرور تلاقي الحساب. من `/admin/users` البحث بالموبايل وريسيت مشتري الشراء الجماعي يغيّر باسورد المتجر. بدون CS | `customer-account.ts`, `customer-wallet.ts`, `admin-users.ts`, `admin/users`, `api/admin/users`, `api/account/otp/login` |
 | منيو مخصصة في داشبورد القوائم | من `/admin/navigation` إضافة منيو رئيسية وفرعية برابط اختياري أو عنوان تجميعي، بنفس سحب وترتيب تصنيفات ووكومرس، مع حذف. تظهر في هيدر ودرج الموقع بنفس الترتيب. بدون CS | `custom-menu-items.ts`, `wordpress-menu-builder.tsx`, `header.tsx`, `mobile-menu-tree.tsx`, `schema.prisma` |
 | توحيد كروت الشراء الجماعي وإلزام عيب الفرز التاني | صورة الكارت تتحبس جوه إطار 4:3 والكروت بنفس الارتفاع على الرئيسية والشراء الجماعي والأوتليت. حفظ أو موافقة فرز تاني ترفض لو طبيعة العيب أو وصفه ناقصين. بدون CS | `group-buy-opportunity-card.tsx`, `group-buy-home-section.tsx`, `admin-outlet-lot-fields.tsx`, `api/admin/group-buy/submissions/[id]/route.ts` |
 | إصلاح 404 الحساب والمنتجات | صفحات المتجر تشتغل فقط مع `/ar`. الروابط الناقصة زي `/login` و`/product/...` كانت 404. البادئة بقت دائمة، والتحويل اتنقل لـ `src/proxy.ts` لأن Next بيدوّر جنب `src/app` ومش كان بيشغّل `middleware.ts` في الجذر، مع تحويلات Vercel وروابط اللغة. بدون CS | `routing.ts`, `path.ts`, `src/proxy.ts`, `vercel.json`, `product-card.tsx`, `header-cart-link.tsx`, `account/page.tsx` |
