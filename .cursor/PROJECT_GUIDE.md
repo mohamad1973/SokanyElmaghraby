@@ -546,6 +546,7 @@
 
 | الموضوع | ماذا فُعل | Commit / ملفات |
 |---------|-----------|----------------|
+| توحيد كروت الشراء الجماعي وإلزام عيب الفرز التاني | صورة الكارت تتحبس جوه إطار 4:3 والكروت بنفس الارتفاع على الرئيسية والشراء الجماعي والأوتليت. حفظ أو موافقة فرز تاني ترفض لو طبيعة العيب أو وصفه ناقصين. بدون CS | `group-buy-opportunity-card.tsx`, `group-buy-home-section.tsx`, `admin-outlet-lot-fields.tsx`, `api/admin/group-buy/submissions/[id]/route.ts` |
 | إصلاح 404 الحساب والمنتجات | صفحات المتجر تشتغل فقط مع `/ar`. الروابط الناقصة زي `/login` و`/product/...` كانت 404. البادئة بقت دائمة، والتحويل اتنقل لـ `src/proxy.ts` لأن Next بيدوّر جنب `src/app` ومش كان بيشغّل `middleware.ts` في الجذر، مع تحويلات Vercel وروابط اللغة. بدون CS | `routing.ts`, `path.ts`, `src/proxy.ts`, `vercel.json`, `product-card.tsx`, `header-cart-link.tsx`, `account/page.tsx` |
 | جاليري المنتج على موبايل Woo | صورة الجاليري الرئيسية كانت أحياناً تفضل فاضية على الموبايل بسبب `loading="lazy"` جوه سلايدر WoodMart. سنابت يحمّلها فوراً ويظهرها فوق المصغرات. بدون CS وبدون Next | `wordpress-plugin/snippets/sokany-product-gallery-mobile-v1.0.php`, `snippets/README.md` |
 | حروف واتساب تأكيد الأوردر | ملف 1.2.4 على sokany-eg.com كان ترميزه تالف ويرسل `×`/`ج.م` بايظين. 1.2.5 UTF-8 ينضّف الملخص والإجمالي ويرسل JSON UTF-8. بدون CS | `dist/sokany-whatsapp-otp-1.2.5.zip`, `wordpress-plugin/sokany-whatsapp-otp/` |

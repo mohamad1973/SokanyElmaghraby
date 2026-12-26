@@ -42,6 +42,16 @@ export function AdminOutletLotFields(props: Props) {
   async function save() {
     setLoading(true);
     setMessage(null);
+    if (grade === "SECOND" && !defectNature) {
+      setMessage("حدد طبيعة العيب: ظاهر أو خفي.");
+      setLoading(false);
+      return;
+    }
+    if (grade === "SECOND" && !outletDefect.trim()) {
+      setMessage("اكتب وصف العيب.");
+      setLoading(false);
+      return;
+    }
     try {
       const res = await fetch(`/api/admin/group-buy/submissions/${props.id}`, {
         method: "PATCH",
@@ -98,6 +108,7 @@ export function AdminOutletLotFields(props: Props) {
             <select
               value={defectNature}
               onChange={(e) => setDefectNature(e.target.value)}
+              required
               className="w-full rounded-md border border-black/10 px-2 py-1.5 text-xs"
             >
               <option value="">طبيعة العيب</option>
@@ -107,6 +118,7 @@ export function AdminOutletLotFields(props: Props) {
             <textarea
               value={outletDefect}
               onChange={(e) => setOutletDefect(e.target.value)}
+              required
               rows={2}
               placeholder="وصف العيب"
               className="w-full rounded-md border border-black/10 px-2 py-1.5 text-xs sm:col-span-2"

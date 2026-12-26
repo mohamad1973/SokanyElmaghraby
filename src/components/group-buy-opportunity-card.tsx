@@ -65,18 +65,20 @@ export function GroupBuyOpportunityCard({ item }: { item: GroupBuyOpportunity })
   return (
     <Link
       href={`/campaign/offer/${item.id}`}
-      className="flex flex-col overflow-hidden rounded-2xl border border-[#EAEAEA] bg-white transition hover:shadow-md"
+      className="flex h-full flex-col overflow-hidden rounded-2xl border border-[#EAEAEA] bg-white transition hover:shadow-md"
       dir="rtl"
     >
-      <div className="relative aspect-[4/3] bg-[#F8F9FA]">
+      <div className="relative aspect-[4/3] overflow-hidden bg-[#F8F9FA]">
         {item.productImageUrl ? (
           // eslint-disable-next-line @next/next/no-img-element
           <img
             src={item.productImageUrl}
             alt={item.productName}
-            className="h-full w-full object-cover"
+            className="absolute inset-0 h-full w-full object-contain p-2"
           />
-        ) : null}
+        ) : (
+          <div className="absolute inset-0" />
+        )}
         <div className="absolute start-2 top-2 flex flex-wrap gap-1.5">
           {discountPercent ? (
             <span className="rounded-full bg-[#FEE2E2] px-2.5 py-1 text-[11px] font-bold text-[#DC2626]">
@@ -97,28 +99,34 @@ export function GroupBuyOpportunityCard({ item }: { item: GroupBuyOpportunity })
           {item.productName}
         </h3>
 
-        <div className="space-y-1 text-xs leading-5 text-[#3F3F46]">
+        <div className="min-h-[3.75rem] space-y-1 text-xs leading-5 text-[#3F3F46]">
           <p className="font-bold">الفرز: {grade}</p>
-          {warrantyPeriod ? <p>فترة الضمان: {warrantyPeriod}</p> : null}
-          {warrantyType ? (
-            <p className="inline-flex items-center gap-1 font-bold text-[#6B7280]">
-              <ShieldIcon />
-              نوع الضمان: {warrantyType}
-            </p>
-          ) : null}
+          <p className={warrantyPeriod ? undefined : "invisible"}>
+            فترة الضمان: {warrantyPeriod || "—"}
+          </p>
+          <p
+            className={`inline-flex items-center gap-1 font-bold text-[#6B7280] ${
+              warrantyType ? "" : "invisible"
+            }`}
+          >
+            <ShieldIcon />
+            نوع الضمان: {warrantyType || "—"}
+          </p>
         </div>
 
-        {item.isOutletLot || item.outletDefect ? (
-          <div className="flex gap-1.5 rounded-lg bg-[#FFFBEB] px-2.5 py-2 text-[11px] leading-5 text-[#B45309]">
-            <InfoIcon />
-            <p className="min-w-0">
-              {defectNature || "فرز تاني"}
-              {item.outletDefect ? ` — ${item.outletDefect}` : ""}
-            </p>
-          </div>
-        ) : (
-          <p className="text-xs text-[#6B7280]">{item.vendorCompanyName}</p>
-        )}
+        <div className="min-h-[3.25rem]">
+          {item.isOutletLot || item.outletDefect ? (
+            <div className="flex h-full gap-1.5 rounded-lg bg-[#FFFBEB] px-2.5 py-2 text-[11px] leading-5 text-[#B45309]">
+              <InfoIcon />
+              <p className="line-clamp-2 min-w-0">
+                {defectNature || "فرز تاني"}
+                {item.outletDefect ? ` — ${item.outletDefect}` : ""}
+              </p>
+            </div>
+          ) : (
+            <p className="line-clamp-2 text-xs leading-5 text-[#6B7280]">{item.vendorCompanyName}</p>
+          )}
+        </div>
 
         <CampaignQtyMeter
           reserved={item.reservedQuantity}

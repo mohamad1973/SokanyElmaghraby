@@ -8,7 +8,7 @@ import {
   GB_CAMPAIGN_OUTCOME,
 } from "@/lib/group-buy/constants";
 import { ensureGbGradeWarrantyColumns } from "@/lib/group-buy/ensure-grade-warranty";
-import { parseGradeWarranty } from "@/lib/group-buy/grade-warranty";
+import { gradeLabel, parseGradeWarranty } from "@/lib/group-buy/grade-warranty";
 import { publishSubmissionToWoo } from "@/lib/group-buy/publish-woo";
 
 type Body = {
@@ -138,6 +138,27 @@ export async function PATCH(
       },
     });
     return NextResponse.json({ ok: true, status: GB_APPROVAL_STATUS.NEEDS_REVISION });
+  }
+
+  const isSecondGrade =
+    gradeLabel(submission) === "فرز تاني" ||
+    submission.productCondition === "SECOND" ||
+    submission.isOutletLot;
+  if (isSecondGrade) {
+    const defectNature = String(submission.defectNature || "").trim();
+    const outletDefect = String(submission.outletDefect || "").trim();
+    if (!defectNature) {
+      return NextResponse.json(
+        { message: "حدد طبيعة العيب: ظاهر أو خفي قبل الموافقة على فرز تاني." },
+        { status: 400 },
+      );
+    }
+    if (!outletDefect) {
+      return NextResponse.json(
+        { message: "اكتب وصف العيب قبل الموافقة على فرز تاني." },
+        { status: 400 },
+      );
+    }
   }
 
   const vendorOk =
