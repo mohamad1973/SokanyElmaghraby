@@ -1,4 +1,4 @@
-import Link from "next/link";
+import { Link } from "@/i18n/navigation";
 
 import { AccountAuthForm } from "@/components/account-auth-form";
 import { VisualEditableText } from "@/components/visual-editable-text";

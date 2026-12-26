@@ -2,8 +2,8 @@ import { getToken } from "next-auth/jwt";
 import createMiddleware from "next-intl/middleware";
 import { NextRequest, NextResponse } from "next/server";
 
-import { getLocaleFromPathname, stripLocalePrefix, withLocalePrefix } from "./src/i18n/path";
-import { routing, type AppLocale } from "./src/i18n/routing";
+import { getLocaleFromPathname, stripLocalePrefix, withLocalePrefix } from "./i18n/path";
+import { routing, type AppLocale } from "./i18n/routing";
 
 const secret =
   process.env.NEXTAUTH_SECRET ||
@@ -114,7 +114,7 @@ async function getSiteLocaleMode(req: NextRequest): Promise<{ mode: SiteLocaleMo
   }
 }
 
-export async function middleware(req: NextRequest) {
+export async function proxy(req: NextRequest) {
   const { pathname } = req.nextUrl;
   const hostname = req.headers.get("host") || req.nextUrl.hostname;
 

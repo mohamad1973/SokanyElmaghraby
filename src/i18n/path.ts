@@ -1,12 +1,8 @@
 import { routing, type AppLocale } from "./routing";
 
-/** Strip locale prefix from a pathname (`/en/shop` → `/shop`). */
+/** Strip locale prefix from a pathname (`/en/shop` → `/shop`, `/ar/shop` → `/shop`). */
 export function stripLocalePrefix(pathname: string): string {
   for (const locale of routing.locales) {
-    if (locale === routing.defaultLocale) {
-      continue;
-    }
-
     if (pathname === `/${locale}`) {
       return "/";
     }
@@ -21,10 +17,6 @@ export function stripLocalePrefix(pathname: string): string {
 
 export function getLocaleFromPathname(pathname: string): AppLocale {
   for (const locale of routing.locales) {
-    if (locale === routing.defaultLocale) {
-      continue;
-    }
-
     if (pathname === `/${locale}` || pathname.startsWith(`/${locale}/`)) {
       return locale;
     }
@@ -33,12 +25,9 @@ export function getLocaleFromPathname(pathname: string): AppLocale {
   return routing.defaultLocale;
 }
 
+/** Always include locale prefix (`/shop` + ar → `/ar/shop`). */
 export function withLocalePrefix(pathname: string, locale: AppLocale): string {
   const normalized = pathname.startsWith("/") ? pathname : `/${pathname}`;
-
-  if (locale === routing.defaultLocale) {
-    return normalized;
-  }
 
   if (normalized === "/") {
     return `/${locale}`;

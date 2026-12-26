@@ -1,5 +1,8 @@
-import Link from "next/link";
-import { redirect } from "@/i18n/navigation";
+import { redirect } from "next/navigation";
+
+import { Link } from "@/i18n/navigation";
+import { withLocalePrefix } from "@/i18n/path";
+import type { AppLocale } from "@/i18n/routing";
 
 import { AccountChangePasswordForm } from "@/components/account-change-password-form";
 import { AccountLogoutButton } from "@/components/account-logout-button";
@@ -34,9 +37,10 @@ export default async function AccountPage({
 }) {
   const { locale } = await params;
   const session = await getCustomerSession();
+  const resolvedLocale = (locale === "en" ? "en" : "ar") as AppLocale;
 
   if (!session) {
-    return redirect({ href: "/account/login", locale });
+    redirect(withLocalePrefix("/account/login", resolvedLocale));
   }
 
   const orders = await getCustomerOrders(session.customerId);

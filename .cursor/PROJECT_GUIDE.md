@@ -53,18 +53,19 @@
 
 | ماذا تريد | افتح |
 |-----------|------|
-| الصفحة الرئيسية | `/` |
-| المتجر / تصنيف | `/shop` أو `/shop?category=slug` |
-| منتج | `/product/[slug]` |
-| مقارنة | `/compare` |
-| تسجيل الدخول | `/account/login` |
-| نسيت كلمة المرور (OTP) | `/account/login` → «نسيت كلمة المرور؟» |
-| إنشاء حساب | `/account/register` |
-| حسابي | `/account` (بعد الدخول) |
-| تغيير كلمة المرور | `/account` → قسم «تغيير كلمة المرور» |
-| السلة | `/cart` |
-| الدفع | `/checkout` (يتطلب تسجيل دخول) |
-| شكر بعد الطلب | `/checkout/thank-you?order=...` |
+| الصفحة الرئيسية | `/ar` (`/` يحوّل إليها) |
+| المتجر / تصنيف | `/ar/shop` أو `/ar/shop?category=slug` |
+| منتج | `/ar/product/[slug]` |
+| مقارنة | `/ar/compare` |
+| حسابي | `/ar/login` |
+| تسجيل الدخول | `/ar/account/login` |
+| نسيت كلمة المرور (OTP) | `/ar/account/login` → «نسيت كلمة المرور؟» |
+| إنشاء حساب | `/ar/account/register` |
+| لوحة الحساب | `/ar/account` (بعد الدخول) |
+| تغيير كلمة المرور | `/ar/account` → قسم «تغيير كلمة المرور» |
+| السلة | `/ar/cart` |
+| الدفع | `/ar/checkout` (يتطلب تسجيل دخول) |
+| شكر بعد الطلب | `/ar/checkout/thank-you?order=...` |
 
 ### الداشبورد (أدمن)
 
@@ -480,7 +481,7 @@
 | Bosta | `src/lib/shipping/bosta-client.ts` |
 | إنشاء طلب من المتجر | `src/lib/woocommerce-orders.ts`, `src/app/api/checkout/route.ts` |
 | فوري | `src/lib/fawry.ts`, `src/app/api/fawry/callback/route.ts` |
-| middleware (حماية admin/driver/cs) | `middleware.ts` |
+| proxy (حماية admin/driver/cs + بادئة `/ar`) | `src/proxy.ts` |
 
 ---
 
@@ -545,6 +546,7 @@
 
 | الموضوع | ماذا فُعل | Commit / ملفات |
 |---------|-----------|----------------|
+| إصلاح 404 الحساب والمنتجات | صفحات المتجر تشتغل فقط مع `/ar`. الروابط الناقصة زي `/login` و`/product/...` كانت 404. البادئة بقت دائمة، والتحويل اتنقل لـ `src/proxy.ts` لأن Next بيدوّر جنب `src/app` ومش كان بيشغّل `middleware.ts` في الجذر، مع تحويلات Vercel وروابط اللغة. بدون CS | `routing.ts`, `path.ts`, `src/proxy.ts`, `vercel.json`, `product-card.tsx`, `header-cart-link.tsx`, `account/page.tsx` |
 | جاليري المنتج على موبايل Woo | صورة الجاليري الرئيسية كانت أحياناً تفضل فاضية على الموبايل بسبب `loading="lazy"` جوه سلايدر WoodMart. سنابت يحمّلها فوراً ويظهرها فوق المصغرات. بدون CS وبدون Next | `wordpress-plugin/snippets/sokany-product-gallery-mobile-v1.0.php`, `snippets/README.md` |
 | حروف واتساب تأكيد الأوردر | ملف 1.2.4 على sokany-eg.com كان ترميزه تالف ويرسل `×`/`ج.م` بايظين. 1.2.5 UTF-8 ينضّف الملخص والإجمالي ويرسل JSON UTF-8. بدون CS | `dist/sokany-whatsapp-otp-1.2.5.zip`, `wordpress-plugin/sokany-whatsapp-otp/` |
 | فرز وضمان عروض الفيندور | التاجر يحدد فرز أول/تاني وفترة الضمان ونوعه، وفرز تاني يظهر ظاهر/خفي ووصف العيب. الأدمن يعدّل أو يوافق أو يلغي في أي وقت فيختفي الصنف من الشراء الجماعي. المواصفات على كارت الحملة. بدون CS | `vendor-dashboard-client.tsx`, `admin/group-buy`, `group-buy-opportunity-card.tsx` |

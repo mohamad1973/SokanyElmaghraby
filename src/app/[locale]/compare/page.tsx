@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import Link from "next/link";
+import { Link } from "@/i18n/navigation";
 
 import { ProductCompareTable } from "@/components/product-compare-table";
 import { useProductLists } from "@/components/product-lists-provider";

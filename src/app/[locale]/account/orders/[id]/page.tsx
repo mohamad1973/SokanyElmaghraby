@@ -1,6 +1,8 @@
-import Link from "next/link";
-import { notFound } from "next/navigation";
-import { redirect } from "@/i18n/navigation";
+import { notFound, redirect } from "next/navigation";
+
+import { Link } from "@/i18n/navigation";
+import { withLocalePrefix } from "@/i18n/path";
+import type { AppLocale } from "@/i18n/routing";
 
 import { CancelOrderButton } from "@/components/cancel-order-button";
 import { VisualEditableText } from "@/components/visual-editable-text";
@@ -18,9 +20,10 @@ export default async function OrderDetailsPage({ params }: OrderDetailsPageProps
   const session = await getCustomerSession();
 
   const { locale, id } = await params;
+  const resolvedLocale = (locale === "en" ? "en" : "ar") as AppLocale;
 
   if (!session) {
-    return redirect({ href: "/account/login", locale });
+    redirect(withLocalePrefix("/account/login", resolvedLocale));
   }
 
   const orders = await getCustomerOrders(session.customerId);

@@ -13,6 +13,138 @@
       ]
     }
   ],
+  "redirects": [
+    {
+      "source": "/",
+      "destination": "/ar",
+      "permanent": false
+    },
+    {
+      "source": "/login",
+      "destination": "/ar/login",
+      "permanent": false
+    },
+    {
+      "source": "/login/:path*",
+      "destination": "/ar/login/:path*",
+      "permanent": false
+    },
+    {
+      "source": "/shop",
+      "destination": "/ar/shop",
+      "permanent": false
+    },
+    {
+      "source": "/outlet",
+      "destination": "/ar/outlet",
+      "permanent": false
+    },
+    {
+      "source": "/offers",
+      "destination": "/ar/offers",
+      "permanent": false
+    },
+    {
+      "source": "/cart",
+      "destination": "/ar/cart",
+      "permanent": false
+    },
+    {
+      "source": "/checkout",
+      "destination": "/ar/checkout",
+      "permanent": false
+    },
+    {
+      "source": "/checkout/:path*",
+      "destination": "/ar/checkout/:path*",
+      "permanent": false
+    },
+    {
+      "source": "/contact",
+      "destination": "/ar/contact",
+      "permanent": false
+    },
+    {
+      "source": "/about",
+      "destination": "/ar/about",
+      "permanent": false
+    },
+    {
+      "source": "/warranty",
+      "destination": "/ar/warranty",
+      "permanent": false
+    },
+    {
+      "source": "/compare",
+      "destination": "/ar/compare",
+      "permanent": false
+    },
+    {
+      "source": "/product/:path*",
+      "destination": "/ar/product/:path*",
+      "permanent": false
+    },
+    {
+      "source": "/account",
+      "destination": "/ar/account",
+      "permanent": false
+    },
+    {
+      "source": "/account/:path*",
+      "destination": "/ar/account/:path*",
+      "permanent": false
+    },
+    {
+      "source": "/admin",
+      "destination": "/ar/admin",
+      "permanent": false
+    },
+    {
+      "source": "/admin/:path*",
+      "destination": "/ar/admin/:path*",
+      "permanent": false
+    },
+    {
+      "source": "/buyer",
+      "destination": "/ar/buyer",
+      "permanent": false
+    },
+    {
+      "source": "/buyer/:path*",
+      "destination": "/ar/buyer/:path*",
+      "permanent": false
+    },
+    {
+      "source": "/return-policy",
+      "destination": "/ar/return-policy",
+      "permanent": false
+    },
+    {
+      "source": "/Groupbuying",
+      "destination": "/ar/Groupbuying",
+      "permanent": false
+    },
+    {
+      "source": "/groupbuying",
+      "destination": "/ar/Groupbuying",
+      "permanent": false
+    },
+    {
+      "source": "/vendor",
+      "destination": "/ar/vendor",
+      "permanent": false
+    },
+    {
+      "source": "/vendor/:path*",
+      "destination": "/ar/vendor/:path*",
+      "permanent": false
+    },
+    {
+      "source": "/campaign/:path*",
+      "destination": "/ar/campaign/:path*",
+      "permanent": false
+    }
+  ],
   "crons": [
     {
       "path": "/api/cron/sync-campaigns",
