@@ -39,11 +39,13 @@ export function BuyerWalletClient({
   locked,
   ledger,
   withdrawals,
+  showLogout = true,
 }: {
   available: number;
   locked: number;
   ledger: LedgerRow[];
   withdrawals: WithdrawalRow[];
+  showLogout?: boolean;
 }) {
   const router = useRouter();
   const [amount, setAmount] = useState("");
@@ -54,7 +56,7 @@ export function BuyerWalletClient({
 
   async function logout() {
     await fetch("/api/buyer/logout", { method: "POST" });
-    router.push("/buyer/login");
+    router.push("/account/login");
     router.refresh();
   }
 
@@ -89,15 +91,17 @@ export function BuyerWalletClient({
 
   return (
     <div className="space-y-6">
-      <div className="flex justify-end">
-        <button
-          type="button"
-          onClick={() => void logout()}
-          className="rounded-full border border-black/10 px-4 py-2 text-sm font-bold"
-        >
-          خروج
-        </button>
-      </div>
+      {showLogout ? (
+        <div className="flex justify-end">
+          <button
+            type="button"
+            onClick={() => void logout()}
+            className="rounded-full border border-black/10 px-4 py-2 text-sm font-bold"
+          >
+            خروج
+          </button>
+        </div>
+      ) : null}
 
       <div className="grid gap-4 sm:grid-cols-2">
         <article className="rounded-[2rem] bg-zinc-950 p-6 text-white">

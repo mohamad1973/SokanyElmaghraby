@@ -1,6 +1,8 @@
 import { NextResponse } from "next/server";
 
-import { getCustomerSession, resetCustomerPasswordWithOtp } from "@/lib/customer-account";
+import { resetCustomerPasswordWithOtp } from "@/lib/customer-account";
+import { findBuyerByPhone, openCustomerSessionForPhone } from "@/lib/customer-wallet";
+import { verifyBuyerOtp } from "@/lib/group-buy/buyer-otp";
 import { clientIpFromRequest, rateLimit } from "@/lib/runtime-security";
 
 export async function POST(request: Request) {
@@ -13,16 +15,11 @@ export async function POST(request: Request) {
     );
   }
 
-  const session = await getCustomerSession();
-
-  if (!session) {
-    return NextResponse.json({ message: "يجب تسجيل الدخول أولاً." }, { status: 401 });
-  }
-
   const payload = (await request.json().catch(() => null)) as {
     phone?: string;
     otp?: string;
     password?: string;
+    purpose?: string;
   } | null;
 
   if (!payload?.phone || !payload.otp || !payload.password) {
@@ -34,13 +31,26 @@ export async function POST(request: Request) {
   }
 
   try {
-    await resetCustomerPasswordWithOtp({
+    try {
+      await resetCustomerPasswordWithOtp({
+        phone: payload.phone,
+        otp: payload.otp,
+        newPassword: payload.password,
+      });
+    } catch (resetError) {
+      const buyer = await findBuyerByPhone(payload.phone);
+      if (!buyer) {
+        throw resetError;
+      }
+      await verifyBuyerOtp(payload.phone, payload.otp, payload.purpose);
+    }
+
+    const session = await openCustomerSessionForPhone({
       phone: payload.phone,
-      otp: payload.otp,
-      newPassword: payload.password,
+      password: payload.password,
     });
 
-    return NextResponse.json({ ok: true });
+    return NextResponse.json({ ok: true, customer: session });
   } catch (error) {
     return NextResponse.json(
       { message: error instanceof Error ? error.message : "تعذر تغيير كلمة المرور." },

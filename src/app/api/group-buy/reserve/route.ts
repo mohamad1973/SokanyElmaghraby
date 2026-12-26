@@ -1,6 +1,8 @@
 import { NextResponse } from "next/server";
 
-import { buyerSessionFromUser, getBuyerSession, upsertBuyerAccount } from "@/lib/buyer-account";
+import { buyerSessionFromUser, upsertBuyerAccount } from "@/lib/buyer-account";
+import { getCustomerSession, normalizeEgyptianPhone } from "@/lib/customer-account";
+import { linkCustomerWallet } from "@/lib/customer-wallet";
 import { getPrismaClient, isDatabaseConfigured } from "@/lib/db";
 import { requestBuyerOtp } from "@/lib/group-buy/buyer-otp";
 import { isValidBuyerPhone, normalizeBuyerPhone } from "@/lib/group-buy/buyer-phone";
@@ -73,10 +75,18 @@ export async function POST(request: Request) {
     return NextResponse.json({ message: "طلب غير صالح." }, { status: 400 });
   }
 
+  const customer = await getCustomerSession();
+  if (!customer) {
+    return NextResponse.json(
+      { message: "سجّل دخول حساب العميل قبل الحجز.", redirectUrl: "/account/login" },
+      { status: 401 },
+    );
+  }
+
   const submissionId = body.submissionId?.trim();
   const quantity = Math.floor(Number(body.quantity || 0));
-  const buyerPhone = normalizeBuyerPhone(body.buyerPhone || "");
-  const buyerName = String(body.buyerName || "").trim();
+  const buyerPhone = normalizeBuyerPhone(customer.phone || body.buyerPhone || "");
+  const buyerName = String(body.buyerName || customer.name || "").trim();
   const governorate = String(body.governorate || "").trim();
   const area = String(body.area || "").trim();
   const address = String(body.address || "").trim();
@@ -165,10 +175,15 @@ export async function POST(request: Request) {
     .filter(Boolean)
     .join(" | ");
 
-  const buyer = await upsertBuyerAccount({ phone: buyerPhone, displayName: buyerName });
-  const session = await getBuyerSession();
-  const sessionMatches = Boolean(session?.userId === buyer.id && session.phone === buyerPhone);
-  const alreadyVerified = Boolean(buyer.phoneVerifiedAt && sessionMatches);
+  if (normalizeEgyptianPhone(customer.phone || "") !== buyerPhone) {
+    return NextResponse.json(
+      { message: "رقم الموبايل لازم يكون نفس رقم حساب العميل." },
+      { status: 400 },
+    );
+  }
+
+  const buyer = (await linkCustomerWallet(customer)) || (await upsertBuyerAccount({ phone: buyerPhone, displayName: buyerName }));
+  const alreadyVerified = Boolean(buyer.phoneVerifiedAt || customer.phone);
 
   const order = await prisma.gbGroupBuyOrder.create({
     data: {

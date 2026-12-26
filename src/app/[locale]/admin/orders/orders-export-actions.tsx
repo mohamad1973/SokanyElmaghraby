@@ -177,7 +177,7 @@ export function OrdersExportActions({ orders }: { orders: ExportOrder[] }) {
           <button type="button" onClick={exportExcel} className="rounded-md bg-brand-gold px-4 py-2 text-sm font-bold text-black">
             تصدير Excel
           </button>
-          <button type="button" onClick={printPdf} className="rounded-md bg-zinc-950 px-4 py-2 text-sm font-bold text-white">
+          <button type="button" onClick={printPdf} className="rounded-md bg-zinc-800 px-4 py-2 text-sm font-bold text-white">
             طباعة / حفظ PDF
           </button>
           <button type="button" onClick={() => void shareWhatsapp()} className="rounded-md bg-green-600 px-4 py-2 text-sm font-bold text-white">
@@ -189,7 +189,7 @@ export function OrdersExportActions({ orders }: { orders: ExportOrder[] }) {
       {isPreviewOpen ? (
         <div className="mt-4 max-h-[60vh] overflow-auto rounded-md border border-black/10">
           <table className="min-w-[1300px] border-collapse text-right text-xs">
-            <thead className="bg-zinc-950 text-brand-gold">
+            <thead className="bg-zinc-100 text-zinc-950">
               <tr>
                 {exportHeaders.map((header) => (
                   <th key={header} className="border-b border-white/10 px-3 py-3">

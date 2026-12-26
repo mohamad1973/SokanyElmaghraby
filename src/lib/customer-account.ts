@@ -333,6 +333,45 @@ export async function createCustomerAccount(input: {
   } satisfies CustomerSession;
 }
 
+export async function findCustomerByPhone(phone: string) {
+  const normalized = normalizeEgyptianPhone(phone);
+  if (!/^01\d{9}$/.test(normalized)) {
+    return null;
+  }
+
+  const customers = await wooFetch<WooCustomer[]>(
+    `customers?search=${encodeURIComponent(normalized)}&per_page=20`,
+  ).catch(() => []);
+
+  const customer = (customers || []).find((row) => {
+    const billing = normalizeEgyptianPhone(row.billing?.phone || "");
+    return billing === normalized;
+  });
+
+  if (!customer) {
+    return null;
+  }
+
+  return mapWooCustomerToSession(customer);
+}
+
+export async function setCustomerPasswordById(customerId: number, password: string) {
+  if (password.length < 8) {
+    throw new Error("كلمة المرور يجب ألا تقل عن 8 أحرف.");
+  }
+
+  const updated = await wooFetch<WooCustomer>(`customers/${customerId}`, {
+    method: "PUT",
+    body: JSON.stringify({ password }),
+  });
+
+  if (!updated) {
+    throw new Error("تعذر تعيين كلمة المرور.");
+  }
+
+  return mapWooCustomerToSession(updated);
+}
+
 export async function findCustomerByEmail(email: string) {
   if (!email.includes("@")) {
     return null;

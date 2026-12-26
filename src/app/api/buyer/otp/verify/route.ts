@@ -7,6 +7,7 @@ import {
   upsertBuyerAccount,
 } from "@/lib/buyer-account";
 import { isDatabaseConfigured } from "@/lib/db";
+import { openCustomerSessionForPhone } from "@/lib/customer-wallet";
 import { verifyBuyerOtp } from "@/lib/group-buy/buyer-otp";
 import { isValidBuyerPhone, normalizeBuyerPhone } from "@/lib/group-buy/buyer-phone";
 import { clientIpFromRequest, rateLimit } from "@/lib/runtime-security";
@@ -43,6 +44,10 @@ export async function POST(request: Request) {
     const verified = await markBuyerPhoneVerified(buyer.id);
     const session = buyerSessionFromUser(verified);
     await setBuyerSession(session);
+    await openCustomerSessionForPhone({
+      phone,
+      name: verified.displayName || undefined,
+    }).catch(() => null);
     return NextResponse.json({ ok: true, buyer: session });
   } catch (error) {
     return NextResponse.json(

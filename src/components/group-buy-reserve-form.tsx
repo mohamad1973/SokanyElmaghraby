@@ -53,7 +53,38 @@ export function GroupBuyReserveForm({
   const [districts, setDistricts] = useState<DistrictOption[]>([]);
   const [citiesLoading, setCitiesLoading] = useState(true);
   const [districtsLoading, setDistrictsLoading] = useState(false);
+  const [accountReady, setAccountReady] = useState(false);
+  const [loggedIn, setLoggedIn] = useState(false);
+  const [accountName, setAccountName] = useState("");
+  const [accountPhone, setAccountPhone] = useState("");
   const maxQty = Math.max(1, Math.min(remaining, maxQtyPerOrder));
+
+  useEffect(() => {
+    let cancelled = false;
+    fetch("/api/account/me", { cache: "no-store" })
+      .then(async (response) => {
+        const data = (await response.json().catch(() => null)) as {
+          customer?: { name?: string; phone?: string } | null;
+        } | null;
+        if (cancelled) return;
+        if (response.ok && data?.customer) {
+          setLoggedIn(true);
+          setAccountName(data.customer.name || "");
+          setAccountPhone(data.customer.phone || "");
+        } else {
+          setLoggedIn(false);
+        }
+      })
+      .catch(() => {
+        if (!cancelled) setLoggedIn(false);
+      })
+      .finally(() => {
+        if (!cancelled) setAccountReady(true);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   useEffect(() => {
     let cancelled = false;
@@ -143,6 +174,10 @@ export function GroupBuyReserveForm({
       });
       const data = (await response.json()) as Partial<PaySuccess> &
         Partial<OtpPending> & { message?: string; needsOtp?: boolean };
+      if (response.status === 401) {
+        setError(data.message || "سجّل دخول حساب العميل قبل الحجز.");
+        return;
+      }
       if (!response.ok && !data.needsOtp) {
         setError(data.message || "تعذر الحجز.");
         return;
@@ -251,7 +286,7 @@ export function GroupBuyReserveForm({
           تم تأكيد الحجز
         </h2>
         <p className="text-sm leading-7 text-zinc-700">{walletPaid}</p>
-        <Link href="/buyer" className="inline-flex rounded-full bg-brand-gold px-5 py-3 text-sm font-bold text-black">
+        <Link href="/account" className="inline-flex rounded-full bg-brand-gold px-5 py-3 text-sm font-bold text-black">
           فتح حسابي والوالت
         </Link>
       </div>
@@ -332,7 +367,7 @@ export function GroupBuyReserveForm({
           بعد التحويل انتظر تأكيد الإدارة — الكمية تُخصم بعد الموافقة. اكتب رقم الموبايل أو رقم الحجز في ملاحظة
           التحويل إن أمكن.
         </p>
-        <Link href="/buyer" className="inline-flex text-sm font-bold text-zinc-900 underline">
+        <Link href="/account" className="inline-flex text-sm font-bold text-zinc-900 underline">
           حسابي والوالت
         </Link>
         {error ? <p className="text-sm text-red-700">{error}</p> : null}
@@ -379,6 +414,33 @@ export function GroupBuyReserveForm({
     );
   }
 
+  if (!accountReady) {
+    return (
+      <div className="mt-8 rounded-[2rem] bg-brand-cream p-6 text-sm font-bold text-zinc-700" dir="rtl">
+        جاري التحقق من حساب العميل...
+      </div>
+    );
+  }
+
+  if (!loggedIn) {
+    return (
+      <div className="mt-8 space-y-4 rounded-[2rem] bg-brand-cream p-6" dir="rtl">
+        <h2 className="text-xl font-bold">احجز الآن</h2>
+        <p className="text-sm leading-7 text-zinc-700">
+          الحجز والمحفظة على حساب العميل. سجّل الدخول أو أنشئ حساب عميل قبل الحجز.
+        </p>
+        <div className="flex flex-wrap gap-2">
+          <Link href="/account/login" className="rounded-full bg-brand-gold px-5 py-3 text-sm font-bold text-black">
+            دخول العميل
+          </Link>
+          <Link href="/account/register" className="rounded-full border border-black/10 px-5 py-3 text-sm font-bold">
+            تسجيل عميل
+          </Link>
+        </div>
+      </div>
+    );
+  }
+
   return (
     <form onSubmit={onSubmit} className="mt-8 space-y-4 rounded-[2rem] bg-brand-cream p-6" dir="rtl">
       <h2 className="text-xl font-bold">احجز الآن</h2>
@@ -399,11 +461,11 @@ export function GroupBuyReserveForm({
       </label>
       <label className="block text-sm font-bold">
         الاسم
-        <input name="buyerName" required className={inputClass} />
+        <input name="buyerName" required defaultValue={accountName} className={inputClass} />
       </label>
       <label className="block text-sm font-bold">
         موبايل واتساب
-        <input name="buyerPhone" required inputMode="tel" className={inputClass} />
+        <input name="buyerPhone" required inputMode="tel" defaultValue={accountPhone} className={inputClass} />
       </label>
       <label className="block text-sm font-bold">
         المحافظة

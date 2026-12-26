@@ -22,9 +22,9 @@ export default function LoginPage() {
             </Link>
           </p>
           <p className="mt-3 text-sm font-bold text-zinc-600">
-            تاجر أو أدمن؟{" "}
+            تاجر؟{" "}
             <Link href="/login" className="text-black underline">
-              اختيار نوع الدخول
+              اختيار نوع الحساب
             </Link>
           </p>
         </div>

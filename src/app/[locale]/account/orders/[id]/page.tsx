@@ -1,12 +1,13 @@
 import Link from "next/link";
-import { notFound, redirect } from "next/navigation";
+import { notFound } from "next/navigation";
+import { redirect } from "@/i18n/navigation";
 
 import { CancelOrderButton } from "@/components/cancel-order-button";
 import { VisualEditableText } from "@/components/visual-editable-text";
 import { getCustomerOrders, getCustomerSession, getOrderTimeline } from "@/lib/customer-account";
 
 type OrderDetailsPageProps = {
-  params: Promise<{ id: string }>;
+  params: Promise<{ locale: string; id: string }>;
 };
 
 export const metadata = {
@@ -16,11 +17,12 @@ export const metadata = {
 export default async function OrderDetailsPage({ params }: OrderDetailsPageProps) {
   const session = await getCustomerSession();
 
+  const { locale, id } = await params;
+
   if (!session) {
-    redirect("/account/login");
+    return redirect({ href: "/account/login", locale });
   }
 
-  const { id } = await params;
   const orders = await getCustomerOrders(session.customerId);
   const order = orders.find((item) => String(item.id) === id);
 

@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { redirect } from "next/navigation";
+import { redirect } from "@/i18n/navigation";
 
 import { AccountChangePasswordForm } from "@/components/account-change-password-form";
 import { AccountLogoutButton } from "@/components/account-logout-button";
@@ -12,6 +12,12 @@ import {
   getCustomerSession,
   getOrderTimeline,
 } from "@/lib/customer-account";
+import { linkCustomerWallet } from "@/lib/customer-wallet";
+import { getPrismaClient, isDatabaseConfigured } from "@/lib/db";
+import { ensureBuyerWalletSchema } from "@/lib/group-buy/ensure-buyer-wallet";
+import { getBuyerWalletSnapshot } from "@/lib/group-buy/wallet";
+
+import { BuyerWalletClient } from "../buyer/buyer-wallet-client";
 
 export const metadata = {
   title: "حسابي",
@@ -21,17 +27,100 @@ function formatDate(value: string) {
   return new Intl.DateTimeFormat("ar-EG", { dateStyle: "medium", timeStyle: "short" }).format(new Date(value));
 }
 
-export default async function AccountPage() {
+export default async function AccountPage({
+  params,
+}: {
+  params: Promise<{ locale: string }>;
+}) {
+  const { locale } = await params;
   const session = await getCustomerSession();
 
   if (!session) {
-    redirect("/account/login");
+    return redirect({ href: "/account/login", locale });
   }
 
   const orders = await getCustomerOrders(session.customerId);
   const activeOrder = getActiveOrder(orders);
   const timeline = getOrderTimeline(activeOrder);
   const loyalty = calculateLoyaltySummary(orders);
+
+  let walletBlock: {
+    available: number;
+    locked: number;
+    ledger: Array<{
+      id: string;
+      kind: string;
+      amount: number;
+      availableAfter: number;
+      lockedAfter: number;
+      note: string | null;
+      createdAt: string;
+    }>;
+    withdrawals: Array<{
+      id: string;
+      amount: number;
+      method: string;
+      destination: string;
+      status: string;
+      createdAt: string;
+    }>;
+    reservations: Array<{
+      id: string;
+      productName: string;
+      quantity: number;
+      depositAmount: number;
+      status: string;
+    }>;
+  } | null = null;
+
+  if (isDatabaseConfigured()) {
+    try {
+      const buyer = await linkCustomerWallet(session, { setSession: false });
+      const prisma = getPrismaClient();
+      if (buyer && prisma) {
+        await ensureBuyerWalletSchema();
+        const [snapshot, reservations] = await Promise.all([
+          getBuyerWalletSnapshot(buyer.id),
+          prisma.gbGroupBuyOrder.findMany({
+            where: { buyerId: buyer.id },
+            include: { submission: { select: { productName: true } } },
+            orderBy: { createdAt: "desc" },
+            take: 50,
+          }),
+        ]);
+        walletBlock = {
+          available: snapshot.wallet.availableBalance,
+          locked: snapshot.wallet.lockedBalance,
+          ledger: snapshot.ledger.map((row) => ({
+            id: row.id,
+            kind: row.kind,
+            amount: row.amount,
+            availableAfter: row.availableAfter,
+            lockedAfter: row.lockedAfter,
+            note: row.note,
+            createdAt: row.createdAt.toISOString(),
+          })),
+          withdrawals: snapshot.withdrawals.map((row) => ({
+            id: row.id,
+            amount: row.amount,
+            method: row.method,
+            destination: row.destination,
+            status: row.status,
+            createdAt: row.createdAt.toISOString(),
+          })),
+          reservations: reservations.map((order) => ({
+            id: order.id,
+            productName: order.submission.productName,
+            quantity: order.quantity,
+            depositAmount: order.depositAmount,
+            status: order.status,
+          })),
+        };
+      }
+    } catch {
+      walletBlock = null;
+    }
+  }
 
   return (
     <div className="py-12">
@@ -105,6 +194,34 @@ export default async function AccountPage() {
             <VisualEditableText textKey="account.dashboard.noOrders">لا توجد طلبات حتى الآن.</VisualEditableText>
           </section>
         )}
+
+        {walletBlock ? (
+          <>
+            <BuyerWalletClient
+              available={walletBlock.available}
+              locked={walletBlock.locked}
+              ledger={walletBlock.ledger}
+              withdrawals={walletBlock.withdrawals}
+              showLogout={false}
+            />
+            <section className="rounded-[2rem] bg-white p-6 shadow-sm">
+              <h2 className="text-2xl font-bold text-zinc-950">حجوزات الشراء الجماعي</h2>
+              <ul className="mt-4 space-y-3 text-sm">
+                {walletBlock.reservations.length === 0 ? (
+                  <li className="text-zinc-500">لا توجد حجوزات بعد.</li>
+                ) : null}
+                {walletBlock.reservations.map((order) => (
+                  <li key={order.id} className="rounded-xl border border-black/5 p-3">
+                    <p className="font-bold">{order.productName}</p>
+                    <p className="text-zinc-600">
+                      كمية {order.quantity} — عربون {order.depositAmount.toLocaleString("ar-EG")} ج.م — {order.status}
+                    </p>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          </>
+        ) : null}
 
         <section className="rounded-[2rem] bg-white p-6 shadow-sm">
           <h2 className="text-2xl font-bold text-zinc-950">تغيير كلمة المرور</h2>

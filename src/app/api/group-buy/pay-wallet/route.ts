@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 
-import { getBuyerSession } from "@/lib/buyer-account";
+import { resolveWalletActor } from "@/lib/customer-wallet";
 import { getPrismaClient, isDatabaseConfigured } from "@/lib/db";
 import { confirmGroupBuyDeposit } from "@/lib/group-buy/confirm-deposit";
 import { GB_ORDER_STATUS } from "@/lib/group-buy/constants";
@@ -8,7 +8,7 @@ import { ensureBuyerWalletSchema } from "@/lib/group-buy/ensure-buyer-wallet";
 import { refundSpendForOrder, spendAvailableForOrder } from "@/lib/group-buy/wallet";
 
 export async function POST(request: Request) {
-  const session = await getBuyerSession();
+  const session = await resolveWalletActor();
   if (!session?.userId) {
     return NextResponse.json({ message: "أكد رقم الواتساب أولاً." }, { status: 401 });
   }

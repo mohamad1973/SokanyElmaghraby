@@ -1,12 +1,12 @@
 import { NextResponse } from "next/server";
 
-import { getBuyerSession } from "@/lib/buyer-account";
+import { resolveWalletActor } from "@/lib/customer-wallet";
 import { isDatabaseConfigured } from "@/lib/db";
 import { ensureBuyerWalletSchema } from "@/lib/group-buy/ensure-buyer-wallet";
 import { getBuyerWalletSnapshot } from "@/lib/group-buy/wallet";
 
 export async function GET() {
-  const session = await getBuyerSession();
+  const session = await resolveWalletActor();
   if (!session?.userId) {
     return NextResponse.json({ message: "سجّل الدخول أولاً." }, { status: 401 });
   }

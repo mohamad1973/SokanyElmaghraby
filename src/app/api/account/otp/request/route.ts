@@ -1,5 +1,7 @@
 import { NextResponse } from "next/server";
 
+import { findBuyerByPhone } from "@/lib/customer-wallet";
+import { requestBuyerOtp } from "@/lib/group-buy/buyer-otp";
 import { clientIpFromRequest, rateLimit } from "@/lib/runtime-security";
 import { requestOtp, type OtpPurpose } from "@/lib/whatsapp-otp";
 
@@ -32,6 +34,19 @@ export async function POST(request: Request) {
     const result = await requestOtp(payload.phone, purpose);
 
     if (!result.ok) {
+      if (
+        (purpose === "login" || purpose === "reset_password") &&
+        result.status === "user_not_found"
+      ) {
+        const buyer = await findBuyerByPhone(payload.phone);
+        if (buyer) {
+          const fallback = await requestBuyerOtp(payload.phone);
+          if (fallback.ok) {
+            return NextResponse.json({ ...fallback, purpose: fallback.purpose, buyerOnly: true });
+          }
+        }
+      }
+
       return NextResponse.json(
         {
           ok: false,

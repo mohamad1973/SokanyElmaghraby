@@ -77,6 +77,86 @@ export async function requireVendorSession() {
   return session;
 }
 
+export async function findVendorByPhone(phone: string) {
+  if (!isDatabaseConfigured()) {
+    throw new Error("قاعدة البيانات غير مضبوطة.");
+  }
+  const prisma = getPrismaClient();
+  if (!prisma) {
+    throw new Error("تعذر الاتصال بقاعدة البيانات.");
+  }
+
+  const digits = String(phone || "").replace(/\D/g, "");
+  const normalized =
+    digits.startsWith("20") && digits.length >= 12
+      ? `0${digits.slice(2)}`
+      : digits.length === 10 && digits.startsWith("1")
+        ? `0${digits}`
+        : digits;
+
+  if (!/^01\d{9}$/.test(normalized)) {
+    return null;
+  }
+
+  const profiles = await prisma.gbVendorProfile.findMany({
+    include: { user: true },
+    take: 500,
+  });
+  const profile = profiles.find((row) => {
+    const stored = String(row.phone || "").replace(/\D/g, "");
+    const storedNormalized =
+      stored.startsWith("20") && stored.length >= 12
+        ? `0${stored.slice(2)}`
+        : stored.length === 10 && stored.startsWith("1")
+          ? `0${stored}`
+          : stored;
+    return storedNormalized === normalized;
+  });
+
+  if (!profile?.user || profile.user.role !== GB_ROLES.VENDOR) {
+    return null;
+  }
+
+  return profile;
+}
+
+export async function loginVendorByPhone(phone: string) {
+  const profile = await findVendorByPhone(phone);
+  if (!profile?.user) {
+    throw new Error("لا يوجد حساب تاجر بهذا الرقم.");
+  }
+  if (profile.user.disabled) {
+    throw new Error("هذا الحساب معطّل. تواصل مع الإدارة.");
+  }
+
+  return {
+    userId: profile.user.id,
+    username: profile.user.username,
+    role: profile.user.role,
+    companyName: profile.companyName ?? null,
+    vendorStatus: profile.status ?? null,
+  } satisfies VendorSession;
+}
+
+export async function resetVendorPasswordByPhone(phone: string, password: string) {
+  if (password.length < 8) {
+    throw new Error("كلمة المرور يجب ألا تقل عن 8 أحرف.");
+  }
+  const profile = await findVendorByPhone(phone);
+  if (!profile?.user) {
+    throw new Error("لا يوجد حساب تاجر بهذا الرقم.");
+  }
+  const prisma = getPrismaClient();
+  if (!prisma) {
+    throw new Error("تعذر الاتصال بقاعدة البيانات.");
+  }
+  await prisma.gbUser.update({
+    where: { id: profile.user.id },
+    data: { passwordHash: await bcrypt.hash(password, 10) },
+  });
+  return loginVendorByPhone(phone);
+}
+
 export async function loginVendorWithCredentials(input: { username: string; password: string }) {
   if (!isDatabaseConfigured()) {
     throw new Error("قاعدة البيانات غير مضبوطة.");

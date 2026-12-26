@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 
 import { loginCustomerWithWordPress, setCustomerSession } from "@/lib/customer-account";
+import { linkCustomerWallet } from "@/lib/customer-wallet";
 
 export async function POST(request: Request) {
   const payload = (await request.json().catch(() => null)) as {
@@ -18,6 +19,7 @@ export async function POST(request: Request) {
       password: payload.password,
     });
     await setCustomerSession(session);
+    await linkCustomerWallet(session).catch(() => null);
 
     return NextResponse.json({ ok: true, customer: session });
   } catch (error) {
