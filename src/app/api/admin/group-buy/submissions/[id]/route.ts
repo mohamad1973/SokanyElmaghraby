@@ -9,10 +9,12 @@ import {
 } from "@/lib/group-buy/constants";
 import { ensureGbGradeWarrantyColumns } from "@/lib/group-buy/ensure-grade-warranty";
 import { gradeLabel, parseGradeWarranty } from "@/lib/group-buy/grade-warranty";
-import { publishSubmissionToWoo } from "@/lib/group-buy/publish-woo";
+import { ensureGbListingColumns } from "@/lib/group-buy/ensure-listing-columns";
+import { isCatalogListing } from "@/lib/group-buy/listing-kind";
+import { deleteWooProduct, publishSubmissionToWoo } from "@/lib/group-buy/publish-woo";
 
 type Body = {
-  action?: "approve" | "reject" | "needs_revision" | "update_outlet" | "hide";
+  action?: "approve" | "reject" | "needs_revision" | "update_outlet" | "hide" | "delete";
   adminNote?: string;
   dealDurationDays?: number;
   isOutletLot?: boolean;
@@ -55,6 +57,7 @@ export async function PATCH(
 
   try {
     await ensureGbGradeWarrantyColumns();
+    await ensureGbListingColumns();
   } catch (error) {
     return NextResponse.json(
       { message: error instanceof Error ? error.message : "تعذر تجهيز حقول الفرز والضمان." },
@@ -96,6 +99,20 @@ export async function PATCH(
       },
     });
     return NextResponse.json({ ok: true, submission: updated });
+  }
+
+  if (body.action === "delete") {
+    if (submission.wooProductId) {
+      const deleted = await deleteWooProduct(submission.wooProductId);
+      if (!deleted.ok && !/404|invalid_id|woocommerce_rest_product_invalid_id/i.test(deleted.message)) {
+        return NextResponse.json(
+          { message: `تعذر حذف المنتج من الموقع: ${deleted.message}` },
+          { status: 502 },
+        );
+      }
+    }
+    await prisma.gbProductSubmission.delete({ where: { id } });
+    return NextResponse.json({ ok: true, deleted: true });
   }
 
   if (body.action === "hide") {
@@ -173,8 +190,9 @@ export async function PATCH(
     });
   }
 
+  const catalog = isCatalogListing(submission.listingKind);
   const days = Math.max(1, Number(body.dealDurationDays || submission.dealDurationDays || 7));
-  const campaignEndsAt = new Date(Date.now() + days * 24 * 60 * 60 * 1000);
+  const campaignEndsAt = catalog ? null : new Date(Date.now() + days * 24 * 60 * 60 * 1000);
 
   const updated = await prisma.gbProductSubmission.update({
     where: { id },

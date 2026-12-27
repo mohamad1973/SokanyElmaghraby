@@ -239,6 +239,10 @@ model GbProductSubmission {
   warrantyType              String?   @db.VarChar(191)
   defectNature              String?   @db.VarChar(32)
   maxQtyPerOrder            Int       @default(3)
+  listingKind               String    @default("GROUP_BUY") @db.VarChar(32)
+  menuCategoryId            Int?
+  menuCategorySlug          String?   @db.VarChar(191)
+  menuCategoryTitle         String?   @db.VarChar(191)
   createdAt                 DateTime  @default(now())
   updatedAt                 DateTime  @updatedAt
 

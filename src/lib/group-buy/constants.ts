@@ -27,6 +27,13 @@ export const GB_CAMPAIGN_OUTCOME = {
   FAILED: "FAILED",
 } as const;
 
+export const GB_LISTING_KIND = {
+  GROUP_BUY: "GROUP_BUY",
+  CATALOG: "CATALOG",
+} as const;
+
+export type GbListingKind = (typeof GB_LISTING_KIND)[keyof typeof GB_LISTING_KIND];
+
 export const GB_DEPOSIT_PERCENT = Number(process.env.GB_DEPOSIT_PERCENT || "5");
 
 export const GB_WALLET_LEDGER = {

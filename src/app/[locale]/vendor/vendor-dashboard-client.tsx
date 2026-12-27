@@ -6,6 +6,8 @@ import { useState } from "react";
 import { VendorGradeWarrantyFields } from "@/components/vendor/vendor-grade-warranty-fields";
 import { VendorProductImageField } from "@/components/vendor/vendor-product-image-field";
 import { Link } from "@/i18n/navigation";
+import type { VendorMenuOption } from "@/lib/group-buy/listing-kind";
+import { listingKindLabel } from "@/lib/group-buy/listing-kind";
 
 type Submission = {
   id: string;
@@ -27,6 +29,10 @@ type Submission = {
   defectNature?: string | null;
   outletDefect?: string | null;
   outletKind?: string | null;
+  listingKind?: string | null;
+  menuCategoryId?: number | null;
+  menuCategorySlug?: string | null;
+  menuCategoryTitle?: string | null;
 };
 
 const EDITABLE = new Set(["PENDING", "NEEDS_REVISION", "REJECTED"]);
@@ -38,6 +44,7 @@ export function VendorDashboardClient({
   submissions: initial,
   canSubmit,
   adminNote: profileAdminNote,
+  menuOptions,
 }: {
   username: string;
   companyName: string | null;
@@ -45,6 +52,7 @@ export function VendorDashboardClient({
   submissions: Submission[];
   canSubmit: boolean;
   adminNote?: string | null;
+  menuOptions: VendorMenuOption[];
 }) {
   const router = useRouter();
   const [submissions, setSubmissions] = useState(initial);
@@ -62,7 +70,13 @@ export function VendorDashboardClient({
   const [warrantyType, setWarrantyType] = useState("");
   const [defectNature, setDefectNature] = useState("");
   const [outletDefect, setOutletDefect] = useState("");
+  const [listingKind, setListingKind] = useState("");
+  const [menuCategoryKey, setMenuCategoryKey] = useState("");
   const [editingId, setEditingId] = useState<string | null>(null);
+  const selectedMenu = menuOptions.find(
+    (option) => `${option.id}:${option.slug}` === menuCategoryKey && option.selectable,
+  );
+  const isCatalog = listingKind === "CATALOG";
 
   async function logout() {
     await fetch("/api/vendor/logout", { method: "POST" });
@@ -86,6 +100,13 @@ export function VendorDashboardClient({
     setWarrantyType(item.warrantyType || "");
     setDefectNature(item.defectNature || "");
     setOutletDefect(item.outletDefect || "");
+    setListingKind(item.listingKind === "CATALOG" ? "CATALOG" : "GROUP_BUY");
+    const matched = menuOptions.find(
+      (option) =>
+        option.selectable &&
+        (option.slug === item.menuCategorySlug || option.id === item.menuCategoryId),
+    );
+    setMenuCategoryKey(matched ? `${matched.id}:${matched.slug}` : "");
     setMessage("");
   }
 
@@ -103,6 +124,8 @@ export function VendorDashboardClient({
     setWarrantyType("");
     setDefectNature("");
     setOutletDefect("");
+    setListingKind("");
+    setMenuCategoryKey("");
   }
 
   async function submitProduct(event: React.FormEvent) {
@@ -110,22 +133,34 @@ export function VendorDashboardClient({
     setBusy(true);
     setMessage("");
     try {
+      if (!listingKind) {
+        throw new Error("اختار نوع الإدراج أولاً: شراء جماعي أو منتج عادي في المنيو.");
+      }
+      if (isCatalog && !selectedMenu) {
+        throw new Error("اختار تصنيف المنيو للمنتج العادي.");
+      }
       if (!productImageUrl.trim()) {
         throw new Error("ارفع صورة المنتج أو أدخل رابطاً صالحاً.");
       }
       const payload = {
         productName,
-        productType,
+        productType: isCatalog ? selectedMenu?.title || productType : productType,
         productDescription,
         suggestedQuantity: Number(suggestedQuantity),
         suggestedRetailPrice: suggestedRetailPrice ? Number(suggestedRetailPrice) : undefined,
-        suggestedGroupPrice: Number(suggestedGroupPrice),
+        suggestedGroupPrice: isCatalog
+          ? Number(suggestedRetailPrice)
+          : Number(suggestedGroupPrice),
         productImageUrl,
         grade,
         warrantyPeriod,
         warrantyType,
         defectNature,
         outletDefect,
+        listingKind,
+        menuCategoryId: isCatalog ? selectedMenu?.id : undefined,
+        menuCategorySlug: isCatalog ? selectedMenu?.slug : undefined,
+        menuCategoryTitle: isCatalog ? selectedMenu?.title : undefined,
       };
       const res = await fetch(
         editingId ? `/api/vendor/submissions/${editingId}` : "/api/vendor/submissions",
@@ -189,9 +224,51 @@ export function VendorDashboardClient({
       {canSubmit ? (
         <section className="rounded-2xl border border-black/10 bg-white p-5">
           <h2 className="text-lg font-bold">
-            {editingId ? "تعديل العرض وإعادة الإرسال" : "إضافة منتج للشراء الجماعي"}
+            {editingId ? "تعديل العرض وإعادة الإرسال" : "إضافة منتج جديد"}
           </h2>
           <form onSubmit={submitProduct} className="mt-4 grid gap-3 sm:grid-cols-2">
+            <label className="space-y-1 text-sm font-bold sm:col-span-2">
+              <span>نوع الإدراج</span>
+              <select
+                value={listingKind}
+                onChange={(e) => {
+                  setListingKind(e.target.value);
+                  if (e.target.value !== "CATALOG") {
+                    setMenuCategoryKey("");
+                  }
+                }}
+                required
+                className="w-full rounded-xl border border-black/10 px-3 py-2"
+              >
+                <option value="">اختار: شراء جماعي أو منتج عادي</option>
+                <option value="GROUP_BUY">شراء جماعي</option>
+                <option value="CATALOG">منتج عادي في المنيو العلوية</option>
+              </select>
+            </label>
+            {isCatalog ? (
+              <label className="space-y-1 text-sm font-bold sm:col-span-2">
+                <span>تصنيف المنيو</span>
+                <select
+                  value={menuCategoryKey}
+                  onChange={(e) => setMenuCategoryKey(e.target.value)}
+                  required
+                  className="w-full rounded-xl border border-black/10 px-3 py-2"
+                >
+                  <option value="">اختار التصنيف من المنيو</option>
+                  {menuOptions.map((option) => (
+                    <option
+                      key={`${option.id}:${option.slug}:${option.depth}`}
+                      value={option.selectable ? `${option.id}:${option.slug}` : ""}
+                      disabled={!option.selectable}
+                    >
+                      {`${"— ".repeat(option.depth)}${option.title}${option.selectable ? "" : " (عنوان تجميعي)"}`}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            ) : null}
+            {listingKind ? (
+            <>
             <label className="space-y-1 text-sm font-bold sm:col-span-2">
               <span>اسم المنتج</span>
               <input
@@ -201,6 +278,7 @@ export function VendorDashboardClient({
                 required
               />
             </label>
+            {!isCatalog ? (
             <label className="space-y-1 text-sm font-bold">
               <span>النوع</span>
               <input
@@ -210,8 +288,9 @@ export function VendorDashboardClient({
                 placeholder="أجهزة / منزلية..."
               />
             </label>
+            ) : null}
             <label className="space-y-1 text-sm font-bold">
-              <span>الكمية المقترحة</span>
+              <span>{isCatalog ? "الكمية / المخزون" : "الكمية المقترحة"}</span>
               <input
                 type="number"
                 min={1}
@@ -222,7 +301,7 @@ export function VendorDashboardClient({
               />
             </label>
             <label className="space-y-1 text-sm font-bold">
-              <span>سعر التجزئة</span>
+              <span>{isCatalog ? "سعر البيع" : "سعر التجزئة"}</span>
               <input
                 type="number"
                 min={0}
@@ -230,8 +309,10 @@ export function VendorDashboardClient({
                 value={suggestedRetailPrice}
                 onChange={(e) => setSuggestedRetailPrice(e.target.value)}
                 className="w-full rounded-xl border border-black/10 px-3 py-2"
+                required={isCatalog}
               />
             </label>
+            {!isCatalog ? (
             <label className="space-y-1 text-sm font-bold">
               <span>السعر الجماعي</span>
               <input
@@ -244,6 +325,7 @@ export function VendorDashboardClient({
                 required
               />
             </label>
+            ) : null}
             <label className="space-y-1 text-sm font-bold sm:col-span-2">
               <span>الوصف</span>
               <textarea
@@ -288,6 +370,10 @@ export function VendorDashboardClient({
               ) : null}
               {message ? <p className="w-full text-sm text-zinc-600">{message}</p> : null}
             </div>
+            </>
+            ) : message ? (
+              <p className="w-full text-sm text-zinc-600 sm:col-span-2">{message}</p>
+            ) : null}
           </form>
         </section>
       ) : null}
@@ -315,8 +401,12 @@ export function VendorDashboardClient({
                 <div>
                   <p className="font-bold text-zinc-950">{item.productName}</p>
                   <p className="text-zinc-600">
-                    {item.productType} — كمية {item.suggestedQuantity} — سعر جماعي{" "}
-                    {item.suggestedGroupPrice ?? "—"} ج.م
+                    {listingKindLabel(item.listingKind)}
+                    {item.menuCategoryTitle ? ` — ${item.menuCategoryTitle}` : ` — ${item.productType}`}
+                    {" — "}كمية {item.suggestedQuantity}
+                    {item.listingKind === "CATALOG"
+                      ? ` — سعر البيع ${item.suggestedRetailPrice ?? "—"} ج.م`
+                      : ` — سعر جماعي ${item.suggestedGroupPrice ?? "—"} ج.م`}
                   </p>
                   {item.adminNote ? (
                     <p className="mt-1 text-xs font-bold text-amber-800">ملاحظة الأدمن: {item.adminNote}</p>

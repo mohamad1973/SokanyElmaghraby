@@ -275,24 +275,56 @@ function visibleForStorefront(product: Product, options?: ProductQueryOptions) {
   return hasRealProductImage(product) && (options?.includeUnavailable || isPurchasableOnStorefront(product));
 }
 
+function normalizeCategorySlug(slug?: string | null) {
+  const raw = String(slug || "").trim();
+  if (!raw) {
+    return "";
+  }
+
+  try {
+    return decodeURIComponent(raw).trim().toLowerCase();
+  } catch {
+    return raw.toLowerCase();
+  }
+}
+
+function categorySlugsMatch(left?: string | null, right?: string | null) {
+  const a = normalizeCategorySlug(left);
+  const b = normalizeCategorySlug(right);
+  return Boolean(a && b && a === b);
+}
+
+function rawProductBelongsToCategories(
+  categories: Array<{ id?: number; slug?: string }> | undefined,
+  categoryIds: number[],
+) {
+  if (!categoryIds.length) {
+    return true;
+  }
+
+  const idSet = new Set(categoryIds);
+  return Boolean(categories?.some((category) => category.id && idSet.has(category.id)));
+}
+
 async function getCategoryIdBySlug(slug?: string) {
   if (!slug) {
     return null;
   }
 
   const storeData = await storeFetch<StoreApiCategory[]>(
-    `products/categories?slug=${encodeURIComponent(slug)}`,
+    `products/categories?slug=${encodeURIComponent(slug)}&per_page=100`,
   );
-
-  if (storeData?.[0]?.id) {
-    return storeData[0].id;
+  const storeMatch = storeData?.find((category) => categorySlugsMatch(category.slug, slug));
+  if (storeMatch?.id) {
+    return storeMatch.id;
   }
 
   const wooData = await wooFetch<WooCategory[]>(
     `products/categories?slug=${encodeURIComponent(slug)}`,
   );
+  const wooMatch = wooData?.find((category) => categorySlugsMatch(category.slug, slug));
 
-  return wooData?.[0]?.id || null;
+  return wooMatch?.id || null;
 }
 
 type CategoryTreeNode = {
@@ -330,15 +362,29 @@ async function getAllCategoryNodes(): Promise<CategoryTreeNode[]> {
     return nodes;
   }
 
-  const storeCategories = await storeFetch<StoreApiCategory[]>("products/categories?per_page=100");
+  for (let page = 1; page <= 10; page += 1) {
+    const storeCategories = await storeFetch<StoreApiCategory[]>(
+      `products/categories?per_page=100&page=${page}`,
+    );
 
-  return (
-    storeCategories?.map((category) => ({
-      id: category.id,
-      slug: category.slug,
-      parent: category.parent || 0,
-    })) || []
-  );
+    if (!storeCategories?.length) {
+      break;
+    }
+
+    nodes.push(
+      ...storeCategories.map((category) => ({
+        id: category.id,
+        slug: category.slug,
+        parent: category.parent || 0,
+      })),
+    );
+
+    if (storeCategories.length < 100) {
+      break;
+    }
+  }
+
+  return nodes;
 }
 
 function expandCategoryDescendants(categories: CategoryTreeNode[], rootId: number) {
@@ -365,7 +411,7 @@ async function getCategoryIdsBySlug(slug?: string) {
   }
 
   const categories = await getAllCategoryNodes();
-  const selectedCategory = categories.find((category) => category.slug === slug);
+  const selectedCategory = categories.find((category) => categorySlugsMatch(category.slug, slug));
 
   if (selectedCategory) {
     return expandCategoryDescendants(categories, selectedCategory.id);
@@ -429,10 +475,13 @@ async function collectVisibleProducts(
       break;
     }
 
+    const inCategory = (raw as Array<WooProduct | StoreApiProduct>).filter((product) =>
+      rawProductBelongsToCategories(product.categories, categoryIds),
+    );
     const mapped =
       source === "woo"
-        ? (raw as WooProduct[]).map(mapProduct)
-        : (raw as StoreApiProduct[]).map(mapStoreProduct);
+        ? (inCategory as WooProduct[]).map(mapProduct)
+        : (inCategory as StoreApiProduct[]).map(mapStoreProduct);
 
     collected.push(...mapped.filter((product) => visibleForStorefront(product, options)));
 

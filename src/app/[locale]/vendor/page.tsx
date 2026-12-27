@@ -2,6 +2,9 @@ import { redirect } from "next/navigation";
 
 import { getPrismaClient } from "@/lib/db";
 import { ensureGbGradeWarrantyColumns } from "@/lib/group-buy/ensure-grade-warranty";
+import { ensureGbListingColumns } from "@/lib/group-buy/ensure-listing-columns";
+import { flattenVendorMenuOptions } from "@/lib/group-buy/listing-kind";
+import { getHeaderMenu } from "@/lib/menu";
 import { getVendorSession, isVendorApproved } from "@/lib/vendor-account";
 
 import { VendorDashboardClient } from "./vendor-dashboard-client";
@@ -21,17 +24,19 @@ export default async function VendorDashboardPage() {
 
   try {
     await ensureGbGradeWarrantyColumns();
+    await ensureGbListingColumns();
   } catch {
     // columns may already exist
   }
 
-  const [profile, submissions] = await Promise.all([
+  const [profile, submissions, headerMenu] = await Promise.all([
     prisma.gbVendorProfile.findUnique({ where: { userId: session.userId } }),
     prisma.gbProductSubmission.findMany({
       where: { vendorId: session.userId },
       orderBy: { createdAt: "desc" },
       take: 100,
     }),
+    getHeaderMenu().catch(() => []),
   ]);
 
   const vendorStatus = profile?.status ?? session.vendorStatus ?? null;
@@ -45,6 +50,7 @@ export default async function VendorDashboardPage() {
           vendorStatus={vendorStatus}
           adminNote={profile?.adminNote ?? null}
           canSubmit={isVendorApproved(vendorStatus)}
+          menuOptions={flattenVendorMenuOptions(headerMenu)}
           submissions={submissions.map((item) => ({
             id: item.id,
             productName: item.productName,
@@ -65,6 +71,10 @@ export default async function VendorDashboardPage() {
             defectNature: item.defectNature,
             outletDefect: item.outletDefect,
             outletKind: item.outletKind,
+            listingKind: item.listingKind,
+            menuCategoryId: item.menuCategoryId,
+            menuCategorySlug: item.menuCategorySlug,
+            menuCategoryTitle: item.menuCategoryTitle,
           }))}
         />
       </div>

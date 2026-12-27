@@ -8,11 +8,19 @@ export function AdminGroupBuyActions({
   canApprove,
   canDecide,
   canHide,
+  publishedOnStore,
+  orderCount = 0,
+  reservedQuantity = 0,
+  isCatalog = false,
 }: {
   id: string;
   canApprove: boolean;
   canDecide?: boolean;
   canHide?: boolean;
+  publishedOnStore?: boolean;
+  orderCount?: number;
+  reservedQuantity?: number;
+  isCatalog?: boolean;
 }) {
   const router = useRouter();
   const [loading, setLoading] = useState(false);
@@ -76,6 +84,53 @@ export function AdminGroupBuyActions({
       setLoading(false);
     }
   }
+
+  async function deleteSubmission() {
+    const reservationNote =
+      orderCount > 0 || reservedQuantity > 0
+        ? ` يوجد ${orderCount} حجز وكمية محجوزة ${reservedQuantity}، والحذف سيشمل الحجوزات المرتبطة.`
+        : "";
+    const confirmed = publishedOnStore
+      ? window.confirm(
+          `تحذير: هذا الصنف منشور على الموقع. سيتم الحذف من الموقع والداشبورد.${reservationNote} هل توافق على الحذف؟`,
+        )
+      : window.confirm(
+          `حذف هذا الصنف من الداشبورد؟ الصنف غير منشور على الموقع.${reservationNote}`,
+        );
+    if (!confirmed) {
+      return;
+    }
+
+    setLoading(true);
+    setMessage(null);
+    try {
+      const res = await fetch(`/api/admin/group-buy/submissions/${id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "delete" }),
+      });
+      const data = (await res.json().catch(() => ({}))) as { message?: string };
+      if (!res.ok) {
+        setMessage(data.message || "فشل الحذف");
+      } else {
+        setMessage("تم حذف الصنف.");
+      }
+      router.refresh();
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  const deleteButton = (
+    <button
+      type="button"
+      disabled={loading}
+      onClick={() => void deleteSubmission()}
+      className="rounded-md bg-red-700 px-3 py-2 text-xs font-bold text-white disabled:opacity-50"
+    >
+      حذف نهائي
+    </button>
+  );
 
   async function decide(action: "EXTEND" | "EXECUTE" | "CANCEL") {
     if (action === "EXECUTE" && !window.confirm("تنفيذ الصفقة بالحالة الحالية؟")) {
@@ -144,10 +199,13 @@ export function AdminGroupBuyActions({
               إلغاء من الموقع
             </button>
           ) : null}
+          {deleteButton}
         </div>
-        <a href={`/campaign/offer/${id}`} className="text-xs font-bold text-zinc-600 underline">
-          فتح الحملة
-        </a>
+        {!isCatalog ? (
+          <a href={`/campaign/offer/${id}`} className="text-xs font-bold text-zinc-600 underline">
+            فتح الحملة
+          </a>
+        ) : null}
         {message ? <p className="max-w-xs text-xs text-amber-800">{message}</p> : null}
       </div>
     );
@@ -156,12 +214,14 @@ export function AdminGroupBuyActions({
   if (!canApprove) {
     return (
       <div className="flex flex-col items-end gap-2">
-        <a
-          href={`/campaign/offer/${id}`}
-          className="rounded-md border border-black/10 px-3 py-2 text-xs font-bold"
-        >
-          فتح الحملة
-        </a>
+        {!isCatalog ? (
+          <a
+            href={`/campaign/offer/${id}`}
+            className="rounded-md border border-black/10 px-3 py-2 text-xs font-bold"
+          >
+            فتح الحملة
+          </a>
+        ) : null}
         {canHide ? (
           <button
             type="button"
@@ -172,6 +232,7 @@ export function AdminGroupBuyActions({
             إلغاء من الموقع
           </button>
         ) : null}
+        {deleteButton}
         {message ? <p className="max-w-xs text-xs text-amber-800">{message}</p> : null}
       </div>
     );
@@ -212,6 +273,7 @@ export function AdminGroupBuyActions({
       >
         طلب تعديل
       </button>
+      {deleteButton}
       {message ? <p className="max-w-xs text-xs text-amber-800">{message}</p> : null}
     </div>
   );

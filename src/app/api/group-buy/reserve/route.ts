@@ -15,6 +15,7 @@ import {
 import { getGroupBuyDepositPaymentMethods } from "@/lib/group-buy/deposit-payment";
 import { ensureBuyerWalletSchema } from "@/lib/group-buy/ensure-buyer-wallet";
 import { ensureGbGradeWarrantyColumns } from "@/lib/group-buy/ensure-grade-warranty";
+import { ensureGbListingColumns } from "@/lib/group-buy/ensure-listing-columns";
 import { ensureGbOrderShippingColumns } from "@/lib/group-buy/ensure-order-shipping";
 import { buildOutletOrderNote, outletLotFromSubmission } from "@/lib/group-buy/outlet-lot";
 import { getBuyerWalletSnapshot } from "@/lib/group-buy/wallet";
@@ -66,6 +67,7 @@ export async function POST(request: Request) {
     await ensureGbOrderShippingColumns();
     await ensureBuyerWalletSchema();
     await ensureGbGradeWarrantyColumns();
+    await ensureGbListingColumns();
   } catch (error) {
     console.error("[group-buy/reserve] ensure columns failed", error);
   }
@@ -118,6 +120,7 @@ export async function POST(request: Request) {
     submission.status !== GB_APPROVAL_STATUS.APPROVED ||
     !submission.publishedOnStore ||
     submission.adminHidden ||
+    submission.listingKind === "CATALOG" ||
     submission.campaignOutcome === GB_CAMPAIGN_OUTCOME.FAILED ||
     submission.campaignOutcome === GB_CAMPAIGN_OUTCOME.SUCCEEDED
   ) {

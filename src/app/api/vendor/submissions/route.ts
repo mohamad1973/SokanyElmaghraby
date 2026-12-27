@@ -1,9 +1,11 @@
 import { NextResponse } from "next/server";
 
 import { getPrismaClient } from "@/lib/db";
-import { GB_APPROVAL_STATUS } from "@/lib/group-buy/constants";
+import { GB_APPROVAL_STATUS, GB_LISTING_KIND } from "@/lib/group-buy/constants";
 import { ensureGbGradeWarrantyColumns } from "@/lib/group-buy/ensure-grade-warranty";
+import { ensureGbListingColumns } from "@/lib/group-buy/ensure-listing-columns";
 import { parseGradeWarranty } from "@/lib/group-buy/grade-warranty";
+import { normalizeListingKind, parseListingCategory } from "@/lib/group-buy/listing-kind";
 import { getVendorSession, isVendorApproved } from "@/lib/vendor-account";
 import { isValidProductImageUrl, toAbsoluteMediaUrl } from "@/lib/vendor-image-upload";
 
@@ -20,6 +22,7 @@ export async function GET() {
 
   try {
     await ensureGbGradeWarrantyColumns();
+    await ensureGbListingColumns();
   } catch {
     // listing can still work if columns already exist
   }
@@ -62,15 +65,47 @@ export async function POST(request: Request) {
     warrantyType?: string;
     defectNature?: string;
     outletDefect?: string;
+    listingKind?: string;
+    menuCategoryId?: number;
+    menuCategorySlug?: string;
+    menuCategoryTitle?: string;
   } | null;
 
   const productName = body?.productName?.trim();
   const productType = body?.productType?.trim() || "منتج";
   const suggestedQuantity = Number(body?.suggestedQuantity || 0);
-  const suggestedGroupPrice = Number(body?.suggestedGroupPrice || 0);
+  const suggestedRetailPrice = Number(body?.suggestedRetailPrice || 0);
   const productImageUrl = toAbsoluteMediaUrl(String(body?.productImageUrl || "").trim());
 
-  if (!productName || suggestedQuantity < 1 || suggestedGroupPrice <= 0) {
+  if (!normalizeListingKind(body?.listingKind)) {
+    return NextResponse.json(
+      { message: "اختار نوع الإدراج: شراء جماعي أو منتج عادي في المنيو." },
+      { status: 400 },
+    );
+  }
+
+  let listing;
+  try {
+    listing = parseListingCategory(body || {});
+  } catch (error) {
+    return NextResponse.json(
+      { message: error instanceof Error ? error.message : "تصنيف المنيو مطلوب." },
+      { status: 400 },
+    );
+  }
+
+  const isCatalog = listing.listingKind === GB_LISTING_KIND.CATALOG;
+  const suggestedGroupPrice = isCatalog
+    ? suggestedRetailPrice
+    : Number(body?.suggestedGroupPrice || 0);
+
+  if (!productName || suggestedQuantity < 1) {
+    return NextResponse.json({ message: "اسم المنتج والكمية مطلوبان." }, { status: 400 });
+  }
+  if (isCatalog && suggestedRetailPrice <= 0) {
+    return NextResponse.json({ message: "سعر البيع مطلوب للمنتج العادي." }, { status: 400 });
+  }
+  if (!isCatalog && suggestedGroupPrice <= 0) {
     return NextResponse.json(
       { message: "اسم المنتج والكمية والسعر الجماعي مطلوبة." },
       { status: 400 },
@@ -92,6 +127,7 @@ export async function POST(request: Request) {
 
   try {
     await ensureGbGradeWarrantyColumns();
+    await ensureGbListingColumns();
   } catch (error) {
     return NextResponse.json(
       { message: error instanceof Error ? error.message : "تعذر تجهيز حقول الفرز والضمان." },
@@ -105,15 +141,16 @@ export async function POST(request: Request) {
     data: {
       vendorId: session.userId,
       productName,
-      productType,
+      productType: isCatalog ? listing.menuCategoryTitle || productType : productType,
       productDescription: body?.productDescription?.trim() || "",
       suggestedQuantity,
-      suggestedRetailPrice: body?.suggestedRetailPrice ? Number(body.suggestedRetailPrice) : null,
+      suggestedRetailPrice: suggestedRetailPrice > 0 ? suggestedRetailPrice : null,
       suggestedGroupPrice,
       vendorSettlementUnitPrice: settlement,
       productImageUrl,
       status: GB_APPROVAL_STATUS.PENDING,
       ...specs,
+      ...listing,
     },
   });
 

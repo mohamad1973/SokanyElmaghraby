@@ -1,9 +1,11 @@
 import { NextResponse } from "next/server";
 
 import { getPrismaClient } from "@/lib/db";
-import { GB_APPROVAL_STATUS } from "@/lib/group-buy/constants";
+import { GB_APPROVAL_STATUS, GB_LISTING_KIND } from "@/lib/group-buy/constants";
 import { ensureGbGradeWarrantyColumns } from "@/lib/group-buy/ensure-grade-warranty";
+import { ensureGbListingColumns } from "@/lib/group-buy/ensure-listing-columns";
 import { parseGradeWarranty } from "@/lib/group-buy/grade-warranty";
+import { normalizeListingKind, parseListingCategory } from "@/lib/group-buy/listing-kind";
 import { getVendorSession } from "@/lib/vendor-account";
 import { isValidProductImageUrl, toAbsoluteMediaUrl } from "@/lib/vendor-image-upload";
 
@@ -49,20 +51,55 @@ export async function PATCH(
     warrantyType?: string;
     defectNature?: string;
     outletDefect?: string;
+    listingKind?: string;
+    menuCategoryId?: number;
+    menuCategorySlug?: string;
+    menuCategoryTitle?: string;
   } | null;
 
   const productName = body?.productName?.trim() || existing.productName;
   const productType = body?.productType?.trim() || existing.productType;
   const suggestedQuantity = Number(body?.suggestedQuantity ?? existing.suggestedQuantity);
-  const suggestedGroupPrice = Number(
-    body?.suggestedGroupPrice ?? existing.suggestedGroupPrice ?? 0,
+  const suggestedRetailPrice = Number(
+    body?.suggestedRetailPrice ?? existing.suggestedRetailPrice ?? 0,
   );
   const productImageUrl = toAbsoluteMediaUrl(
     String(body?.productImageUrl ?? existing.productImageUrl ?? "").trim(),
   );
 
+  const listingKindInput = body?.listingKind ?? existing.listingKind;
+  if (!normalizeListingKind(listingKindInput)) {
+    return NextResponse.json(
+      { message: "اختار نوع الإدراج: شراء جماعي أو منتج عادي في المنيو." },
+      { status: 400 },
+    );
+  }
+
+  let listing;
+  try {
+    listing = parseListingCategory({
+      listingKind: listingKindInput,
+      menuCategoryId: body?.menuCategoryId ?? existing.menuCategoryId,
+      menuCategorySlug: body?.menuCategorySlug ?? existing.menuCategorySlug,
+      menuCategoryTitle: body?.menuCategoryTitle ?? existing.menuCategoryTitle,
+    });
+  } catch (error) {
+    return NextResponse.json(
+      { message: error instanceof Error ? error.message : "تصنيف المنيو مطلوب." },
+      { status: 400 },
+    );
+  }
+
+  const isCatalog = listing.listingKind === GB_LISTING_KIND.CATALOG;
+  const suggestedGroupPrice = isCatalog
+    ? suggestedRetailPrice
+    : Number(body?.suggestedGroupPrice ?? existing.suggestedGroupPrice ?? 0);
+
   if (!productName || suggestedQuantity < 1 || suggestedGroupPrice <= 0) {
     return NextResponse.json({ message: "بيانات المنتج غير مكتملة." }, { status: 400 });
+  }
+  if (isCatalog && suggestedRetailPrice <= 0) {
+    return NextResponse.json({ message: "سعر البيع مطلوب للمنتج العادي." }, { status: 400 });
   }
   if (!isValidProductImageUrl(productImageUrl)) {
     return NextResponse.json({ message: "صورة المنتج مطلوبة." }, { status: 400 });
@@ -86,6 +123,7 @@ export async function PATCH(
 
   try {
     await ensureGbGradeWarrantyColumns();
+    await ensureGbListingColumns();
   } catch (error) {
     return NextResponse.json(
       { message: error instanceof Error ? error.message : "تعذر تجهيز حقول الفرز والضمان." },
@@ -99,16 +137,13 @@ export async function PATCH(
     where: { id },
     data: {
       productName,
-      productType,
+      productType: isCatalog ? listing.menuCategoryTitle || productType : productType,
       productDescription:
         body?.productDescription !== undefined
           ? String(body.productDescription || "").trim()
           : existing.productDescription,
       suggestedQuantity,
-      suggestedRetailPrice:
-        body?.suggestedRetailPrice !== undefined
-          ? Number(body.suggestedRetailPrice) || null
-          : existing.suggestedRetailPrice,
+      suggestedRetailPrice: suggestedRetailPrice > 0 ? suggestedRetailPrice : null,
       suggestedGroupPrice,
       vendorSettlementUnitPrice: settlement,
       productImageUrl,
@@ -116,6 +151,7 @@ export async function PATCH(
       adminNote: null,
       reviewedAt: null,
       ...specs,
+      ...listing,
     },
   });
 

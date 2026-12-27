@@ -125,14 +125,20 @@ export function AdminOutletLotFields(props: Props) {
             />
           </>
         ) : null}
-        <input
-          value={maxQtyPerOrder}
-          onChange={(e) => setMaxQtyPerOrder(e.target.value)}
-          type="number"
-          min={1}
-          placeholder="أقصى كمية/فرد"
-          className="w-full rounded-md border border-black/10 px-2 py-1.5 text-xs"
-        />
+        <label className="space-y-1 sm:col-span-2">
+          <span className="block text-xs font-bold text-amber-950">أقصى كمية للحجز للفرد</span>
+          <input
+            value={maxQtyPerOrder}
+            onChange={(e) => setMaxQtyPerOrder(e.target.value)}
+            type="number"
+            min={1}
+            placeholder="أقصى كمية للحجز للفرد"
+            className="w-full rounded-md border border-black/10 px-2 py-1.5 text-xs"
+          />
+          <span className="block text-[11px] text-amber-900">
+            الرقم ده مش نوع الضمان. هو أقصى عدد قطع يقدر الفرد الواحد يحجزها من العرض، والافتراضي 3.
+          </span>
+        </label>
       </div>
       <button
         type="button"

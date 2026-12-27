@@ -7,6 +7,7 @@ import { GroupBuyReserveForm } from "@/components/group-buy-reserve-form";
 import { getPrismaClient, isDatabaseConfigured } from "@/lib/db";
 import { GB_APPROVAL_STATUS } from "@/lib/group-buy/constants";
 import { ensureGbGradeWarrantyColumns } from "@/lib/group-buy/ensure-grade-warranty";
+import { ensureGbListingColumns } from "@/lib/group-buy/ensure-listing-columns";
 import {
   defectNatureLabel,
   gradeLabel,
@@ -41,6 +42,7 @@ export default async function GroupBuyOfferPage({ params }: Props) {
 
   try {
     await ensureGbGradeWarrantyColumns();
+    await ensureGbListingColumns();
   } catch {
     // columns may already exist
   }
@@ -54,7 +56,8 @@ export default async function GroupBuyOfferPage({ params }: Props) {
     !offer ||
     offer.status !== GB_APPROVAL_STATUS.APPROVED ||
     offer.adminHidden ||
-    !offer.publishedOnStore
+    !offer.publishedOnStore ||
+    offer.listingKind === "CATALOG"
   ) {
     notFound();
   }
