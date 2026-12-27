@@ -18,6 +18,7 @@
 |--------|--------|
 | المتجر (Vercel) | https://sokany-storefront.vercel.app |
 | ووردبريس / WooCommerce | https://sokany-eg.com |
+| قراءة سعر المنتج لبوت واتساب | `POST/GET /api/bot/product-lookup` |
 | GitHub | `mohamad1973/SokanyElmaghraby` — فرع `master` |
 | Vercel project | `tooliano-store/sokany-storefront` |
 
@@ -204,6 +205,7 @@
 | `GET /api/shipping/bosta/districts?cityId=` | مناطق Bosta | `src/app/api/shipping/bosta/districts/route.ts` |
 | `GET/POST /api/fawry/callback` | تحديث طلب بعد دفع فوري | `src/app/api/fawry/callback/route.ts` |
 | `POST /api/webhooks/woocommerce/order-created` | ويب هوك طلب | `src/app/api/webhooks/woocommerce/order-created/route.ts` |
+| `GET/POST /api/bot/product-lookup` | قراءة سعر/رابط منتج سوكاني لبوت واتساب مظبوط | `src/app/api/bot/product-lookup/route.ts` |
 | `POST /api/webhooks/bosta/[secret]` | ويب هوك Bosta | `src/app/api/webhooks/bosta/[secret]/route.ts` |
 
 **مكتبات مرتبطة:**
@@ -304,6 +306,14 @@
 - **قائمة إصلاح صور/أسعار:** [`docs/MODERATOR_CATALOG_ISSUES.md`](../docs/MODERATOR_CATALOG_ISSUES.md)
 - **اختبار القبول:** إرسال كارت SK معروف من Inbox يظهر على موبايل العميل بصورة وسعر ورابط — ليس سكرين شوت. كرّر على Messenger وInstagram وللصفحتين.
 - **إعادة التدقيق:** `node scripts/audit-meta-catalog.mjs` ثم `node scripts/write-moderator-catalog-issues.mjs`
+
+### بوت واتساب سوكاني على مظبوط
+
+- **التشغيل:** [`docs/mazbot/MAZBOT_SOKANY_SETUP_AR.md`](../docs/mazbot/MAZBOT_SOKANY_SETUP_AR.md)
+- **المعرفة والتعليمات:** [`docs/mazbot/SOKANY_WHATSAPP_KNOWLEDGE_AR.txt`](../docs/mazbot/SOKANY_WHATSAPP_KNOWLEDGE_AR.txt) و [`docs/mazbot/SOKANY_WHATSAPP_AGENT_PROMPT_AR.txt`](../docs/mazbot/SOKANY_WHATSAPP_AGENT_PROMPT_AR.txt)
+- **قياس التوكن:** [`docs/mazbot/TOKEN_MEASUREMENT_AR.md`](../docs/mazbot/TOKEN_MEASUREMENT_AR.md)
+- **فيسبوك/إنستجرام/تيك توك وCS:** [`docs/mazbot/CHANNELS_AND_CS_GATE_AR.md`](../docs/mazbot/CHANNELS_AND_CS_GATE_AR.md)
+- **قراءة السعر:** `GET/POST /api/bot/product-lookup` مع `SOKANY_BOT_LOOKUP_SECRET`. بدون CS.
 
 ### نقل المتجر إلى هوستنجر (مجلد final)
 
@@ -546,6 +556,7 @@
 
 | الموضوع | ماذا فُعل | Commit / ملفات |
 |---------|-----------|----------------|
+| بوت واتساب سوكاني على مظبوط | حزمة معرفة وتعليمات وتحويل لموظف، سجل قياس التوكن، وإبقاء فيسبوك/إنستجرام/تيك توك يدوياً. مسار قراءة سعر المنتج من ووكومرس بدون CS | `docs/mazbot/*`, `api/bot/product-lookup`, `bot-product-lookup.ts` |
 | لوجو الفوتر بنص أبيض | نص توليانو العربي والإنجليزي في لوجو الفوتر يتحول للأبيض على الخلفية السوداء، مع الإبقاء على ألوان العلامة. الهيدر كما هو. بدون CS | `footer.tsx` |
 | محجوز وهمي وأيقونات كارت الشراء الجماعي | الفيندور يحدد محجوز وهمي، والموقع يبيع الباقي الحقيقي. شارات الكارت على أركان الصورة بألوان أوضح من ثيم الموقع. بدون CS | `campaign-qty.ts`, `vendor-dashboard-client.tsx`, `group-buy-opportunity-card.tsx`, `reserve`, `confirm-deposit` |
 | إصلاح منيو التصنيف وإدخال الفيندور | أي slug تصنيف غير موجود كان يعرض ميكروويف وفرن لأن Store API يتجاهل slug ويؤخذ أول تصنيف. الفيندور يختار شراء جماعي أو منتج عادي مربوط بتصنيف المنيو. الأدمن يشوف العيب والتفاصيل ويفلتر بالفيندور ويحذف نهائياً مع تحذير النشر. الرقم 3 هو أقصى كمية حجز للفرد. بدون CS | `woocommerce.ts`, `vendor-dashboard-client.tsx`, `admin/group-buy`, `publish-woo.ts` |

@@ -572,7 +572,11 @@ export async function getFeaturedProducts(limit = 8, minimumCount = 4): Promise<
   );
 }
 
-export async function searchProducts(query: string, limit = 8): Promise<Product[]> {
+export async function searchProducts(
+  query: string,
+  limit = 8,
+  options?: ProductQueryOptions,
+): Promise<Product[]> {
   const trimmedQuery = query.trim();
 
   if (trimmedQuery.length < 2) {
@@ -588,7 +592,7 @@ export async function searchProducts(query: string, limit = 8): Promise<Product[
     ),
   ]);
   const merged = uniqueProducts([...(data || []), ...(bySku || [])].map(mapProduct), limit).filter((product) =>
-    visibleForStorefront(product),
+    visibleForStorefront(product, options),
   );
 
   if (merged.length) {
@@ -600,14 +604,14 @@ export async function searchProducts(query: string, limit = 8): Promise<Product[
   );
 
   if (storeData?.length) {
-    return storeData.map(mapStoreProduct).filter((product) => visibleForStorefront(product));
+    return storeData.map(mapStoreProduct).filter((product) => visibleForStorefront(product, options));
   }
 
   const normalizedQuery = trimmedQuery.toLowerCase();
 
   return fallbackProducts
     .filter((product) =>
-      visibleForStorefront(product) &&
+      visibleForStorefront(product, options) &&
       [product.name, product.sku, product.category, product.shortDescription].some((value) =>
         value.toLowerCase().includes(normalizedQuery),
       ),
