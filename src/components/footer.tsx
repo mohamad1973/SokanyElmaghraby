@@ -1,13 +1,77 @@
 "use client";
 
-import Image from "next/image";
 import { useTranslations } from "next-intl";
-import type { CSSProperties } from "react";
+import { useEffect, useState, type CSSProperties } from "react";
 
 import { Link } from "@/i18n/navigation";
 import type { ThemeSettings } from "@/lib/theme-settings";
 
 import { VisualEditableText } from "./visual-editable-text";
+
+const DARK_TEXT_MAX = 56;
+
+function recolorDarkLogoText(image: HTMLImageElement) {
+  const canvas = document.createElement("canvas");
+  canvas.width = image.naturalWidth;
+  canvas.height = image.naturalHeight;
+  const ctx = canvas.getContext("2d");
+  if (!ctx || canvas.width < 1 || canvas.height < 1) {
+    throw new Error("تعذر تجهيز لوحة اللوجو.");
+  }
+
+  ctx.drawImage(image, 0, 0);
+  const pixels = ctx.getImageData(0, 0, canvas.width, canvas.height);
+  const data = pixels.data;
+
+  for (let i = 0; i < data.length; i += 4) {
+    if (data[i + 3] === 0) continue;
+    if (data[i] < DARK_TEXT_MAX && data[i + 1] < DARK_TEXT_MAX && data[i + 2] < DARK_TEXT_MAX) {
+      data[i] = 255;
+      data[i + 1] = 255;
+      data[i + 2] = 255;
+    }
+  }
+
+  ctx.putImageData(pixels, 0, 0);
+  return canvas.toDataURL("image/png");
+}
+
+function FooterLogo({ src, alt }: { src: string; alt: string }) {
+  const [displaySrc, setDisplaySrc] = useState(src);
+
+  useEffect(() => {
+    let cancelled = false;
+    setDisplaySrc(src);
+
+    const image = new window.Image();
+    image.decoding = "async";
+    image.onload = () => {
+      if (cancelled) return;
+      try {
+        setDisplaySrc(recolorDarkLogoText(image));
+      } catch {
+        setDisplaySrc(src);
+      }
+    };
+    image.onerror = () => {
+      if (!cancelled) setDisplaySrc(src);
+    };
+    image.src = src;
+
+    return () => {
+      cancelled = true;
+    };
+  }, [src]);
+
+  return (
+    // eslint-disable-next-line @next/next/no-img-element
+    <img
+      src={displaySrc}
+      alt={alt}
+      className="absolute inset-0 h-full w-full object-contain object-right"
+    />
+  );
+}
 
 export function Footer({ settings }: { settings: ThemeSettings }) {
   const t = useTranslations("footer");
@@ -42,14 +106,7 @@ export function Footer({ settings }: { settings: ThemeSettings }) {
                 className="relative block h-[var(--logo-mobile-height)] w-[var(--logo-mobile-width)] sm:h-[var(--logo-desktop-height)] sm:w-[var(--logo-desktop-width)]"
                 style={logoStyle}
               >
-                <Image
-                  src={footerLogoUrl}
-                  alt={settings.brand.logoText}
-                  fill
-                  sizes={`(min-width: 640px) ${logoDesktopWidth}px, ${logoMobileWidth}px`}
-                  className="object-contain object-right"
-                  unoptimized
-                />
+                <FooterLogo src={footerLogoUrl} alt={settings.brand.logoText} />
               </span>
             ) : (
               <span className="flex h-11 w-11 items-center justify-center rounded-2xl bg-brand-gold text-sm font-bold text-black">
