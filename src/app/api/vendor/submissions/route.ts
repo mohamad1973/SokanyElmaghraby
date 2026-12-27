@@ -5,6 +5,7 @@ import { GB_APPROVAL_STATUS, GB_LISTING_KIND } from "@/lib/group-buy/constants";
 import { ensureGbGradeWarrantyColumns } from "@/lib/group-buy/ensure-grade-warranty";
 import { ensureGbListingColumns } from "@/lib/group-buy/ensure-listing-columns";
 import { parseGradeWarranty } from "@/lib/group-buy/grade-warranty";
+import { parseFakeReservedQuantity } from "@/lib/group-buy/campaign-qty";
 import { normalizeListingKind, parseListingCategory } from "@/lib/group-buy/listing-kind";
 import { getVendorSession, isVendorApproved } from "@/lib/vendor-account";
 import { isValidProductImageUrl, toAbsoluteMediaUrl } from "@/lib/vendor-image-upload";
@@ -69,6 +70,7 @@ export async function POST(request: Request) {
     menuCategoryId?: number;
     menuCategorySlug?: string;
     menuCategoryTitle?: string;
+    fakeReservedQuantity?: number;
   } | null;
 
   const productName = body?.productName?.trim();
@@ -111,6 +113,18 @@ export async function POST(request: Request) {
       { status: 400 },
     );
   }
+
+  let fakeReservedQuantity = 0;
+  if (!isCatalog) {
+    try {
+      fakeReservedQuantity = parseFakeReservedQuantity(body?.fakeReservedQuantity, suggestedQuantity);
+    } catch (error) {
+      return NextResponse.json(
+        { message: error instanceof Error ? error.message : "المحجوز الوهمي غير صالح." },
+        { status: 400 },
+      );
+    }
+  }
   if (!isValidProductImageUrl(productImageUrl)) {
     return NextResponse.json({ message: "صورة المنتج مطلوبة (رفع أو رابط صالح)." }, { status: 400 });
   }
@@ -151,6 +165,7 @@ export async function POST(request: Request) {
       status: GB_APPROVAL_STATUS.PENDING,
       ...specs,
       ...listing,
+      fakeReservedQuantity,
     },
   });
 

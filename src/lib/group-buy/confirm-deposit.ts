@@ -3,6 +3,8 @@ import "server-only";
 import { getPrismaClient } from "@/lib/db";
 import { GB_ORDER_STATUS } from "@/lib/group-buy/constants";
 import { ensureBuyerWalletSchema } from "@/lib/group-buy/ensure-buyer-wallet";
+import { campaignQtySnapshot } from "@/lib/group-buy/campaign-qty";
+import { ensureGbListingColumns } from "@/lib/group-buy/ensure-listing-columns";
 import { ensureGbOrderShippingColumns } from "@/lib/group-buy/ensure-order-shipping";
 import { lockDepositForOrder } from "@/lib/group-buy/wallet";
 import { createToolianoOrder } from "@/lib/tooliano-orders";
@@ -16,6 +18,7 @@ export async function confirmGroupBuyDeposit(orderId: string) {
   try {
     await ensureGbOrderShippingColumns();
     await ensureBuyerWalletSchema();
+    await ensureGbListingColumns();
   } catch (error) {
     console.error("[confirm-deposit] ensure columns failed", error);
   }
@@ -62,7 +65,7 @@ export async function confirmGroupBuyDeposit(orderId: string) {
   }
 
   const submission = order.submission;
-  const remaining = submission.suggestedQuantity - submission.reservedQuantity;
+  const remaining = campaignQtySnapshot(submission).remaining;
   if (order.quantity > remaining) {
     return {
       ok: false as const,

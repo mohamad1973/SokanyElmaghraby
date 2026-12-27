@@ -79,19 +79,22 @@ export function GroupBuyOpportunityCard({ item }: { item: GroupBuyOpportunity })
         ) : (
           <div className="absolute inset-0" />
         )}
-        <div className="absolute start-2 top-2 flex flex-wrap gap-1.5">
-          {discountPercent ? (
-            <span className="rounded-full bg-[#FEE2E2] px-2.5 py-1 text-[11px] font-bold text-[#DC2626]">
-              خصم {discountPercent}%
-            </span>
-          ) : null}
-          <span className="rounded-full bg-amber-100 px-2.5 py-1 text-[11px] font-bold text-amber-800">
-            {grade}
+        <span className="absolute start-2 top-2 z-10 rounded-full bg-[#A3E635] px-2.5 py-1 text-[11px] font-extrabold text-[#1A2E05] shadow-sm">
+          شراء جماعي
+        </span>
+        {discountPercent ? (
+          <span className="absolute end-2 top-2 z-10 rounded-full bg-[#DC2626] px-2.5 py-1 text-[11px] font-extrabold text-white shadow-sm">
+            خصم {discountPercent}%
           </span>
-          <span className="rounded-full bg-[#ECFCCB] px-2.5 py-1 text-[11px] font-bold text-[#4D7C0F]">
-            شراء جماعي
+        ) : null}
+        <span className="absolute start-2 bottom-2 z-10 rounded-full bg-zinc-950 px-2.5 py-1 text-[11px] font-extrabold text-brand-gold shadow-sm">
+          {grade}
+        </span>
+        {item.isOutletLot ? (
+          <span className="absolute end-2 bottom-2 z-10 rounded-full bg-[#F59E0B] px-2.5 py-1 text-[11px] font-extrabold text-[#1A2E05] shadow-sm">
+            أوتليت
           </span>
-        </div>
+        ) : null}
       </div>
 
       <div className="flex flex-1 flex-col gap-3 p-4">
@@ -129,7 +132,7 @@ export function GroupBuyOpportunityCard({ item }: { item: GroupBuyOpportunity })
         </div>
 
         <CampaignQtyMeter
-          reserved={item.reservedQuantity}
+          reserved={item.displayReservedQuantity}
           target={item.suggestedQuantity}
           variant="progress"
         />

@@ -4,6 +4,7 @@ import type { GbProductSubmission } from "@prisma/client";
 
 import { getPrismaClient } from "@/lib/db";
 import { GB_LISTING_KIND } from "@/lib/group-buy/constants";
+import { campaignQtySnapshot } from "@/lib/group-buy/campaign-qty";
 import { isCatalogListing } from "@/lib/group-buy/listing-kind";
 
 const siteUrl = process.env.WOOCOMMERCE_STORE_URL || "https://sokany-eg.com";
@@ -92,7 +93,7 @@ function buildPayload(submission: GbProductSubmission, categoryId?: number | nul
     short_description: `شراء جماعي — الكمية المستهدفة ${submission.suggestedQuantity}`,
     regular_price: String(retail > 0 ? retail : group),
     manage_stock: true,
-    stock_quantity: Math.max(0, submission.suggestedQuantity - submission.reservedQuantity),
+    stock_quantity: campaignQtySnapshot(submission).remaining,
     stock_status: "instock",
     categories: [{ name: submission.productType || "Group Buy" }],
     images: submission.productImageUrl

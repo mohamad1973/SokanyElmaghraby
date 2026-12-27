@@ -5,6 +5,7 @@ import { GB_APPROVAL_STATUS, GB_LISTING_KIND } from "@/lib/group-buy/constants";
 import { ensureGbGradeWarrantyColumns } from "@/lib/group-buy/ensure-grade-warranty";
 import { ensureGbListingColumns } from "@/lib/group-buy/ensure-listing-columns";
 import { parseGradeWarranty } from "@/lib/group-buy/grade-warranty";
+import { parseFakeReservedQuantity } from "@/lib/group-buy/campaign-qty";
 import { normalizeListingKind, parseListingCategory } from "@/lib/group-buy/listing-kind";
 import { getVendorSession } from "@/lib/vendor-account";
 import { isValidProductImageUrl, toAbsoluteMediaUrl } from "@/lib/vendor-image-upload";
@@ -27,6 +28,16 @@ export async function PATCH(
   const prisma = getPrismaClient();
   if (!prisma) {
     return NextResponse.json({ message: "تعذر الاتصال بقاعدة البيانات." }, { status: 503 });
+  }
+
+  try {
+    await ensureGbGradeWarrantyColumns();
+    await ensureGbListingColumns();
+  } catch (error) {
+    return NextResponse.json(
+      { message: error instanceof Error ? error.message : "تعذر تجهيز حقول الفرز والضمان." },
+      { status: 500 },
+    );
   }
 
   const { id } = await context.params;
@@ -55,6 +66,7 @@ export async function PATCH(
     menuCategoryId?: number;
     menuCategorySlug?: string;
     menuCategoryTitle?: string;
+    fakeReservedQuantity?: number;
   } | null;
 
   const productName = body?.productName?.trim() || existing.productName;
@@ -101,6 +113,21 @@ export async function PATCH(
   if (isCatalog && suggestedRetailPrice <= 0) {
     return NextResponse.json({ message: "سعر البيع مطلوب للمنتج العادي." }, { status: 400 });
   }
+
+  let fakeReservedQuantity = 0;
+  if (!isCatalog) {
+    try {
+      fakeReservedQuantity = parseFakeReservedQuantity(
+        body?.fakeReservedQuantity ?? existing.fakeReservedQuantity,
+        suggestedQuantity,
+      );
+    } catch (error) {
+      return NextResponse.json(
+        { message: error instanceof Error ? error.message : "المحجوز الوهمي غير صالح." },
+        { status: 400 },
+      );
+    }
+  }
   if (!isValidProductImageUrl(productImageUrl)) {
     return NextResponse.json({ message: "صورة المنتج مطلوبة." }, { status: 400 });
   }
@@ -118,16 +145,6 @@ export async function PATCH(
     return NextResponse.json(
       { message: error instanceof Error ? error.message : "بيانات الفرز والضمان غير مكتملة." },
       { status: 400 },
-    );
-  }
-
-  try {
-    await ensureGbGradeWarrantyColumns();
-    await ensureGbListingColumns();
-  } catch (error) {
-    return NextResponse.json(
-      { message: error instanceof Error ? error.message : "تعذر تجهيز حقول الفرز والضمان." },
-      { status: 500 },
     );
   }
 
@@ -152,6 +169,7 @@ export async function PATCH(
       reviewedAt: null,
       ...specs,
       ...listing,
+      fakeReservedQuantity,
     },
   });
 

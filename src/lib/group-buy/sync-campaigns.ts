@@ -10,6 +10,8 @@ import {
   GB_CAMPAIGN_DECISION,
   isCampaignExpired,
 } from "@/lib/group-buy/campaign-decision";
+import { campaignQtySnapshot } from "@/lib/group-buy/campaign-qty";
+import { ensureGbListingColumns } from "@/lib/group-buy/ensure-listing-columns";
 
 /**
  * كرون مبسّط:
@@ -25,6 +27,12 @@ export async function syncExpiredCampaigns(): Promise<{
     return { awaiting: 0, succeeded: 0 };
   }
 
+  try {
+    await ensureGbListingColumns();
+  } catch (error) {
+    console.error("[syncExpiredCampaigns] ensure listing columns failed", error);
+  }
+
   const now = new Date();
   const ended = await prisma.gbProductSubmission.findMany({
     where: {
@@ -38,6 +46,7 @@ export async function syncExpiredCampaigns(): Promise<{
       id: true,
       suggestedQuantity: true,
       reservedQuantity: true,
+      fakeReservedQuantity: true,
       campaignOutcome: true,
       campaignEndsAt: true,
     },
@@ -50,7 +59,7 @@ export async function syncExpiredCampaigns(): Promise<{
     if (!isCampaignExpired(sub.campaignEndsAt, now)) continue;
 
     try {
-      if (sub.reservedQuantity >= sub.suggestedQuantity) {
+      if (campaignQtySnapshot(sub).remaining <= 0) {
         const result = await applyCampaignDecision(
           sub.id,
           GB_CAMPAIGN_DECISION.EXECUTE,

@@ -54,6 +54,10 @@ export async function ensureGbListingColumns() {
           column: "menuCategoryTitle",
           sql: "ALTER TABLE `GbProductSubmission` ADD COLUMN `menuCategoryTitle` VARCHAR(191) NULL",
         },
+        {
+          column: "fakeReservedQuantity",
+          sql: "ALTER TABLE `GbProductSubmission` ADD COLUMN `fakeReservedQuantity` INT NOT NULL DEFAULT 0",
+        },
       ];
 
       for (const spec of specs) {

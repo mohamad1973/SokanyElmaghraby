@@ -17,6 +17,7 @@ import { ensureBuyerWalletSchema } from "@/lib/group-buy/ensure-buyer-wallet";
 import { ensureGbGradeWarrantyColumns } from "@/lib/group-buy/ensure-grade-warranty";
 import { ensureGbListingColumns } from "@/lib/group-buy/ensure-listing-columns";
 import { ensureGbOrderShippingColumns } from "@/lib/group-buy/ensure-order-shipping";
+import { campaignQtySnapshot } from "@/lib/group-buy/campaign-qty";
 import { buildOutletOrderNote, outletLotFromSubmission } from "@/lib/group-buy/outlet-lot";
 import { getBuyerWalletSnapshot } from "@/lib/group-buy/wallet";
 
@@ -145,7 +146,7 @@ export async function POST(request: Request) {
     );
   }
 
-  const remaining = submission.suggestedQuantity - submission.reservedQuantity;
+  const remaining = campaignQtySnapshot(submission).remaining;
   if (quantity > remaining) {
     return NextResponse.json(
       { message: `المتبقي للحجز ${Math.max(0, remaining)} فقط.` },

@@ -72,6 +72,7 @@ export default async function VendorDashboardPage() {
             outletDefect: item.outletDefect,
             outletKind: item.outletKind,
             listingKind: item.listingKind,
+            fakeReservedQuantity: item.fakeReservedQuantity,
             menuCategoryId: item.menuCategoryId,
             menuCategorySlug: item.menuCategorySlug,
             menuCategoryTitle: item.menuCategoryTitle,

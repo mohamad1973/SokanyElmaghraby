@@ -3,6 +3,7 @@ import { redirect } from "next/navigation";
 
 import { authOptions } from "@/lib/auth";
 import { getPrismaClient, isDatabaseConfigured } from "@/lib/db";
+import { campaignQtySnapshot } from "@/lib/group-buy/campaign-qty";
 import { canApplyCampaignDecision } from "@/lib/group-buy/campaign-decision";
 import {
   GB_APPROVAL_STATUS,
@@ -225,7 +226,10 @@ export default async function AdminGroupBuyPage({
                         كمية {item.suggestedQuantity}
                         {catalog
                           ? ` | سعر البيع ${item.suggestedRetailPrice ?? "-"}`
-                          : ` | تجزئة ${item.suggestedRetailPrice ?? "-"} | جماعي ${item.suggestedGroupPrice ?? "-"} | محجوز ${item.reservedQuantity}`}
+                          : (() => {
+                            const qty = campaignQtySnapshot(item);
+                            return ` | تجزئة ${item.suggestedRetailPrice ?? "-"} | جماعي ${item.suggestedGroupPrice ?? "-"} | وهمي ${qty.fakeReserved} | حقيقي محجوز ${qty.realReserved} | متبقي حقيقي ${qty.remaining}`;
+                          })()}
                       </p>
                       {item.adminNote ? (
                         <p className="mt-1 text-xs font-bold text-amber-800">ملاحظة: {item.adminNote}</p>

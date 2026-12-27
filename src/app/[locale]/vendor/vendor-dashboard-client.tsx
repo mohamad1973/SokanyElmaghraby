@@ -30,6 +30,7 @@ type Submission = {
   outletDefect?: string | null;
   outletKind?: string | null;
   listingKind?: string | null;
+  fakeReservedQuantity?: number | null;
   menuCategoryId?: number | null;
   menuCategorySlug?: string | null;
   menuCategoryTitle?: string | null;
@@ -62,6 +63,7 @@ export function VendorDashboardClient({
   const [productType, setProductType] = useState("");
   const [productDescription, setProductDescription] = useState("");
   const [suggestedQuantity, setSuggestedQuantity] = useState("10");
+  const [fakeReservedQuantity, setFakeReservedQuantity] = useState("0");
   const [suggestedRetailPrice, setSuggestedRetailPrice] = useState("");
   const [suggestedGroupPrice, setSuggestedGroupPrice] = useState("");
   const [productImageUrl, setProductImageUrl] = useState("");
@@ -90,6 +92,7 @@ export function VendorDashboardClient({
     setProductType(item.productType);
     setProductDescription(item.productDescription || "");
     setSuggestedQuantity(String(item.suggestedQuantity));
+    setFakeReservedQuantity(String(item.fakeReservedQuantity ?? 0));
     setSuggestedRetailPrice(item.suggestedRetailPrice != null ? String(item.suggestedRetailPrice) : "");
     setSuggestedGroupPrice(item.suggestedGroupPrice != null ? String(item.suggestedGroupPrice) : "");
     setProductImageUrl(item.productImageUrl || "");
@@ -116,6 +119,7 @@ export function VendorDashboardClient({
     setProductType("");
     setProductDescription("");
     setSuggestedQuantity("10");
+    setFakeReservedQuantity("0");
     setSuggestedRetailPrice("");
     setSuggestedGroupPrice("");
     setProductImageUrl("");
@@ -139,6 +143,9 @@ export function VendorDashboardClient({
       if (isCatalog && !selectedMenu) {
         throw new Error("اختار تصنيف المنيو للمنتج العادي.");
       }
+      if (!isCatalog && Number(fakeReservedQuantity || 0) >= Number(suggestedQuantity || 0)) {
+        throw new Error("المحجوز الوهمي لازم يكون أقل من الكمية، علشان يفضل رصيد حقيقي للبيع.");
+      }
       if (!productImageUrl.trim()) {
         throw new Error("ارفع صورة المنتج أو أدخل رابطاً صالحاً.");
       }
@@ -147,6 +154,7 @@ export function VendorDashboardClient({
         productType: isCatalog ? selectedMenu?.title || productType : productType,
         productDescription,
         suggestedQuantity: Number(suggestedQuantity),
+        fakeReservedQuantity: isCatalog ? 0 : Number(fakeReservedQuantity || 0),
         suggestedRetailPrice: suggestedRetailPrice ? Number(suggestedRetailPrice) : undefined,
         suggestedGroupPrice: isCatalog
           ? Number(suggestedRetailPrice)
@@ -300,6 +308,25 @@ export function VendorDashboardClient({
                 required
               />
             </label>
+            {!isCatalog ? (
+              <label className="space-y-1 text-sm font-bold">
+                <span>عدد محجوز وهمي</span>
+                <input
+                  type="number"
+                  min={0}
+                  value={fakeReservedQuantity}
+                  onChange={(e) => setFakeReservedQuantity(e.target.value)}
+                  className="w-full rounded-xl border border-black/10 px-3 py-2"
+                />
+                <span className="block text-xs font-medium text-zinc-500">
+                  يظهر للعملاء كمحجوز. الكمية الحقيقية للبيع = الكمية − الوهمي
+                  {Number(suggestedQuantity) > 0
+                    ? ` = ${Math.max(0, Number(suggestedQuantity) - Number(fakeReservedQuantity || 0))}`
+                    : ""}
+                  .
+                </span>
+              </label>
+            ) : null}
             <label className="space-y-1 text-sm font-bold">
               <span>{isCatalog ? "سعر البيع" : "سعر التجزئة"}</span>
               <input
@@ -404,6 +431,9 @@ export function VendorDashboardClient({
                     {listingKindLabel(item.listingKind)}
                     {item.menuCategoryTitle ? ` — ${item.menuCategoryTitle}` : ` — ${item.productType}`}
                     {" — "}كمية {item.suggestedQuantity}
+                    {item.listingKind !== "CATALOG" && (item.fakeReservedQuantity || 0) > 0
+                      ? ` — وهمي ${item.fakeReservedQuantity} — حقيقي ${Math.max(0, item.suggestedQuantity - (item.fakeReservedQuantity || 0))}`
+                      : ""}
                     {item.listingKind === "CATALOG"
                       ? ` — سعر البيع ${item.suggestedRetailPrice ?? "—"} ج.م`
                       : ` — سعر جماعي ${item.suggestedGroupPrice ?? "—"} ج.م`}

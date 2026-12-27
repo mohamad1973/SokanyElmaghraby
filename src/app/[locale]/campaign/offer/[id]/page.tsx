@@ -5,6 +5,7 @@ import { CampaignCountdown } from "@/components/campaign-countdown";
 import { CampaignQtyMeter } from "@/components/campaign-qty-meter";
 import { GroupBuyReserveForm } from "@/components/group-buy-reserve-form";
 import { getPrismaClient, isDatabaseConfigured } from "@/lib/db";
+import { campaignQtySnapshot } from "@/lib/group-buy/campaign-qty";
 import { GB_APPROVAL_STATUS } from "@/lib/group-buy/constants";
 import { ensureGbGradeWarrantyColumns } from "@/lib/group-buy/ensure-grade-warranty";
 import { ensureGbListingColumns } from "@/lib/group-buy/ensure-listing-columns";
@@ -62,7 +63,8 @@ export default async function GroupBuyOfferPage({ params }: Props) {
     notFound();
   }
 
-  const remaining = Math.max(0, offer.suggestedQuantity - offer.reservedQuantity);
+  const qty = campaignQtySnapshot(offer);
+  const remaining = qty.remaining;
   const company = offer.vendor.vendorProfile?.companyName ?? offer.vendor.username;
   const groupPrice = offer.suggestedGroupPrice || 0;
   const outlet = outletLotFromSubmission(offer);
@@ -114,7 +116,7 @@ export default async function GroupBuyOfferPage({ params }: Props) {
           <p className="mt-4 leading-8 text-zinc-600 whitespace-pre-wrap">{offer.productDescription}</p>
 
           <div className="mt-5 space-y-4 rounded-[1.5rem] border border-black/5 bg-brand-cream/40 p-4">
-            <CampaignQtyMeter reserved={offer.reservedQuantity} target={offer.suggestedQuantity} />
+            <CampaignQtyMeter reserved={qty.displayReserved} target={qty.target} />
             <CampaignCountdown endsAt={offer.campaignEndsAt?.toISOString() ?? null} />
           </div>
 

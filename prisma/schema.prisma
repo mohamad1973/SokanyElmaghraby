@@ -240,6 +240,7 @@ model GbProductSubmission {
   defectNature              String?   @db.VarChar(32)
   maxQtyPerOrder            Int       @default(3)
   listingKind               String    @default("GROUP_BUY") @db.VarChar(32)
+  fakeReservedQuantity      Int       @default(0)
   menuCategoryId            Int?
   menuCategorySlug          String?   @db.VarChar(191)
   menuCategoryTitle         String?   @db.VarChar(191)

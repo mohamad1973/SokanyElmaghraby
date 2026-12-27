@@ -2,6 +2,7 @@ import { getPrismaClient, isDatabaseConfigured } from "@/lib/db";
 import { GB_APPROVAL_STATUS, GB_CAMPAIGN_OUTCOME, GB_LISTING_KIND } from "@/lib/group-buy/constants";
 import { ensureGbGradeWarrantyColumns } from "@/lib/group-buy/ensure-grade-warranty";
 import { ensureGbListingColumns } from "@/lib/group-buy/ensure-listing-columns";
+import { campaignQtySnapshot } from "@/lib/group-buy/campaign-qty";
 import { outletLotFromSubmission } from "@/lib/group-buy/outlet-lot";
 
 export type GroupBuyOpportunity = {
@@ -11,6 +12,9 @@ export type GroupBuyOpportunity = {
   productImageUrl: string | null;
   suggestedQuantity: number;
   reservedQuantity: number;
+  fakeReservedQuantity: number;
+  displayReservedQuantity: number;
+  remainingQuantity: number;
   suggestedGroupPrice: number | null;
   suggestedRetailPrice: number | null;
   campaignEndsAt: string | null;
@@ -63,8 +67,8 @@ export async function listActiveGroupBuyOpportunities(
     });
 
     return rows.map((row) => {
-      const target = Math.max(1, row.suggestedQuantity);
-      const reserved = Math.max(0, row.reservedQuantity);
+      const qty = campaignQtySnapshot(row);
+      const target = Math.max(1, qty.target);
       const outlet = outletLotFromSubmission(row);
       return {
         id: row.id,
@@ -73,12 +77,15 @@ export async function listActiveGroupBuyOpportunities(
         productImageUrl: row.productImageUrl,
         suggestedQuantity: row.suggestedQuantity,
         reservedQuantity: row.reservedQuantity,
+        fakeReservedQuantity: qty.fakeReserved,
+        displayReservedQuantity: qty.displayReserved,
+        remainingQuantity: qty.remaining,
         suggestedGroupPrice: row.suggestedGroupPrice,
         suggestedRetailPrice: row.suggestedRetailPrice,
         campaignEndsAt: row.campaignEndsAt?.toISOString() ?? null,
         vendorCompanyName:
           row.vendor.vendorProfile?.companyName ?? row.vendor.username,
-        progressPercent: Math.min(100, Math.round((reserved / target) * 100)),
+        progressPercent: Math.min(100, Math.round((qty.displayReserved / target) * 100)),
         ...outlet,
       };
     });
