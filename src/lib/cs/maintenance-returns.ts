@@ -20,6 +20,7 @@ import { ensureMaintenanceLifecycleColumns, listCaptureExtras } from "@/lib/cs/b
 import type { ReturnCaptureKind } from "@/lib/cs/bosta-return-capture";
 import { attachDeskTicketsToReturns, type DeskTicketBadge } from "@/lib/cs/sc-return-tickets";
 import { originFromCaptureSource, type MaintenanceOrigin } from "@/lib/cs/maintenance-origin";
+import { temimaDisplayMoneyOf } from "@/lib/cs/temima-money-display";
 
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
 
@@ -54,6 +55,8 @@ export type MaintenanceBostaRow = {
   origin: MaintenanceOrigin;
   deskTicket: DeskTicketBadge | null;
   deskTickets: DeskTicketBadge[];
+  /** Temima net collect after deposit and discount. Null when the order is unmatched or the row is not Temima. */
+  collectNet: number | null;
 };
 
 export type MaintenanceCourierSection = {
@@ -146,7 +149,26 @@ type MatchedOrder = {
   trackingNumber: string;
   parentConfirmationId: number | null;
   snap: Snap;
+  customerSnapshot: unknown;
+  depositAmount: unknown;
+  depositPaid: boolean | null;
+  depositApprovalStatus: string | null;
+  orderTotalDelta: unknown;
+  discountApprovalStatus: string | null;
+  settlementDepositOverride: number | null;
 };
+
+function temimaCollectNetOf(order: MatchedOrder) {
+  return temimaDisplayMoneyOf({
+    customerSnapshot: order.customerSnapshot,
+    depositAmount: order.depositAmount,
+    depositPaid: order.depositPaid,
+    depositApprovalStatus: order.depositApprovalStatus,
+    orderTotalDelta: order.orderTotalDelta,
+    discountApprovalStatus: order.discountApprovalStatus,
+    settlementDepositOverride: order.settlementDepositOverride,
+  }).net;
+}
 
 async function matchLocalOrders(rows: Array<{ trackingNumber: string; businessReference: string }>) {
   const prisma = getPrismaClient();
@@ -172,9 +194,17 @@ async function matchLocalOrders(rows: Array<{ trackingNumber: string; businessRe
       invoiceNumber: true,
       customerSnapshot: true,
       parentConfirmationId: true,
+      depositAmount: true,
+      depositPaid: true,
+      depositApprovalStatus: true,
+      orderTotalDelta: true,
+      discountApprovalStatus: true,
+      settlementDepositOverride: true,
     },
   });
   for (const row of found) {
+    const override =
+      row.settlementDepositOverride == null ? null : Number(row.settlementDepositOverride);
     const packed: MatchedOrder = {
       id: row.id,
       wooOrderNumber: row.wooOrderNumber,
@@ -182,6 +212,13 @@ async function matchLocalOrders(rows: Array<{ trackingNumber: string; businessRe
       trackingNumber: String(row.trackingNumber || "").trim(),
       parentConfirmationId: row.parentConfirmationId == null ? null : Number(row.parentConfirmationId),
       snap: snapshotOf(row.customerSnapshot),
+      customerSnapshot: row.customerSnapshot,
+      depositAmount: row.depositAmount,
+      depositPaid: row.depositPaid,
+      depositApprovalStatus: row.depositApprovalStatus,
+      orderTotalDelta: row.orderTotalDelta,
+      discountApprovalStatus: row.discountApprovalStatus,
+      settlementDepositOverride: override != null && Number.isFinite(override) ? override : null,
     };
     if (packed.trackingNumber) byTracking.set(packed.trackingNumber, packed);
     const digits = orderDigits(row.wooOrderNumber);
@@ -244,6 +281,7 @@ async function hydrateCapturedReturnRows(stored: StoredBostaReturn[]): Promise<M
       priority,
       source: row.source,
       origin: originFromCaptureSource(row.source),
+      collectNet: row.source === "temima" && local ? temimaCollectNetOf(local) : null,
       searchText: searchBlob([
         row.trackingNumber,
         row.businessReference,

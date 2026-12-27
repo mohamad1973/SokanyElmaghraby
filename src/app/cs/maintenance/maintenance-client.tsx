@@ -273,6 +273,7 @@ type BostaRow = {
   origin?: MaintenanceOrigin;
   deskTicket?: DeskTicketBadge | null;
   deskTickets?: DeskTicketBadge[];
+  collectNet?: number | null;
 };
 
 type CourierSection = {
@@ -378,6 +379,24 @@ function matchesQuery(searchText: string, raw: string) {
 
 function productText(product: LinkedProduct) {
   return [product.productName, product.productCode].filter(Boolean).join(" · ");
+}
+
+function collectNetOf(row: { collectNet?: number | null }) {
+  if (row.collectNet == null) return null;
+  const value = Number(row.collectNet);
+  return Number.isFinite(value) ? value : null;
+}
+
+function formatCollectNet(value: number | null) {
+  if (value == null) return "—";
+  return new Intl.NumberFormat("ar-EG", { maximumFractionDigits: 2 }).format(value);
+}
+
+function collectNetTotal(rows: Array<{ collectNet?: number | null }>) {
+  return rows.reduce((sum, row) => {
+    const value = collectNetOf(row);
+    return value == null ? sum : sum + value;
+  }, 0);
 }
 
 const SC_DEFECT_AR: Record<string, string> = {
@@ -1635,8 +1654,11 @@ export function MaintenanceClient({
     ),
   })).filter((group) => group.rows.length > 0);
   const maintenancePrintRows = bostaSearched.filter((row) => rowMatchesDestination(row, "maintenance"));
-  /** Handoff receipt: every return for the selected company/day (not destination-gated). */
-  const handoffPrintRows = bostaSearched;
+  /** Handoff receipt: Temima follows the inspect filters; other companies stay search/range only. */
+  const handoffPrintRows = tab === "temima" ? bostaRows : bostaSearched;
+  const showTemimaValue = tab === "temima";
+  const temimaCollectTotal = collectNetTotal(bostaRows);
+  const handoffCollectTotal = collectNetTotal(handoffPrintRows);
   function toPanelRows(rows: BostaRow[]): PanelRow[] {
     return rows.flatMap((row): PanelRow[] => {
       const origin: MaintenanceOrigin =
@@ -2026,6 +2048,11 @@ export function MaintenanceClient({
             </header>
             {tabError ? <p className="px-4 py-3 text-sm font-bold text-red-700">{tabError}</p> : null}
             {tabMissing ? <p className="px-4 py-3 text-sm font-bold text-[#14213D]/60">{tabMissing}</p> : null}
+            {showTemimaValue ? (
+              <p className="border-b border-black/10 px-4 py-2 text-sm font-extrabold text-[#14213D]">
+                عدد الصفوف: {bostaRows.length} · إجمالي القيمة: {formatCollectNet(temimaCollectTotal)}
+              </p>
+            ) : null}
             <div className="min-w-0 w-full overflow-x-auto">
               <table className="w-full min-w-[1100px] border-collapse text-right text-[11px] leading-normal">
                 <thead className="bg-[#F5F5F0] text-[10px] font-extrabold text-[#14213D]">
@@ -2038,6 +2065,9 @@ export function MaintenanceClient({
                     <th className="min-w-[9rem] border border-black/20 px-1.5 py-1">العميل</th>
                     <th className="min-w-[6.5rem] border border-black/20 px-1.5 py-1">الموبايل</th>
                     <th className="min-w-[12rem] border border-black/20 px-1.5 py-1">المنتج</th>
+                    {showTemimaValue ? (
+                      <th className="whitespace-nowrap border border-black/20 px-1.5 py-1">القيمة</th>
+                    ) : null}
                     <th className="min-w-[5.5rem] border border-black/20 px-1.5 py-1">
                       <button type="button" onClick={() => setGrouped((value) => !value)} className="font-extrabold">
                         التصنيف{grouped ? " (مجمّع)" : ""}
@@ -2138,6 +2168,11 @@ export function MaintenanceClient({
                             </button>
                           </div>
                         </td>
+                        {showTemimaValue ? (
+                          <td className="border border-black/20 px-1.5 py-1 text-center font-extrabold tabular-nums whitespace-nowrap">
+                            {formatCollectNet(collectNetOf(row))}
+                          </td>
+                        ) : null}
                         <td className="border border-black/20 px-1.5 py-1 align-top [overflow-wrap:anywhere] [word-break:normal]">
                           {row.statusLabel}
                         </td>
@@ -2173,12 +2208,28 @@ export function MaintenanceClient({
                     ))
                   ) : (
                     <tr>
-                      <td colSpan={14} className="border border-black/20 px-3 py-6 text-center font-bold text-[#14213D]/60">
+                      <td colSpan={showTemimaValue ? 15 : 14} className="border border-black/20 px-3 py-6 text-center font-bold text-[#14213D]/60">
                         {loading ? "جارٍ التحميل…" : tabMissing || EMPTY_INSPECT[tab]}
                       </td>
                     </tr>
                   )}
                 </tbody>
+                {showTemimaValue && bostaRows.length ? (
+                  <tfoot>
+                    <tr>
+                      <td
+                        colSpan={8}
+                        className="border border-black/20 px-1.5 py-1 text-left font-extrabold"
+                      >
+                        الإجمالي
+                      </td>
+                      <td className="border border-black/20 px-1.5 py-1 text-center font-extrabold tabular-nums">
+                        {formatCollectNet(temimaCollectTotal)}
+                      </td>
+                      <td colSpan={6} className="border border-black/20 px-1.5 py-1" />
+                    </tr>
+                  </tfoot>
+                ) : null}
               </table>
             </div>
           </>
@@ -2415,14 +2466,16 @@ export function MaintenanceClient({
           <h1 className="text-center text-lg font-extrabold">شيت استلام مرتجعات · {TAB_PRINT[tab]}</h1>
           <p className="mb-3 text-center text-sm font-bold">
             {from} — {to} · عدد الأوردرات: {handoffPrintRows.length}
+            {showTemimaValue ? ` · إجمالي القيمة: ${formatCollectNet(handoffCollectTotal)}` : ""}
           </p>
           <table className="print-handoff-table w-full border-collapse text-right text-[12px] leading-normal">
             <colgroup>
               <col style={{ width: "4%" }} />
-              <col style={{ width: "16%" }} />
-              <col style={{ width: "22%" }} />
+              <col style={{ width: showTemimaValue ? "14%" : "16%" }} />
+              <col style={{ width: showTemimaValue ? "18%" : "22%" }} />
               <col style={{ width: "14%" }} />
-              <col style={{ width: "38%" }} />
+              <col style={{ width: showTemimaValue ? "32%" : "38%" }} />
+              {showTemimaValue ? <col style={{ width: "10%" }} /> : null}
               <col style={{ width: "6%" }} />
             </colgroup>
             <thead>
@@ -2432,6 +2485,7 @@ export function MaintenanceClient({
                 <th className="border border-black px-2 py-1.5">اسم العميل</th>
                 <th className="border border-black px-2 py-1.5">موبايل العميل</th>
                 <th className="border border-black px-2 py-1.5">المنتجات</th>
+                {showTemimaValue ? <th className="border border-black px-2 py-1.5">القيمة</th> : null}
                 <th className="border border-black px-2 py-1.5">أولوية</th>
               </tr>
             </thead>
@@ -2449,12 +2503,30 @@ export function MaintenanceClient({
                   <td className="border border-black px-2 py-1.5 print-handoff-product">
                     {productsLabel(item.linkedProducts || [], item.orderProduct || item.product || "")}
                   </td>
+                  {showTemimaValue ? (
+                    <td className="border border-black px-2 py-1.5 text-center font-extrabold whitespace-nowrap">
+                      {formatCollectNet(collectNetOf(item))}
+                    </td>
+                  ) : null}
                   <td className="border border-black px-2 py-1.5 text-center font-extrabold">
                     {rowHasPriority(item) ? "✓" : ""}
                   </td>
                 </tr>
               ))}
             </tbody>
+            {showTemimaValue ? (
+              <tfoot>
+                <tr>
+                  <td colSpan={5} className="border border-black px-2 py-1.5 text-left font-extrabold">
+                    الإجمالي
+                  </td>
+                  <td className="border border-black px-2 py-1.5 text-center font-extrabold">
+                    {formatCollectNet(handoffCollectTotal)}
+                  </td>
+                  <td className="border border-black px-2 py-1.5" />
+                </tr>
+              </tfoot>
+            ) : null}
           </table>
           <p className="mt-8 text-sm font-extrabold">
             استلام مسئول الصيانة: ........................ &nbsp;&nbsp; مندوب الشحن: ........................
