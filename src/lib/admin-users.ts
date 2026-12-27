@@ -7,6 +7,11 @@ import {
   normalizeEgyptianPhone,
   parseWooCommerceErrorMessage,
 } from "@/lib/customer-account";
+import {
+  getKnownStoreCustomerPasswords,
+  getKnownStoreCustomerPasswordsByPhone,
+  rememberStoreCustomerPassword,
+} from "@/lib/customer-password-vault";
 import { getPrismaClient, isDatabaseConfigured } from "@/lib/db";
 import { GB_APPROVAL_STATUS, GB_ROLES } from "@/lib/group-buy/constants";
 
@@ -115,6 +120,11 @@ export async function listGbUsersForAdmin() {
     // Store emails are optional on the GB list; password reset still looks up by phone.
   }
 
+  const phones = users
+    .map((user) => normalizeEgyptianPhone(user.phone || ""))
+    .filter((phone) => /^01\d{9}$/.test(phone));
+  const knownByPhone = await getKnownStoreCustomerPasswordsByPhone(phones);
+
   return {
     ok: true as const,
     users: users.map((user) => {
@@ -126,6 +136,7 @@ export async function listGbUsersForAdmin() {
         phone: user.phone,
         email: user.email,
         storeEmail: (/^01\d{9}$/.test(phone) && storeEmailByPhone.get(phone)) || null,
+        knownPassword: (/^01\d{9}$/.test(phone) && knownByPhone.get(phone)) || null,
         disabled: user.disabled,
         createdAt: user.createdAt.toISOString(),
         vendorStatus: user.vendorProfile?.status ?? null,
@@ -134,6 +145,14 @@ export async function listGbUsersForAdmin() {
       };
     }),
   };
+}
+
+async function withKnownCustomerPasswords<T extends { id: number }>(customers: T[]) {
+  const known = await getKnownStoreCustomerPasswords(customers.map((customer) => customer.id));
+  return customers.map((customer) => ({
+    ...customer,
+    knownPassword: known.get(customer.id) || null,
+  }));
 }
 
 function mapAdminCustomer(customer: WooCustomer) {
@@ -157,7 +176,7 @@ export async function listWooCustomersForAdmin(page = 1, search = "") {
         return { ok: true as const, customers: [] as const };
       }
       const customer = await wooCustomersFetch<WooCustomer>(`customers/${found.customerId}`);
-      return { ok: true as const, customers: [mapAdminCustomer(customer)] };
+      return { ok: true as const, customers: await withKnownCustomerPasswords([mapAdminCustomer(customer)]) };
     }
 
     const params = new URLSearchParams({
@@ -174,7 +193,7 @@ export async function listWooCustomersForAdmin(page = 1, search = "") {
     const customers = await wooCustomersFetch<WooCustomer[]>(`customers?${params.toString()}`);
     return {
       ok: true as const,
-      customers: customers.map(mapAdminCustomer),
+      customers: await withKnownCustomerPasswords(customers.map(mapAdminCustomer)),
     };
   } catch (error) {
     return {
@@ -293,9 +312,15 @@ export async function updateWooCustomerPassword(id: number, password: string) {
   if (err) return { ok: false as const, message: err };
 
   try {
-    await wooCustomersFetch(`customers/${id}`, {
+    const updated = await wooCustomersFetch<WooCustomer>(`customers/${id}`, {
       method: "PUT",
       body: JSON.stringify({ password }),
+    });
+    await rememberStoreCustomerPassword({
+      customerId: id,
+      password,
+      phone: updated.billing?.phone || updated.shipping?.phone || "",
+      email: updated.email,
     });
     return { ok: true as const };
   } catch (error) {

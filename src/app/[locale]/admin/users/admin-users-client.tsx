@@ -2,6 +2,8 @@
 
 import { useCallback, useEffect, useState } from "react";
 
+import { buildWhatsAppUrl } from "@/lib/whatsapp-link";
+
 type Tab = "gb" | "customers" | "drivers" | "staff";
 
 type StaffRow = {
@@ -19,6 +21,7 @@ type GbRow = {
   phone: string | null;
   email: string | null;
   storeEmail?: string | null;
+  knownPassword?: string | null;
   disabled: boolean;
   createdAt: string;
   vendorStatus: string | null;
@@ -33,6 +36,7 @@ type CustomerRow = {
   name: string;
   phone: string;
   role: string;
+  knownPassword?: string | null;
 };
 
 type DriverRow = {
@@ -53,6 +57,69 @@ const roleLabel: Record<string, string> = {
   editor: "محرر ووردبريس",
 };
 
+function KnownPasswordView({
+  password,
+  phone,
+}: {
+  password?: string | null;
+  phone?: string | null;
+}) {
+  const [visible, setVisible] = useState(false);
+  const [copied, setCopied] = useState(false);
+
+  if (!password) {
+    return (
+      <p className="text-xs text-zinc-500">
+        الباسورد غير محفوظ — الحساب قبل الميزة أو اتغيّر من ووكومرس مباشرة.
+      </p>
+    );
+  }
+
+  const whatsappHref = phone
+    ? buildWhatsAppUrl(phone, `كلمة مرور حسابك في توليانو: ${password}`)
+    : "";
+
+  return (
+    <div className="flex flex-wrap items-center gap-2 text-xs">
+      <span className="text-zinc-600">الباسورد الحالي:</span>
+      <code className="rounded bg-zinc-100 px-2 py-1" dir="ltr">
+        {visible ? password : "••••••••"}
+      </code>
+      <button
+        type="button"
+        className="rounded border border-black/15 px-2 py-1"
+        onClick={() => setVisible((value) => !value)}
+      >
+        {visible ? "إخفاء" : "إظهار"}
+      </button>
+      <button
+        type="button"
+        className="rounded border border-black/15 px-2 py-1"
+        onClick={async () => {
+          try {
+            await navigator.clipboard.writeText(password);
+            setCopied(true);
+          } catch {
+            setCopied(false);
+          }
+        }}
+      >
+        {copied ? "تم النسخ" : "نسخ"}
+      </button>
+      {whatsappHref ? (
+        <a
+          href={whatsappHref}
+          target="_blank"
+          rel="noreferrer"
+          className="rounded border border-emerald-600 px-2 py-1 text-emerald-800"
+        >
+          واتساب
+        </a>
+      ) : null}
+    </div>
+  );
+}
+
 function PasswordBox({
   onSave,
   busy,
@@ -66,33 +133,36 @@ function PasswordBox({
   const [msg, setMsg] = useState("");
 
   return (
-    <div className="flex flex-wrap items-center gap-2">
-      <input
-        type="password"
-        value={password}
-        onChange={(e) => setPassword(e.target.value)}
-        placeholder="كلمة مرور جديدة"
-        className="rounded border border-black/15 px-2 py-1 text-sm"
-        dir="ltr"
-      />
-      <button
-        type="button"
-        disabled={busy || password.length < minLength}
-        onClick={async () => {
-          setMsg("");
-          try {
-            await onSave(password);
-            setPassword("");
-            setMsg("تم الحفظ");
-          } catch (error) {
-            setMsg(error instanceof Error ? error.message : "فشل");
-          }
-        }}
-        className="rounded bg-[#1d2327] px-3 py-1 text-xs font-bold text-white disabled:opacity-40"
-      >
-        تعيين / ريسيت
-      </button>
-      {msg ? <span className="text-xs text-zinc-600">{msg}</span> : null}
+    <div className="space-y-1">
+      <div className="flex flex-wrap items-center gap-2">
+        <input
+          type="password"
+          value={password}
+          onChange={(e) => setPassword(e.target.value)}
+          placeholder="كلمة مرور جديدة"
+          className="rounded border border-black/15 px-2 py-1 text-sm"
+          dir="ltr"
+        />
+        <button
+          type="button"
+          disabled={busy || password.length < minLength}
+          onClick={async () => {
+            setMsg("");
+            try {
+              await onSave(password);
+              setPassword("");
+              setMsg("تم حفظ الباسورد الجديد");
+            } catch (error) {
+              setMsg(error instanceof Error ? error.message : "فشل");
+            }
+          }}
+          className="rounded bg-[#1d2327] px-3 py-1 text-xs font-bold text-white disabled:opacity-40"
+        >
+          حفظ باسورد جديد
+        </button>
+        {msg ? <span className="text-xs text-zinc-600">{msg}</span> : null}
+      </div>
+      <p className="text-[11px] text-zinc-500">تعيين أو ريسيت هنا نفس الفعل: حفظ باسورد جديد بدل القديم.</p>
     </div>
   );
 }
@@ -276,6 +346,10 @@ export function AdminUsersClient() {
         <p className="mt-2 text-sm text-zinc-600">
           عرض النوع، تعطيل/موافقة الفيندور، وتعيين أو إعادة تعيين كلمة المرور. بدون أي علاقة بخدمة العملاء.
         </p>
+        <p className="mt-2 text-xs leading-6 text-zinc-500">
+          حفظ باسورد جديد يستبدل القديم سواء الحساب جديد أو صاحبه نسيه. التعطيل يقفل الدخول والحساب يفضل موجود ويتفعّل تاني.
+          الحذف يمسح الحساب نهائيًا ومش بيرجع. باسورد العملاء الجدد أو اللي اتغيّر بعد التفعيل يظهر هنا؛ الحسابات القديمة من غير نسخة محفوظة.
+        </p>
       </div>
 
       <div className="flex flex-wrap gap-2">
@@ -358,6 +432,9 @@ export function AdminUsersClient() {
                 ) : null}
               </div>
               <div className="space-y-2">
+                {user.role === "BUYER" || user.storeEmail ? (
+                  <KnownPasswordView password={user.knownPassword} phone={user.phone} />
+                ) : null}
                 <PasswordBox
                   busy={busy}
                   onSave={async (password) => {
@@ -372,6 +449,7 @@ export function AdminUsersClient() {
                   >
                     {user.disabled ? "تفعيل" : "تعطيل"}
                   </button>
+                  <span className="self-center text-[11px] text-zinc-500">التعطيل يقفل الدخول من غير مسح الحساب</span>
                   {user.vendorStatus ? (
                     <>
                       <button
@@ -438,6 +516,7 @@ export function AdminUsersClient() {
                 ) : null}
               </div>
               <div className="space-y-2">
+                <KnownPasswordView password={customer.knownPassword} phone={customer.phone} />
                 <PasswordBox
                   busy={busy}
                   onSave={async (password) => {
@@ -489,6 +568,7 @@ export function AdminUsersClient() {
                 >
                   {driver.isActive ? "تعطيل" : "تفعيل"}
                 </button>
+                <p className="text-[11px] text-zinc-500">التعطيل يوقف المندوب والحساب يفضل موجود. الحذف يمسحه نهائيًا.</p>
                 <button
                   type="button"
                   className="rounded border border-red-600 bg-red-50 px-2 py-1 text-xs font-bold text-red-800"

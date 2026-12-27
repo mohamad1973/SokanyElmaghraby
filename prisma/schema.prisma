@@ -1064,6 +1064,18 @@ model StoreAdminCredential {
   updatedAt    DateTime @updatedAt
 }
 
+/// Admin-only encrypted copy of a store customer password set after this feature shipped.
+model StoreCustomerPasswordVault {
+  wooCustomerId     Int      @id
+  phone             String?  @db.VarChar(32)
+  email             String?  @db.VarChar(191)
+  passwordEncrypted String   @db.Text
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  @@index([phone])
+}
+
 model AdminMediaAsset {
   id        Int      @id @default(autoincrement())
   filename  String   @db.VarChar(255)

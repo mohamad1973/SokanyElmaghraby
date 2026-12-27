@@ -9,6 +9,7 @@ import { mapOrder, type AdminOrder } from "./orders";
 const siteUrl = process.env.WOOCOMMERCE_STORE_URL || "https://sokany-eg.com";
 const consumerKey = process.env.WOOCOMMERCE_CONSUMER_KEY;
 const consumerSecret = process.env.WOOCOMMERCE_CONSUMER_SECRET;
+import { rememberStoreCustomerPassword } from "@/lib/customer-password-vault";
 import { getNextAuthSecret } from "@/lib/runtime-security";
 
 const sessionSecret = getNextAuthSecret();
@@ -338,6 +339,13 @@ export async function createCustomerAccount(input: {
     throw new Error("تعذر إنشاء حساب العميل في ووردبريس.");
   }
 
+  await rememberStoreCustomerPassword({
+    customerId: customer.id,
+    password: input.password,
+    phone: customer.billing?.phone || phone,
+    email: customer.email,
+  });
+
   return {
     customerId: customer.id,
     email: customer.email,
@@ -419,7 +427,15 @@ export async function setCustomerPasswordById(customerId: number, password: stri
     throw new Error("تعذر تعيين كلمة المرور.");
   }
 
-  return mapWooCustomerToSession(updated);
+  const session = mapWooCustomerToSession(updated);
+  await rememberStoreCustomerPassword({
+    customerId: session.customerId,
+    password,
+    phone: session.phone,
+    email: session.email,
+  });
+
+  return session;
 }
 
 export async function findCustomerByEmail(email: string) {
@@ -543,6 +559,15 @@ export async function changeCustomerPassword(input: {
 }) {
   const { changePasswordWithCurrent } = await import("./whatsapp-otp");
   await changePasswordWithCurrent(input.email, input.currentPassword, input.newPassword);
+  const customer = await findCustomerByEmail(input.email).catch(() => null);
+  if (customer) {
+    await rememberStoreCustomerPassword({
+      customerId: customer.customerId,
+      password: input.newPassword,
+      phone: customer.phone,
+      email: customer.email,
+    });
+  }
 }
 
 export async function resetCustomerPasswordWithOtp(input: {
@@ -553,6 +578,15 @@ export async function resetCustomerPasswordWithOtp(input: {
   const { verifyOtp, resetPasswordWithOtp } = await import("./whatsapp-otp");
   const verified = await verifyOtp(input.phone, input.otp, "reset_password");
   await resetPasswordWithOtp(verified.phone, verified.token, input.newPassword);
+  const customer = await findCustomerByPhone(verified.phone).catch(() => null);
+  if (customer) {
+    await rememberStoreCustomerPassword({
+      customerId: customer.customerId,
+      password: input.newPassword,
+      phone: customer.phone || verified.phone,
+      email: customer.email,
+    });
+  }
 }
 
 export async function getCustomerOrders(customerId: number) {
