@@ -38,6 +38,15 @@ export type TemimaMonthDayRow = {
   delivered: number;
   refused: number;
   pending: number;
+  /** Display-only details of returns recorded on this day. */
+  receivedReturns: TemimaMonthReturnDetail[];
+};
+
+export type TemimaMonthReturnDetail = {
+  confirmationId: number | null;
+  wooOrderNumber: string;
+  amount: number;
+  note: string;
 };
 
 export type TemimaMonthPeriod = {
@@ -179,6 +188,7 @@ function emptyDay(ymd: string): TemimaMonthDayRow {
     delivered: 0,
     refused: 0,
     pending: 0,
+    receivedReturns: [],
   };
 }
 
@@ -254,18 +264,38 @@ export async function loadTemimaBalanceMonth(monthInput?: string): Promise<Temim
           kind: string;
           amount: unknown;
           confirmationId: number | null;
+          wooOrderNumber: string | null;
+          note: string | null;
           sheetDay: string | null;
           method: string | null;
           paidAt: Date | string | null;
           createdAt: Date | string;
         }>
       >(
-        `SELECT weekId, kind, amount, confirmationId, sheetDay, method, paidAt, createdAt
+        `SELECT weekId, kind, amount, confirmationId, wooOrderNumber, note, sheetDay, method, paidAt, createdAt
          FROM CsTemimaBalanceMovement
          WHERE weekId IN (${weekIds.map(() => "?").join(",")})`,
         ...weekIds,
       )
     : [];
+
+  const missingReturnNumbers = [
+    ...new Set(
+      movements
+        .filter((move) => move.kind === "return" && move.confirmationId && !move.wooOrderNumber)
+        .map((move) => Number(move.confirmationId)),
+    ),
+  ];
+  const returnOrderNumbers = new Map<number, string>();
+  if (missingReturnNumbers.length) {
+    const linkedOrders = await prisma.csOrderConfirmation.findMany({
+      where: { id: { in: missingReturnNumbers } },
+      select: { id: true, wooOrderNumber: true },
+    });
+    for (const order of linkedOrders) {
+      returnOrderNumbers.set(order.id, String(order.wooOrderNumber || ""));
+    }
+  }
 
   const dayMap = new Map<string, TemimaMonthDayRow>();
   for (const ymd of eachCairoYmdInclusive(bounds.from, bounds.to)) dayMap.set(ymd, emptyDay(ymd));
@@ -297,6 +327,24 @@ export async function loadTemimaBalanceMonth(monthInput?: string): Promise<Temim
       if (!row) continue;
       row.returned = money(row.returned + amount);
       row.returnCount += 1;
+      const confirmationId = move.confirmationId ? Number(move.confirmationId) : null;
+      const details = row.receivedReturns;
+      const existing = confirmationId
+        ? details.find((detail) => detail.confirmationId === confirmationId)
+        : undefined;
+      if (existing) {
+        existing.amount = money(existing.amount + amount);
+        if (move.note) existing.note = String(move.note);
+      } else {
+        details.push({
+          confirmationId,
+          wooOrderNumber:
+            String(move.wooOrderNumber || "") ||
+            (confirmationId ? returnOrderNumbers.get(confirmationId) || "" : ""),
+          amount,
+          note: String(move.note || ""),
+        });
+      }
     }
   }
 

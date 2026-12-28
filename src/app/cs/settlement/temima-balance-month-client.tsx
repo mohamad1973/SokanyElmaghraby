@@ -1,10 +1,19 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 
 import { cairoTodayYmd } from "@/lib/cs/order-window";
 
+type ReturnDetail = {
+  confirmationId: number | null;
+  wooOrderNumber: string;
+  amount: number;
+  note: string;
+};
+
 type DayRow = {
+  receivedReturns?: ReturnDetail[];
   ymd: string;
   weekday: string;
   issued: number;
@@ -136,13 +145,99 @@ function BarChart({ days }: { days: DayRow[] }) {
   );
 }
 
+function ReceivedReturnsDialog({ day, onClose }: { day: DayRow; onClose: () => void }) {
+  const dialogRef = useRef<HTMLDialogElement>(null);
+  const details = day.receivedReturns || [];
+  const total = details.reduce((sum, detail) => sum + Number(detail.amount || 0), 0);
+
+  useEffect(() => {
+    const dialog = dialogRef.current;
+    if (dialog && !dialog.open) dialog.showModal();
+    return () => {
+      if (dialog?.open) dialog.close();
+    };
+  }, []);
+
+  return createPortal(
+    <dialog
+      ref={dialogRef}
+      dir="rtl"
+      aria-labelledby="received-returns-title"
+      onCancel={(event) => {
+        event.preventDefault();
+        onClose();
+      }}
+      onClick={(event) => {
+        if (event.target === event.currentTarget) onClose();
+      }}
+      className="fixed inset-0 m-0 hidden h-full max-h-none w-full max-w-none items-center justify-center bg-transparent p-4 text-[#14213D] backdrop:bg-black/50 open:flex print:hidden"
+    >
+      <div className="flex max-h-[85vh] w-full max-w-lg flex-col rounded-2xl bg-white p-4 shadow-xl">
+        <div className="mb-3 flex items-start justify-between gap-3">
+          <div>
+            <h3 id="received-returns-title" className="text-lg font-extrabold">
+              مرتجعات سيد — {day.weekday} <bdi dir="ltr">{day.ymd}</bdi>
+            </h3>
+            <p className="mt-1 text-xs font-bold text-[#14213D]/70">
+              عدد المرتجعات: {egp(details.length)} · حسب يوم تسجيل المرتجع
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            className="rounded-lg bg-[#F5F5F0] px-3 py-1.5 text-sm font-extrabold"
+          >
+            إغلاق
+          </button>
+        </div>
+        <div className="overflow-auto">
+          <table className="w-full border-collapse text-sm font-bold">
+            <thead>
+              <tr className="bg-[#F5F5F0]">
+                <th className="border border-black/10 px-3 py-2 text-right">رقم الأوردر</th>
+                <th className="border border-black/10 px-3 py-2 text-right">قيمة المرتجع</th>
+              </tr>
+            </thead>
+            <tbody>
+              {details.map((detail, index) => (
+                <tr key={`${detail.confirmationId || "manual"}-${index}`}>
+                  <td className="border border-black/10 px-3 py-2">
+                    {detail.wooOrderNumber ? (
+                      <span dir="ltr">#{detail.wooOrderNumber}</span>
+                    ) : (
+                      <span>{detail.confirmationId ? "رقم الأوردر غير متاح" : "مرتجع يدوي بدون رقم أوردر"}</span>
+                    )}
+                    {detail.note.includes("جزئي") ? (
+                      <span className="mr-2 text-xs text-[#B45309]">مرتجع جزئي</span>
+                    ) : null}
+                  </td>
+                  <td className="border border-black/10 px-3 py-2">{egp(detail.amount)} ج.م</td>
+                </tr>
+              ))}
+            </tbody>
+            <tfoot>
+              <tr className="bg-[#F5F5F0]">
+                <th className="border border-black/10 px-3 py-2 text-right">الإجمالي</th>
+                <td className="border border-black/10 px-3 py-2">{egp(total)} ج.م</td>
+              </tr>
+            </tfoot>
+          </table>
+        </div>
+      </div>
+    </dialog>,
+    document.body,
+  );
+}
+
 export function TemimaBalanceMonthClient() {
   const [month, setMonth] = useState(() => cairoTodayYmd().slice(0, 7));
   const [data, setData] = useState<Statement | null>(null);
   const [loading, setLoading] = useState(true);
   const [message, setMessage] = useState("");
+  const [selectedReturnDay, setSelectedReturnDay] = useState<DayRow | null>(null);
 
   const load = useCallback(async (nextMonth: string) => {
+    setSelectedReturnDay(null);
     setLoading(true);
     setMessage("");
     try {
@@ -280,7 +375,7 @@ export function TemimaBalanceMonthClient() {
                 <table className="min-w-full border-collapse text-xs font-bold text-[#14213D]">
                   <thead>
                     <tr className="bg-[#F5F5F0]">
-                      {["اليوم", "صادر", "ديبوزت", "خصم معتمد", "صافي", "سداد", "مرتجع", "شيت", "تم بنجاح", "إلغاءات سيد", "لم يحسم"].map((head) => (
+                      {["اليوم", "صادر", "ديبوزت", "خصم معتمد", "صافي", "سداد", "مرتجع", "شيت", "تم بنجاح", "إلغاءات سيد", "مرتجعات سيد", "لم يحسم"].map((head) => (
                         <th key={head} className="border border-black/10 px-2 py-2 text-right">
                           {head}
                         </th>
@@ -302,6 +397,21 @@ export function TemimaBalanceMonthClient() {
                         <td className="border border-black/10 px-2 py-1.5">{day.sheetCount}</td>
                         <td className="border border-black/10 px-2 py-1.5">{day.delivered}</td>
                         <td className="border border-black/10 px-2 py-1.5">{day.refused}</td>
+                        <td className="border border-black/10 px-2 py-1.5">
+                          {(day.receivedReturns?.length || 0) > 0 ? (
+                            <button
+                              type="button"
+                              onClick={() => setSelectedReturnDay(day)}
+                              aria-haspopup="dialog"
+                              aria-label={`عرض مرتجعات سيد يوم ${day.ymd}: ${day.receivedReturns!.length}`}
+                              className="cursor-pointer font-extrabold text-[#0D9488] underline underline-offset-2 print:text-[#14213D] print:no-underline"
+                            >
+                              {day.receivedReturns!.length}
+                            </button>
+                          ) : (
+                            0
+                          )}
+                        </td>
                         <td className="border border-black/10 px-2 py-1.5">{day.pending}</td>
                       </tr>
                     ))}
@@ -309,6 +419,7 @@ export function TemimaBalanceMonthClient() {
                 </table>
                 <p className="mt-2 text-[11px] font-bold text-[#14213D]/60">
                   صافي = صادر − ديبوزت − خصم معتمد · قيمة شيت اليوم = مجموع الصافي (مش مجموع الصادر).
+                  {" "}· مرتجعات سيد = عدد المرتجعات المسجّلة في يوم الاستلام، واضغط على العدد لعرض الأوردرات.
                 </p>
               </div>
             </section>
@@ -414,6 +525,9 @@ export function TemimaBalanceMonthClient() {
             </p>
           </section>
         </div>
+      ) : null}
+      {selectedReturnDay ? (
+        <ReceivedReturnsDialog day={selectedReturnDay} onClose={() => setSelectedReturnDay(null)} />
       ) : null}
     </div>
   );
