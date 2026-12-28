@@ -60,6 +60,7 @@ type ReturnMove = {
   note: string;
   createdAt: string | null;
   automatic?: boolean;
+  receiptDay?: string;
 };
 
 type Cancellation = {
@@ -379,11 +380,11 @@ export function TemimaBalanceClient() {
         </section>
 
         <section className="rounded-2xl bg-white p-4 shadow ring-1 ring-[#14213D]/10">
-          <h2 className="text-sm font-extrabold text-[#14213D]">{week && week.sundayYmd < "2026-12-01" ? "مرتجعات مسجّلة سابقاً" : "مرتجعات استلمتها الصيانة"} ({returnMoves.length})</h2>
+          <h2 className="text-sm font-extrabold text-[#14213D]">{week && week.sundayYmd < "2026-12-01" && !returnMoves.some((row) => row.automatic) ? "مرتجعات مسجّلة سابقاً" : "مرتجعات استلمتها الصيانة"} ({returnMoves.length})</h2>
           <p className="mt-1 text-xs font-bold text-[#14213D]/60">
             {week && week.sundayYmd < "2026-12-01"
-              ? "مرتجعات محفوظة من الفترات السابقة، وتنقص من الرصيد."
-              : "تُسجَّل تلقائياً بتاريخ استلام الصيانة، وتنقص من الرصيد."}{" "}
+              ? "مرتجعات هذه الفترة، وتنقص من الرصيد. المرتجع المستلم في شهر لاحق يُخصم من يوم خروج الأوردر في شيت سيد."
+              : "تُسجَّل تلقائياً عند استلام الصيانة، وتنقص من الرصيد. إذا استُلم المرتجع في شهر آخر، يُخصم من يوم خروج الأوردر في شيت سيد."}{" "}
             <Link href="/cs/maintenance" className="underline">فتح الصيانة</Link>
           </p>
           <ul className="mt-4 max-h-96 space-y-1 overflow-y-auto text-xs font-bold text-[#14213D]">
@@ -399,6 +400,9 @@ export function TemimaBalanceClient() {
                     )
                   ) : null}
                   {row.note ? ` · ${row.note}` : ""}
+                  {row.receiptDay ? (
+                    <> · استلمته الصيانة يوم <bdi dir="ltr">{row.receiptDay}</bdi></>
+                  ) : null}
                 </span>
                 {canDelete && !row.automatic ? (
                   <button

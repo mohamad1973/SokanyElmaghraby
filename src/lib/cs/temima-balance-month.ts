@@ -47,6 +47,7 @@ export type TemimaMonthReturnDetail = {
   wooOrderNumber: string;
   amount: number;
   note: string;
+  receiptDay?: string;
 };
 
 export type TemimaMonthPeriod = {
@@ -266,15 +267,18 @@ export async function loadTemimaBalanceMonth(monthInput?: string): Promise<Temim
           confirmationId: number | null;
           wooOrderNumber: string | null;
           note: string | null;
+          receiptDay: string | null;
           sheetDay: string | null;
           method: string | null;
           paidAt: Date | string | null;
           createdAt: Date | string;
         }>
       >(
-        `SELECT weekId, kind, amount, confirmationId, wooOrderNumber, note, sheetDay, method, paidAt, createdAt
-         FROM CsTemimaBalanceMovement
-         WHERE weekId IN (${weekIds.map(() => "?").join(",")})`,
+        `SELECT m.weekId, m.kind, m.amount, m.confirmationId, m.wooOrderNumber, m.note,
+                m.sheetDay, m.method, m.paidAt, m.createdAt, r.receiptDay
+         FROM CsTemimaBalanceMovement m
+         LEFT JOIN CsTemimaReturnReceipt r ON r.movementId = m.id
+         WHERE m.weekId IN (${weekIds.map(() => "?").join(",")})`,
         ...weekIds,
       )
     : [];
@@ -328,6 +332,11 @@ export async function loadTemimaBalanceMonth(monthInput?: string): Promise<Temim
       row.returned = money(row.returned + amount);
       row.returnCount += 1;
       const confirmationId = move.confirmationId ? Number(move.confirmationId) : null;
+      const receiptDay =
+        move.method === TEMIMA_AUTO_RETURN_METHOD
+          ? String(move.receiptDay || move.sheetDay || "").slice(0, 10)
+          : "";
+      const movedReceipt = receiptDay && receiptDay !== day ? receiptDay : "";
       const details = row.receivedReturns;
       const existing = confirmationId
         ? details.find((detail) => detail.confirmationId === confirmationId)
@@ -335,6 +344,7 @@ export async function loadTemimaBalanceMonth(monthInput?: string): Promise<Temim
       if (existing) {
         existing.amount = money(existing.amount + amount);
         if (move.note) existing.note = String(move.note);
+        if (movedReceipt) existing.receiptDay = movedReceipt;
       } else {
         details.push({
           confirmationId,
@@ -343,6 +353,7 @@ export async function loadTemimaBalanceMonth(monthInput?: string): Promise<Temim
             (confirmationId ? returnOrderNumbers.get(confirmationId) || "" : ""),
           amount,
           note: String(move.note || ""),
+          ...(movedReceipt ? { receiptDay: movedReceipt } : {}),
         });
       }
     }

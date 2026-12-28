@@ -1269,10 +1269,14 @@ export async function loadTemimaBalanceWeek(weekStartInput?: string) {
       refText: string | null;
       note: string | null;
       createdAt: Date | string;
+      receiptDay: string | null;
     }>
   >(
-    `SELECT id, kind, amount, confirmationId, wooOrderNumber, sheetDay, method, paidAt, refText, note, createdAt
-     FROM CsTemimaBalanceMovement WHERE weekId = ? ORDER BY id DESC`,
+    `SELECT m.id, m.kind, m.amount, m.confirmationId, m.wooOrderNumber, m.sheetDay, m.method,
+            m.paidAt, m.refText, m.note, m.createdAt, r.receiptDay
+     FROM CsTemimaBalanceMovement m
+     LEFT JOIN CsTemimaReturnReceipt r ON r.movementId = m.id
+     WHERE m.weekId = ? ORDER BY m.id DESC`,
     week.weekId,
   );
 
@@ -1387,6 +1391,12 @@ export async function loadTemimaBalanceWeek(weekStartInput?: string) {
       note: m.note || "",
       createdAt: iso(m.createdAt),
       automatic: m.method === TEMIMA_AUTO_RETURN_METHOD,
+      receiptDay:
+        m.method === TEMIMA_AUTO_RETURN_METHOD &&
+        m.receiptDay &&
+        ymdText(m.receiptDay) !== ymdText(m.sheetDay)
+          ? ymdText(m.receiptDay)
+          : "",
     })),
     cancellations,
     sync: syncResult,

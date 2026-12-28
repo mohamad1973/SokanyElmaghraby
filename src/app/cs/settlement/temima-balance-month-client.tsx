@@ -10,6 +10,7 @@ type ReturnDetail = {
   wooOrderNumber: string;
   amount: number;
   note: string;
+  receiptDay?: string;
 };
 
 type DayRow = {
@@ -209,6 +210,11 @@ function ReceivedReturnsDialog({ day, onClose }: { day: DayRow; onClose: () => v
                     )}
                     {detail.note.includes("جزئي") ? (
                       <span className="mr-2 text-xs text-[#B45309]">مرتجع جزئي</span>
+                    ) : null}
+                    {detail.receiptDay ? (
+                      <span className="mt-1 block text-xs text-[#14213D]/70">
+                        استلمته الصيانة يوم <bdi dir="ltr">{detail.receiptDay}</bdi>
+                      </span>
                     ) : null}
                   </td>
                   <td className="border border-black/10 px-3 py-2">{egp(detail.amount)} ج.م</td>
@@ -419,7 +425,7 @@ export function TemimaBalanceMonthClient() {
                 </table>
                 <p className="mt-2 text-[11px] font-bold text-[#14213D]/60">
                   صافي = صادر − ديبوزت − خصم معتمد · قيمة شيت اليوم = مجموع الصافي (مش مجموع الصادر).
-                  {" "}· مرتجعات سيد = عدد المرتجعات المسجّلة في يوم الاستلام، واضغط على العدد لعرض الأوردرات.
+                  {" "}· مرتجعات سيد = مرتجعات أوردرات شيت هذا الشهر. تُعرض في يوم الاستلام إذا كان في نفس الشهر، وإلا في يوم خروج الأوردر. اضغط على العدد لعرض الأوردرات.
                 </p>
               </div>
             </section>
@@ -521,7 +527,7 @@ export function TemimaBalanceMonthClient() {
               </div>
             ) : null}
             <p className="text-xs font-bold text-[#14213D]/70">
-              لم يُحسم بعد من شيت الشهر: {data.summary.pendingCount}. تُخصم المرتجعات تلقائياً عند استلام الصيانة، وتُسجَّل بتاريخ الاستلام. مرتجعات الاستقبال بند منفصل.
+              لم يُحسم بعد من شيت الشهر: {data.summary.pendingCount}. تُخصم المرتجعات تلقائياً عند استلام الصيانة من شهر خروج الأوردر في شيت سيد. مرتجعات الاستقبال بند منفصل.
             </p>
           </section>
         </div>

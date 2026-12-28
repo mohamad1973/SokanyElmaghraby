@@ -11,6 +11,10 @@ import {
   resolveTemimaBalancePeriodBounds,
 } from "@/lib/cs/temima-balance-period";
 import { temimaDisplayMoneyOf } from "@/lib/cs/temima-money-display";
+import {
+  resolveTemimaReturnSheetDays,
+  temimaReturnAccountingDay,
+} from "@/lib/cs/temima-return-sheet-day";
 import { getPrismaClient } from "@/lib/db";
 
 /** Earlier months keep the returns that were entered manually. */
@@ -186,6 +190,25 @@ async function ensureTables() {
           PRIMARY KEY (\`movementId\`)
         ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
       `);
+      await prisma.$executeRawUnsafe(`
+        CREATE TABLE IF NOT EXISTS \`CsTemimaReturnReceipt\` (
+          \`movementId\` INT NOT NULL,
+          \`receiptDay\` CHAR(10) NOT NULL,
+          PRIMARY KEY (\`movementId\`)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
+      `);
+      await prisma.$executeRawUnsafe(`
+        CREATE TABLE IF NOT EXISTS \`CsTemimaReturnMoveBackup\` (
+          \`id\` INT NOT NULL AUTO_INCREMENT,
+          \`movementId\` INT NOT NULL,
+          \`snapshot\` LONGTEXT NOT NULL,
+          \`targetWeekId\` INT NOT NULL,
+          \`targetDay\` CHAR(10) NOT NULL,
+          \`movedAt\` DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+          PRIMARY KEY (\`id\`),
+          KEY \`CsTemimaReturnMoveBackup_movement_idx\` (\`movementId\`)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
+      `);
       await prisma.$executeRawUnsafe(
         "INSERT IGNORE INTO CsTemimaMaintenanceReturnState (id, initialized) VALUES (1, 0)",
       );
@@ -229,6 +252,65 @@ function chunks<T>(rows: T[], size = 200) {
   return out;
 }
 
+type AutomaticReturn = {
+  id: number;
+  weekId: number;
+  confirmationId: number;
+  amount: unknown;
+  sheetDay: string | null;
+  createdAt: Date | string;
+  receiptDay: string | null;
+  sundayYmd: string;
+  saturdayYmd: string;
+};
+
+type ReturnMove = AutomaticReturn & { actualReceiptDay: string; targetDay: string };
+
+async function loadReturnMoves(db: Db): Promise<ReturnMove[]> {
+  const rows = await db.$queryRawUnsafe<AutomaticReturn[]>(
+    `SELECT m.id, m.weekId, m.confirmationId, m.amount, m.sheetDay, m.createdAt,
+            r.receiptDay, w.sundayYmd, w.saturdayYmd
+       FROM CsTemimaBalanceMovement m
+       INNER JOIN CsTemimaBalanceWeek w ON w.id = m.weekId
+       LEFT JOIN CsTemimaReturnReceipt r ON r.movementId = m.id
+      WHERE m.kind = 'return' AND m.method = ? AND m.confirmationId IS NOT NULL
+      ORDER BY m.id ASC`,
+    TEMIMA_AUTO_RETURN_METHOD,
+  );
+  if (!rows.length) return [];
+  const sheetDays = await resolveTemimaReturnSheetDays(
+    db,
+    rows.map((row) => Number(row.confirmationId)),
+  );
+  const moves: ReturnMove[] = [];
+  for (const row of rows) {
+    const currentDay = ymd(row.sheetDay) || dayOf(row.createdAt);
+    const receiptDay = row.receiptDay ? ymd(row.receiptDay) : currentDay;
+    const sheetDay = sheetDays.get(Number(row.confirmationId));
+    if (!sheetDay || !receiptDay) continue;
+    const desired = temimaReturnAccountingDay(receiptDay, sheetDay);
+    const currentMonth = ymd(row.sundayYmd).slice(0, 7);
+    // A return may have been posted later in the same month because its week was closed.
+    const sameMonth = currentMonth === desired.slice(0, 7);
+    const keep =
+      sameMonth &&
+      (currentDay === desired ||
+        (receiptDay.slice(0, 7) === desired.slice(0, 7) && currentDay > receiptDay));
+    if (keep) continue;
+    moves.push({ ...row, actualReceiptDay: receiptDay, targetDay: desired });
+  }
+  return moves;
+}
+
+async function saveReturnReceipt(db: Db, movementId: number, receiptDay: string) {
+  await db.$executeRawUnsafe(
+    `INSERT INTO CsTemimaReturnReceipt (movementId, receiptDay) VALUES (?, ?)
+     ON DUPLICATE KEY UPDATE receiptDay = VALUES(receiptDay)`,
+    movementId,
+    receiptDay,
+  );
+}
+
 async function runSync() {
   const prisma = getPrismaClient();
   if (!prisma) return;
@@ -239,7 +321,10 @@ async function runSync() {
   );
   if (Number(initial[0]?.initialized) === 1) {
     const pending = await loadCandidates(prisma);
-    if (!pending.length) return;
+    if (!pending.length) {
+      const moves = await loadReturnMoves(prisma);
+      if (!moves.length) return;
+    }
   }
 
   await prisma.$transaction(
@@ -249,7 +334,8 @@ async function runSync() {
       );
       const firstRun = Number(state[0]?.initialized) !== 1;
       const candidates = await loadCandidates(tx);
-      if (!firstRun && !candidates.length) return;
+      const initialMoves = await loadReturnMoves(tx);
+      if (!firstRun && !candidates.length && !initialMoves.length) return;
 
       const weekRows = await tx.$queryRawUnsafe<Week[]>(
         `SELECT id, sundayYmd, saturdayYmd, status, closingBalance
@@ -265,7 +351,7 @@ async function runSync() {
       const findWeek = (day: string) =>
         weeks.find((w) => w.sundayYmd <= day && w.saturdayYmd >= day);
 
-      const applyDelta = async (week: Week, deltaInput: number) => {
+      const applyDelta = async (week: Week, deltaInput: number, includeClosed = false) => {
         const delta = money(deltaInput);
         if (!delta) return;
         await tx.$executeRawUnsafe(
@@ -283,7 +369,7 @@ async function runSync() {
           const nextStart = addTemimaBalanceDays(previous.saturdayYmd, 1);
           if (isTemimaBalanceMonthOpeningPeriod(nextStart)) break;
           const next = weeks.find((w) => w.sundayYmd === nextStart);
-          if (!next || next.status === "closed") break;
+          if (!next || (!includeClosed && next.status === "closed")) break;
           await tx.$executeRawUnsafe(
             `UPDATE CsTemimaBalanceWeek
                 SET openingBalance = openingBalance - ?, closingBalance = closingBalance - ?,
@@ -331,15 +417,19 @@ async function runSync() {
         }
       }
 
-      const targetFor = async (day: string) => {
+      const targetFor = async (day: string, allowClosed = false) => {
         let cursor = day;
         for (let guard = 0; guard < 120; guard += 1) {
           const existing = findWeek(cursor);
           if (existing) {
-            if (existing.status !== "closed") {
+            if (allowClosed || existing.status !== "closed") {
               return { week: existing, day: cursor };
             }
-            cursor = addTemimaBalanceDays(existing.saturdayYmd, 1);
+            const nextDay = addTemimaBalanceDays(existing.saturdayYmd, 1);
+            if (nextDay.slice(0, 7) !== day.slice(0, 7)) {
+              return { week: existing, day: cursor };
+            }
+            cursor = nextDay;
             continue;
           }
           const bounds = resolveTemimaBalancePeriodBounds(cursor);
@@ -376,6 +466,104 @@ async function runSync() {
         }
         throw new Error("تعذر تحديد فترة مفتوحة لتسجيل مرتجع تميمة.");
       };
+
+      const reconcileReturnMonths = async () => {
+        const moves = await loadReturnMoves(tx);
+        for (const move of moves) {
+          const source = weeks.find((week) => week.id === Number(move.weekId));
+          if (!source) continue;
+          const crossMonth = move.targetDay.slice(0, 7) !== move.actualReceiptDay.slice(0, 7);
+          const target = await targetFor(move.targetDay, crossMonth);
+          const collision = await tx.$queryRawUnsafe<Array<{ id: number; method: string | null }>>(
+            `SELECT id, method FROM CsTemimaBalanceMovement
+              WHERE weekId = ? AND confirmationId = ? AND kind = 'return' AND id <> ?
+              LIMIT 1`,
+            target.week.id,
+            Number(move.confirmationId),
+            Number(move.id),
+          );
+          if (collision[0] && collision[0].method !== TEMIMA_AUTO_RETURN_METHOD) {
+            console.warn(
+              `[temima-returns] manual return prevents moving movement ${Number(move.id)}`,
+            );
+            continue;
+          }
+          const snapshot = await tx.$queryRawUnsafe<Array<Record<string, unknown>>>(
+            "SELECT * FROM CsTemimaBalanceMovement WHERE id = ? FOR UPDATE",
+            Number(move.id),
+          );
+          if (!snapshot[0]) continue;
+          await tx.$executeRawUnsafe(
+            `INSERT INTO CsTemimaReturnMoveBackup (movementId, snapshot, targetWeekId, targetDay)
+             VALUES (?, ?, ?, ?)`,
+            Number(move.id),
+            JSON.stringify(snapshot[0], (_, value) =>
+              typeof value === "bigint" ? Number(value) : value,
+            ),
+            target.week.id,
+            target.day,
+          );
+          if (collision[0]) {
+            const destinationId = Number(collision[0].id);
+            const destination = await tx.$queryRawUnsafe<Array<Record<string, unknown>>>(
+              "SELECT * FROM CsTemimaBalanceMovement WHERE id = ? FOR UPDATE",
+              destinationId,
+            );
+            await tx.$executeRawUnsafe(
+              `INSERT INTO CsTemimaReturnMoveBackup (movementId, snapshot, targetWeekId, targetDay)
+               VALUES (?, ?, ?, ?)`,
+              destinationId,
+              JSON.stringify(destination[0] || {}, (_, value) =>
+                typeof value === "bigint" ? Number(value) : value,
+              ),
+              target.week.id,
+              target.day,
+            );
+            await tx.$executeRawUnsafe(
+              `UPDATE CsTemimaBalanceMovement
+                  SET amount = amount + ?,
+                      note = ?
+                WHERE id = ?`,
+              money(move.amount),
+              String(snapshot[0].note || "").includes("جزئي")
+                ? String(destination[0]?.note || "")
+                : String(snapshot[0].note || ""),
+              destinationId,
+            );
+            await tx.$executeRawUnsafe(
+              "DELETE FROM CsTemimaBalanceMovement WHERE id = ?",
+              Number(move.id),
+            );
+            await tx.$executeRawUnsafe(
+              "DELETE FROM CsTemimaReturnReceipt WHERE movementId = ?",
+              Number(move.id),
+            );
+            const saved = await tx.$queryRawUnsafe<Array<{ receiptDay: string }>>(
+              "SELECT receiptDay FROM CsTemimaReturnReceipt WHERE movementId = ?",
+              destinationId,
+            );
+            const otherReceipt = saved[0]
+              ? ymd(saved[0].receiptDay)
+              : ymd(destination[0]?.sheetDay);
+            await saveReturnReceipt(
+              tx,
+              destinationId,
+              otherReceipt > move.actualReceiptDay ? otherReceipt : move.actualReceiptDay,
+            );
+          } else {
+            await tx.$executeRawUnsafe(
+              "UPDATE CsTemimaBalanceMovement SET weekId = ?, sheetDay = ? WHERE id = ?",
+              target.week.id,
+              target.day,
+              Number(move.id),
+            );
+            await saveReturnReceipt(tx, Number(move.id), move.actualReceiptDay);
+          }
+          await applyDelta(source, -money(move.amount), true);
+          await applyDelta(target.week, money(move.amount), true);
+        }
+      };
+      await reconcileReturnMonths();
 
       const seen = new Set<number>();
       for (const chunk of chunks(candidates)) {
@@ -419,6 +607,7 @@ async function runSync() {
           ...ids,
         );
         const trackedById = new Map(tracked.map((t) => [Number(t.confirmationId), t]));
+        const sheetDays = await resolveTemimaReturnSheetDays(tx, ids);
 
         for (const candidate of chunk) {
           const id = Number(candidate.confirmationId);
@@ -476,8 +665,10 @@ async function runSync() {
           let receiptDay = dayOf(receipt) || cairoTodayYmd();
           if (receiptDay < TEMIMA_AUTO_RETURNS_FROM) receiptDay = dayOf(firstReceipt);
 
-          const originalWeek = findWeek(receiptDay);
-          if (firstRun && !previous && originalWeek?.status === "closed") {
+          const accountingDay = temimaReturnAccountingDay(receiptDay, sheetDays.get(id));
+          const crossMonth = accountingDay.slice(0, 7) !== receiptDay.slice(0, 7);
+          const originalWeek = findWeek(accountingDay);
+          if (firstRun && !previous && !crossMonth && originalWeek?.status === "closed") {
             await tx.$executeRawUnsafe(
               `INSERT INTO CsTemimaMaintenanceReturn (confirmationId, baseAmount, postedAmount, completed)
                VALUES (?, ?, 0, 1)`,
@@ -488,11 +679,12 @@ async function runSync() {
           }
 
           if (increment > 0) {
-            const target = await targetFor(receiptDay);
+            const target = await targetFor(accountingDay, crossMonth);
             const moved = target.day !== receiptDay;
-            const createdAt = moved
-              ? sqlDate(new Date(cairoYmdBounds(target.day)!.start.getTime() + 12 * 60 * 60 * 1000))
-              : sqlDate(receipt);
+            const createdAt =
+              moved && !crossMonth
+                ? sqlDate(new Date(cairoYmdBounds(target.day)!.start.getTime() + 12 * 60 * 60 * 1000))
+                : sqlDate(receipt);
             const note = completed
               ? "مرتجع استلمته الصيانة — تسجيل تلقائي"
               : "مرتجع جزئي استلمته الصيانة — تسجيل تلقائي";
@@ -516,6 +708,7 @@ async function runSync() {
                 createdAt,
                 Number(existing[0].id),
               );
+              await saveReturnReceipt(tx, Number(existing[0].id), receiptDay);
             } else {
               await tx.$executeRawUnsafe(
                 `INSERT INTO CsTemimaBalanceMovement
@@ -530,8 +723,15 @@ async function runSync() {
                 note,
                 createdAt,
               );
+              const inserted = await tx.$queryRawUnsafe<Array<{ id: number }>>(
+                `SELECT id FROM CsTemimaBalanceMovement
+                  WHERE weekId = ? AND confirmationId = ? AND kind = 'return' LIMIT 1`,
+                target.week.id,
+                id,
+              );
+              if (inserted[0]) await saveReturnReceipt(tx, Number(inserted[0].id), receiptDay);
             }
-            await applyDelta(target.week, increment);
+            await applyDelta(target.week, increment, true);
           }
 
           const nextPosted = increment > 0 ? desired : posted;
@@ -546,6 +746,8 @@ async function runSync() {
           );
         }
       }
+
+      if (candidates.length) await reconcileReturnMonths();
 
       if (firstRun) {
         await tx.$executeRawUnsafe(
