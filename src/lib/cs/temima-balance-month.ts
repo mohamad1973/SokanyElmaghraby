@@ -2,6 +2,7 @@ import "server-only";
 
 import { cairoTodayYmd, cairoYmdBounds, cairoYmdFromIso, eachCairoYmdInclusive } from "@/lib/cs/order-window";
 import { refreshTemimaBalanceLedger, temimaShippingFeeOf } from "@/lib/cs/temima-balance";
+import { temimaShippingCounts } from "@/lib/cs/temima-shipping-multiplier";
 import { temimaDisplayMoneyOf } from "@/lib/cs/temima-money-display";
 import {
   addTemimaBalanceDays,
@@ -378,6 +379,7 @@ export async function loadTemimaBalanceMonth(monthInput?: string): Promise<Temim
     }
   }
 
+  const shippingCounts = await temimaShippingCounts([...collectById.keys()]);
   const delayed: TemimaMonthDelayRow[] = [];
   const delayCounts = new Map<number, number>();
   let deliveredCount = 0;
@@ -405,7 +407,10 @@ export async function loadTemimaBalanceMonth(monthInput?: string): Promise<Temim
       deliveredCount += 1;
       if (dayRow) {
         dayRow.delivered += 1;
-        dayRow.shippingFee = money(dayRow.shippingFee + temimaShippingFeeOf(Boolean(collectById.get(id)?.isLarge)));
+        dayRow.shippingFee = money(
+          dayRow.shippingFee +
+            temimaShippingFeeOf(Boolean(collectById.get(id)?.isLarge), shippingCounts.get(id) || 1),
+        );
       }
       const successDay =
         (order.deliveredToCustomerAt ? cairoYmdFromIso(order.deliveredToCustomerAt.toISOString()) : "") ||

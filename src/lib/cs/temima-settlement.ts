@@ -17,10 +17,10 @@ import { listEarliestFreezeDays } from "@/lib/cs/temima-sheet-freeze";
 import { captureDeskReturnFromConfirmation } from "@/lib/cs/bosta-return-capture";
 import { terminateBostaIfOpenForWooOrder } from "@/lib/shipping/bosta-client";
 import { getPrismaClient } from "@/lib/db";
+import { isValidTemimaShippingCount, temimaShippingCountOf, temimaShippingFeeAmount } from "@/lib/cs/temima-shipping-fee";
+import { ensureTemimaShippingMultiplierTable, temimaShippingCounts } from "@/lib/cs/temima-shipping-multiplier";
 
 export const TEMIMA_COMPANY = "sayed_temima";
-const FEE_NORMAL = 75;
-const FEE_LARGE = 100;
 const CARRY_DAY_KEY = 1;
 
 export type TemimaDisposition = "collect" | "return" | "postpone";
@@ -50,6 +50,7 @@ export type TemimaSheetRow = {
   fawry: boolean;
   disposition: TemimaDisposition | "";
   isLarge: boolean;
+  shippingCount?: number;
   carried: boolean;
   carryLocked?: boolean;
   postponeLineId: number | null;
@@ -787,6 +788,7 @@ export async function getTemimaWeekSheet(weekStartInput?: string, weekEndInput?:
 
   rows.sort((a, b) => Number(b.wooOrderNumber) - Number(a.wooOrderNumber));
   outsideRows.sort((a, b) => Number(b.wooOrderNumber) - Number(a.wooOrderNumber));
+  await attachTemimaShippingCounts([...rows, ...outsideRows]);
   const due = collectDueBreakdown(rows);
 
   return {
@@ -913,6 +915,7 @@ async function loadClosedTemimaWeekSheet(
 
   rows.sort((a, b) => Number(b.wooOrderNumber) - Number(a.wooOrderNumber));
   outsideRows.sort((a, b) => Number(b.wooOrderNumber) - Number(a.wooOrderNumber));
+  await attachTemimaShippingCounts([...rows, ...outsideRows]);
   const due = collectDueBreakdown(rows);
 
   return {
@@ -933,6 +936,13 @@ async function loadClosedTemimaWeekSheet(
     refusals: refusalRowsOf(rows),
     history: historyOf(weeks),
   };
+}
+
+async function attachTemimaShippingCounts(rows: TemimaSheetRow[]) {
+  const counts = await temimaShippingCounts(rows.map((row) => row.confirmationId));
+  for (const row of rows) {
+    row.shippingCount = counts.get(row.confirmationId) || 1;
+  }
 }
 
 function refusalRowsOf(rows: TemimaSheetRow[]): TemimaRefusalRow[] {
@@ -1161,24 +1171,93 @@ function linePayload(
   };
 }
 
-export async function markTemimaLarge(confirmationId: number, isLarge: boolean) {
+export async function markTemimaLarge(confirmationId: number, isLarge: boolean, agentId?: number | null) {
+  return saveTemimaShipping(confirmationId, { isLarge }, agentId);
+}
+
+export async function saveTemimaShipping(
+  confirmationId: number,
+  input: { isLarge?: boolean; shippingCount?: unknown },
+  agentId?: number | null,
+) {
   const prisma = getPrismaClient();
   if (!prisma) return { ok: false as const, message: "قاعدة البيانات غير متصلة." };
   if (!Number.isInteger(confirmationId) || confirmationId <= 0) {
     return { ok: false as const, message: "الأوردر غير موجود." };
   }
+  const changesCount = input.shippingCount !== undefined;
+  if (changesCount && !isValidTemimaShippingCount(input.shippingCount)) {
+    return { ok: false as const, message: "عدد الشحنات لازم يكون رقم صحيح من 1 إلى 10." };
+  }
+  if (changesCount && Number(input.shippingCount) > 1 && input.isLarge === true) {
+    return { ok: false as const, message: "اختار كبير لشحنة واحدة فقط، أو اختار عدد الشحنات." };
+  }
   await ensureCsTables();
-  const changed = await prisma.csCarrierWeekLine.updateMany({
-    where: {
+  await ensureTemimaShippingMultiplierTable();
+
+  return prisma.$transaction(async (tx) => {
+    const order = await tx.$queryRaw<Array<{ id: number; shippingCompany: string | null }>>`
+      SELECT id, shippingCompany FROM CsOrderConfirmation WHERE id = ${confirmationId} FOR UPDATE
+    `;
+    if (!order.length || order[0].shippingCompany !== TEMIMA_COMPANY) {
+      return { ok: false as const, message: "الأوردر غير موجود في تميمة." };
+    }
+    const where = {
       confirmationId,
       resolvesLineId: null,
       disposition: "collect",
       week: { carrierCompany: TEMIMA_COMPANY, carryKey: 0 },
-    },
-    data: { isLarge },
+    };
+    const lines = await tx.csCarrierWeekLine.findMany({
+      where,
+      select: { isLarge: true, week: { select: { monthId: true } } },
+      orderBy: { id: "desc" },
+    });
+    if (!lines.length) return { ok: false as const, message: "كبير يتسجل مع تم بنجاح فقط." };
+
+    const existing = await tx.$queryRaw<Array<{ shippingCount: number }>>`
+      SELECT shippingCount FROM CsTemimaShippingMultiplier WHERE confirmationId = ${confirmationId}
+    `;
+    const previousCount = temimaShippingCountOf(existing[0]?.shippingCount);
+    let shippingCount = previousCount;
+    let isLarge = Boolean(input.isLarge);
+    if (changesCount) {
+      shippingCount = Number(input.shippingCount);
+      if (shippingCount > 1) {
+        isLarge = false;
+      } else if (input.isLarge !== undefined) {
+        isLarge = Boolean(input.isLarge);
+      } else {
+        isLarge = previousCount > 1 ? false : Boolean(lines[0].isLarge);
+      }
+    } else if (isLarge) {
+      shippingCount = 1;
+    }
+
+    const closedMonth = lines.some((line) => line.week.monthId != null);
+    if (closedMonth && (changesCount || previousCount > 1 || shippingCount !== previousCount)) {
+      return { ok: false as const, message: "الشهر مقفول، لا يمكن تعديل عدد شحنات الأوردر." };
+    }
+
+    await tx.csCarrierWeekLine.updateMany({ where, data: { isLarge } });
+    if (changesCount || shippingCount !== previousCount) {
+      const agent = agentId != null && Number.isInteger(Number(agentId)) ? Number(agentId) : null;
+      await tx.$executeRaw`
+        INSERT INTO CsTemimaShippingMultiplier (confirmationId, shippingCount, updatedByAgentId, updatedAt)
+        VALUES (${confirmationId}, ${shippingCount}, ${agent}, CURRENT_TIMESTAMP(3))
+        ON DUPLICATE KEY UPDATE
+          shippingCount = VALUES(shippingCount),
+          updatedByAgentId = VALUES(updatedByAgentId),
+          updatedAt = CURRENT_TIMESTAMP(3)
+      `;
+    }
+    return {
+      ok: true as const,
+      isLarge,
+      shippingCount,
+      fee: temimaShippingFeeAmount(isLarge, shippingCount),
+    };
   });
-  if (!changed.count) return { ok: false as const, message: "كبير يتسجل مع تم بنجاح فقط." };
-  return { ok: true as const, isLarge };
 }
 
 export async function temimaCollectIsLargeByConfirmation(ids: number[]) {
@@ -1697,11 +1776,14 @@ export async function previewTemimaMonth(closeDateInput?: string) {
 
   let orders = 0;
   let shippingTotal = 0;
+  const shippingCounts = await temimaShippingCounts(
+    weeks.flatMap((week) => week.lines.filter((line) => line.disposition === "collect").map((line) => line.confirmationId)),
+  );
   for (const week of weeks) {
     for (const line of week.lines) {
       if (line.disposition !== "collect") continue;
       orders += 1;
-      shippingTotal += line.isLarge ? FEE_LARGE : FEE_NORMAL;
+      shippingTotal += temimaShippingFeeAmount(Boolean(line.isLarge), shippingCounts.get(line.confirmationId) || 1);
     }
   }
 

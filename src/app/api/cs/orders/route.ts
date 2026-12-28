@@ -5,6 +5,7 @@ import { CS_QUEUE_PAGE_SIZE, listCsQueuePage, resolveCsViewer } from "@/lib/cs/c
 import { listVisibleSayedSheet } from "@/lib/cs/temima-sheet-edits";
 import { listTemimaFrozenDays } from "@/lib/cs/temima-sheet-freeze";
 import { temimaShippingFeeAmount } from "@/lib/cs/temima-shipping-fee";
+import { temimaShippingCounts } from "@/lib/cs/temima-shipping-multiplier";
 import { closedTemimaWeekIds, openSettlementMarks, temimaCollectIsLargeByConfirmation } from "@/lib/cs/temima-settlement";
 import { requireCsSession } from "@/lib/session-guards";
 
@@ -29,12 +30,13 @@ export async function GET(request: Request) {
       listTemimaFrozenDays(from, to),
       temimaCollectIsLargeByConfirmation(ids),
     ]);
+    const shippingCounts = await temimaShippingCounts([...largeById.keys()]);
     return NextResponse.json({
       items: items.map((item) => ({
         ...item,
         settlementDisposition: marks.get(item.id) || "",
         temimaWeekClosed: closedWeeks.has(item.id),
-        temimaShippingFee: temimaShippingFeeAmount(Boolean(largeById.get(item.id))),
+        temimaShippingFee: temimaShippingFeeAmount(Boolean(largeById.get(item.id)), shippingCounts.get(item.id) || 1),
       })),
       frozenDays: [...frozenDays],
       total: items.length,
@@ -73,6 +75,7 @@ export async function GET(request: Request) {
     closedTemimaWeekIds(ids),
     temimaCollectIsLargeByConfirmation(ids),
   ]);
+  const shippingCounts = await temimaShippingCounts([...largeById.keys()]);
   return NextResponse.json({
     ...page,
     items: page.items.map((item) => ({
@@ -80,7 +83,9 @@ export async function GET(request: Request) {
       settlementDisposition: marks.get(item.id) || "",
       temimaWeekClosed: closedWeeks.has(item.id),
       temimaShippingFee:
-        item.shippingCompany === "sayed_temima" ? temimaShippingFeeAmount(Boolean(largeById.get(item.id))) : null,
+        item.shippingCompany === "sayed_temima"
+          ? temimaShippingFeeAmount(Boolean(largeById.get(item.id)), shippingCounts.get(item.id) || 1)
+          : null,
     })),
   });
 }

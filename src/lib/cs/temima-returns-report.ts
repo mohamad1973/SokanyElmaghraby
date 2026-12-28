@@ -382,7 +382,8 @@ export async function getTemimaReturnsReport(weekStartInput?: string) {
 
   const shipping = await temimaIssueCollectByConfirmation(rows.map((row) => row.confirmationId));
   for (const row of rows) {
-    row.shippingLabel = temimaShippingFeeText(Boolean(shipping.get(row.confirmationId)?.isLarge));
+    const collected = shipping.get(row.confirmationId);
+    row.shippingLabel = temimaShippingFeeText(Boolean(collected?.isLarge), collected?.shippingCount || 1);
   }
 
   rows.sort((a, b) => {

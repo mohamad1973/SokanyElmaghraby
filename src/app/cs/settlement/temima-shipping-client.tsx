@@ -2,7 +2,11 @@
 
 import { useCallback, useEffect, useState } from "react";
 
-import { temimaShippingFeeText } from "@/lib/cs/temima-shipping-fee";
+import {
+  TEMIMA_SHIPPING_COUNTS,
+  temimaShippingCountOf,
+  temimaShippingFeeAmount,
+} from "@/lib/cs/temima-shipping-fee";
 
 type ShippingRow = {
   confirmationId: number;
@@ -12,6 +16,8 @@ type ShippingRow = {
   items: Array<{ name: string; quantity: number }>;
   orderValue: number;
   isLarge: boolean;
+  shippingCount?: number;
+  monthClosed?: boolean;
   fee: number;
 };
 
@@ -101,7 +107,7 @@ export function TemimaShippingClient({ canMark }: { canMark: boolean }) {
     void load(fromDay, toDay);
   }, [fromDay, toDay, load]);
 
-  async function markLarge(confirmationId: number, isLarge: boolean) {
+  async function saveShipping(confirmationId: number, change: { isLarge: boolean } | { shippingCount: number }) {
     if (!canMark) return;
     setSavingId(confirmationId);
     setMessage("");
@@ -109,7 +115,7 @@ export function TemimaShippingClient({ canMark }: { canMark: boolean }) {
       const res = await fetch("/api/cs/settlement/temima-shipping", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ confirmationId, isLarge }),
+        body: JSON.stringify({ confirmationId, ...change }),
       });
       const body = (await res.json().catch(() => null)) as { message?: string } | null;
       setMessage(body?.message || (res.ok ? "تم." : "تعذر حفظ قيمة الشحن."));
@@ -127,8 +133,8 @@ export function TemimaShippingClient({ canMark }: { canMark: boolean }) {
         <h1 className="text-2xl font-extrabold text-[#14213D]">قيمة شحن أوردرات</h1>
         <p className="mt-1 text-sm font-bold text-[#14213D]/70">
           {canMark
-            ? "علّم كبير لو قيمة الشحن 100. غير معلّم يبقى 75."
-            : "التعليم لحساب عيد فقط. القيمة الظاهرة 75 أو 100."}
+            ? "الشحنة العادية 75، والكبير 100. لو الأوردر فيه أكثر من شحنة، اختار عدد الشحنات ويتحسب كل واحدة 75."
+            : "التعليم لحساب عيد فقط. الشحنة العادية 75، والكبير 100، والشحنات المتعددة 75 لكل شحنة."}
         </p>
       </div>
       <div className="flex flex-wrap items-center gap-2 rounded-2xl bg-white p-3 ring-1 ring-[#14213D]/10">
@@ -156,7 +162,10 @@ export function TemimaShippingClient({ canMark }: { canMark: boolean }) {
                 <p className="text-xs font-bold text-[#14213D]/70">قيمة الأوردر</p>
                 <p className="text-sm font-extrabold text-[#14213D]">{money(order.orderValue)} ج</p>
                 <p className="mt-1 text-xs font-bold text-[#14213D]/70">
-                  قيمة الشحن {temimaShippingFeeText(order.isLarge)}
+                  قيمة الشحن{" "}
+                  {temimaShippingCountOf(order.shippingCount) > 1
+                    ? `75 × ${temimaShippingCountOf(order.shippingCount)} = ${temimaShippingFeeAmount(order.isLarge, order.shippingCount)} ج`
+                    : temimaShippingFeeAmount(order.isLarge)}
                 </p>
               </div>
             </div>
@@ -172,16 +181,50 @@ export function TemimaShippingClient({ canMark }: { canMark: boolean }) {
               )}
             </ul>
             {canMark ? (
-              <label className="flex items-center gap-2 text-xs font-extrabold text-[#14213D]">
-                <input
-                  type="checkbox"
-                  checked={order.isLarge}
-                  disabled={savingId === order.confirmationId}
-                  onChange={(event) => void markLarge(order.confirmationId, event.target.checked)}
-                />
-                كبير
-              </label>
-            ) : null}
+              <div className="flex flex-wrap items-center gap-4">
+                <label className="flex items-center gap-2 text-xs font-extrabold text-[#14213D]">
+                  <input
+                    type="checkbox"
+                    checked={temimaShippingCountOf(order.shippingCount) === 1 && order.isLarge}
+                    disabled={
+                      savingId === order.confirmationId ||
+                      temimaShippingCountOf(order.shippingCount) > 1
+                    }
+                    onChange={(event) => void saveShipping(order.confirmationId, { isLarge: event.target.checked })}
+                  />
+                  كبير
+                </label>
+                <label className="flex items-center gap-2 text-xs font-extrabold text-[#14213D]">
+                  عدد الشحنات
+                  <select
+                    aria-label={`عدد الشحنات للأوردر ${order.wooOrderNumber}`}
+                    value={temimaShippingCountOf(order.shippingCount)}
+                    disabled={savingId === order.confirmationId || Boolean(order.monthClosed)}
+                    onChange={(event) =>
+                      void saveShipping(order.confirmationId, { shippingCount: Number(event.target.value) })
+                    }
+                    className="h-9 rounded-lg border border-[#14213D]/15 bg-white px-2 text-xs font-extrabold text-[#14213D] disabled:opacity-60"
+                  >
+                    {TEMIMA_SHIPPING_COUNTS.map((count) => (
+                      <option key={count} value={count}>
+                        ×{count} —{" "}
+                        {count === 1 && temimaShippingCountOf(order.shippingCount) === 1
+                          ? temimaShippingFeeAmount(order.isLarge)
+                          : temimaShippingFeeAmount(false, count)}{" "}
+                        ج
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                {order.monthClosed ? (
+                  <span className="text-xs font-bold text-[#14213D]/70">الشهر مقفول</span>
+                ) : null}
+              </div>
+            ) : (
+              <p className="text-xs font-extrabold text-[#14213D]">
+                عدد الشحنات: {temimaShippingCountOf(order.shippingCount)}
+              </p>
+            )}
           </article>
         ))}
       </div>

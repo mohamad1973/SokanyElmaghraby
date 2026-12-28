@@ -6,6 +6,7 @@ import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "rea
 import { cairoTodayYmd } from "@/lib/cs/order-window";
 import { formatSayedSheetHeading } from "@/lib/cs/temima-sheet";
 import { temimaShippingLabel } from "@/lib/cs/temima-shipping-label";
+import { temimaShippingFeeAmount } from "@/lib/cs/temima-shipping-fee";
 
 type Disposition = "collect" | "return" | "";
 
@@ -23,6 +24,7 @@ type SheetRow = {
   fawry: boolean;
   disposition: Disposition;
   isLarge: boolean;
+  shippingCount?: number;
   carried: boolean;
   carryLocked?: boolean;
   postponeLineId: number | null;
@@ -136,7 +138,7 @@ function netValue(row: SheetRow) {
 
 function shippingFee(row: SheetRow) {
   if (row.disposition !== "collect") return 0;
-  return row.isLarge ? 100 : 75;
+  return temimaShippingFeeAmount(row.isLarge, row.shippingCount || 1);
 }
 
 function orderNumber(row: SheetRow) {
@@ -678,7 +680,7 @@ export function TemimaSettlementClient({
                         </select>
                       </td>
                       <td className="border border-[#14213D]/15 px-2 py-2 text-center text-xs font-extrabold">
-                        {row.disposition === "collect" ? temimaShippingLabel(row.isLarge) : "—"}
+                        {row.disposition === "collect" ? temimaShippingLabel(row.isLarge, row.shippingCount || 1) : "—"}
                       </td>
                     </tr>
                   ))}
@@ -783,7 +785,7 @@ export function TemimaSettlementClient({
       <div className="space-y-2 rounded-2xl bg-white p-4 shadow ring-1 ring-[#14213D]/10">
         <h2 className="text-lg font-extrabold text-[#14213D]">قفل الشهر</h2>
         <p className="text-xs font-bold text-[#14213D]/70">
-          يجمع الأسابيع المقفلة والمرحّل المحصّل أول بأول حتى التاريخ المختار. الشحن 75 ج، والكبير 100 ج.
+          يجمع الأسابيع المقفلة والمرحّل المحصّل أول بأول حتى التاريخ المختار. الشحن 75 ج، والكبير 100 ج، والشحنات المتعددة 75 ج لكل شحنة.
         </p>
         <div className="flex flex-wrap items-end gap-2">
           <div className="space-y-1">

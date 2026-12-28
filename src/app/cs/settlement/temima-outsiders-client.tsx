@@ -19,6 +19,7 @@ type OutsideRow = {
   fawry: boolean;
   disposition: "collect" | "return" | "";
   isLarge: boolean;
+  shippingCount?: number;
   outsideReason?: string;
   naturalSheetDay?: string;
 };
@@ -209,7 +210,7 @@ export function TemimaOutsidersClient({
                 <td className="border border-[#14213D]/15 px-2 py-2 text-center tabular-nums">{money(row.cashAmount)}</td>
                 <td className="border border-[#14213D]/15 px-2 py-2 text-center">{dispositionLabel(row)}</td>
                 <td className="border border-[#14213D]/15 px-2 py-2 text-center font-extrabold">
-                  {row.disposition === "collect" ? temimaShippingLabel(row.isLarge) : "—"}
+                  {row.disposition === "collect" ? temimaShippingLabel(row.isLarge, row.shippingCount || 1) : "—"}
                 </td>
                 <td className="border border-[#14213D]/15 px-2 py-2 text-center">
                   {row.naturalSheetDay ? formatDayAr(row.naturalSheetDay) : "—"}

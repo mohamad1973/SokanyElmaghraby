@@ -100,7 +100,7 @@ export default async function CsOrderPage({ params }: Props) {
       ? (await temimaIssueCollectByConfirmation([confirmation.id])).get(confirmation.id)
       : null;
   const orderShippingLabel =
-    confirmation.shippingCompany === "sayed_temima" ? temimaShippingFeeText(Boolean(temimaShip?.isLarge)) : null;
+    confirmation.shippingCompany === "sayed_temima" ? temimaShippingFeeText(Boolean(temimaShip?.isLarge), temimaShip?.shippingCount || 1) : null;
 
   if (viewer.isHomeConfirmOnly) {
     return (

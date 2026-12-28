@@ -3,6 +3,7 @@ import "server-only";
 import { ensureCsTables } from "@/lib/cs/agents";
 import { waybillOrSettlementCollectSplit } from "@/lib/cs/order-window";
 import { temimaShippingFeeAmount } from "@/lib/cs/temima-shipping-fee";
+import { temimaShippingCounts } from "@/lib/cs/temima-shipping-multiplier";
 import { TEMIMA_COMPANY } from "@/lib/cs/temima-settlement";
 import { getPrismaClient } from "@/lib/db";
 
@@ -23,6 +24,8 @@ export type TemimaShippingValueRow = {
   items: TemimaShippingValueItem[];
   orderValue: number;
   isLarge: boolean;
+  shippingCount: number;
+  monthClosed: boolean;
   fee: number;
 };
 
@@ -61,6 +64,7 @@ export async function listTemimaShippingValueRows(range?: { from?: string | null
       isLarge: true,
       sheetDay: true,
       id: true,
+      week: { select: { monthId: true } },
     },
     orderBy: { id: "desc" },
   });
@@ -88,6 +92,13 @@ export async function listTemimaShippingValueRows(range?: { from?: string | null
       })
     : [];
   const orderById = new Map(orders.map((row) => [row.id, row]));
+  const shippingCounts = await temimaShippingCounts(orders.map((row) => row.id));
+  const closedIds = new Set(
+    picked.filter((line) => line.week.monthId != null).map((line) => line.confirmationId),
+  );
+  for (const line of lines) {
+    if (line.week.monthId != null) closedIds.add(line.confirmationId);
+  }
   let from = ymdOrEmpty(range?.from);
   let to = ymdOrEmpty(range?.to);
   if (from && to && from > to) {
@@ -113,7 +124,8 @@ export async function listTemimaShippingValueRows(range?: { from?: string | null
       keepCancelledValue: true,
       freshPaymentState: true,
     });
-    const isLarge = Boolean(line.isLarge);
+    const shippingCount = shippingCounts.get(line.confirmationId) || 1;
+    const isLarge = shippingCount > 1 ? false : Boolean(line.isLarge);
     rows.push({
       confirmationId: line.confirmationId,
       wooOrderNumber: order.wooOrderNumber || line.wooOrderNumber || "",
@@ -122,7 +134,9 @@ export async function listTemimaShippingValueRows(range?: { from?: string | null
       items: itemsFromSnapshot(order.customerSnapshot),
       orderValue: money(split.deposit + split.net),
       isLarge,
-      fee: temimaShippingFeeAmount(isLarge),
+      shippingCount,
+      monthClosed: closedIds.has(line.confirmationId),
+      fee: temimaShippingFeeAmount(isLarge, shippingCount),
     });
   }
   return { ok: true as const, rows };

@@ -3,6 +3,10 @@ import "server-only";
 import { getPrismaClient } from "@/lib/db";
 import { hashPassword, verifyPassword } from "@/lib/security";
 import { ensureSokanyAwbTables } from "@/lib/cs/sokany-waybill";
+import {
+  ensureTemimaShippingMultiplierTable,
+  TEMIMA_SHIPPING_MULTIPLIER_SQL,
+} from "@/lib/cs/temima-shipping-multiplier";
 
 export type CsRole =
   | "agent"
@@ -300,6 +304,7 @@ async function runEnsureCsTables() {
     if (!csSchemaLightReady) {
       await ensureCriticalCsOrderConfirmationColumns(prisma);
       await ensureCarrierWeekExtraColumns(prisma);
+      await ensureTemimaShippingMultiplierTable(prisma);
       await ensureCsSpeedIndexes(prisma);
       csSchemaLightReady = true;
     }
@@ -489,6 +494,8 @@ async function runEnsureCsTables() {
       PRIMARY KEY (\`id\`)
     ) DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
   `);
+
+  await prisma.$executeRawUnsafe(TEMIMA_SHIPPING_MULTIPLIER_SQL);
 
   await prisma.$executeRawUnsafe(`
     CREATE TABLE IF NOT EXISTS \`CsCarrierMonth\` (

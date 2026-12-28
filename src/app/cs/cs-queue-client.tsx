@@ -3012,7 +3012,7 @@ export function CsQueueClient({
                     ) : null}
                     {isCourierSupervisor ? (
                       <span className="w-fit rounded bg-[#14213D] px-1.5 py-0.5 text-[10px] font-extrabold text-[#FCA311]">
-                        قيمة الشحن {item.temimaShippingFee === 100 ? 100 : 75}
+                        قيمة الشحن {item.temimaShippingFee ?? 75}
                       </span>
                     ) : null}
                     {item.depositPaid || item.depositApprovalStatus === "approved" ? (

@@ -648,6 +648,13 @@ model CsCarrierWeekLine {
   @@index([confirmationId])
 }
 
+model CsTemimaShippingMultiplier {
+  confirmationId   Int      @id
+  shippingCount    Int      @default(1)
+  updatedByAgentId Int?
+  updatedAt        DateTime @default(now()) @updatedAt
+}
+
 model CsCarrierMonth {
   id             Int             @id @default(autoincrement())
   carrierCompany String          @default("sayed_temima") @db.VarChar(32)

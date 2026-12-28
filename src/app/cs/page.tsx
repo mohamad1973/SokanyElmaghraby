@@ -11,6 +11,7 @@ import { canLockTemimaCutoff } from "@/lib/cs/temima-sheet";
 import { listTemimaFrozenDays } from "@/lib/cs/temima-sheet-freeze";
 import { listTemimaSheetEdits, listUnifiedSayedSheet } from "@/lib/cs/temima-sheet-edits";
 import { temimaShippingFeeAmount } from "@/lib/cs/temima-shipping-fee";
+import { temimaShippingCounts } from "@/lib/cs/temima-shipping-multiplier";
 import { closedTemimaWeekIds, openSettlementMarks, temimaCollectIsLargeByConfirmation } from "@/lib/cs/temima-settlement";
 import { requireCsSession } from "@/lib/session-guards";
 
@@ -91,11 +92,12 @@ export default async function CsHomePage({
         closedTemimaWeekIds(sheetIds),
         temimaCollectIsLargeByConfirmation(sheetIds),
       ]);
+      const shippingCounts = await temimaShippingCounts([...largeById.keys()]);
       initialItems = sheet.map((item) => ({
         ...item,
         settlementDisposition: (marks.get(item.id) || "") as "" | "collect" | "return" | "postpone",
         temimaWeekClosed: closedWeeks.has(item.id),
-        temimaShippingFee: temimaShippingFeeAmount(Boolean(largeById.get(item.id))),
+        temimaShippingFee: temimaShippingFeeAmount(Boolean(largeById.get(item.id)), shippingCounts.get(item.id) || 1),
       }));
       temimaSheetEdits = await listTemimaSheetEdits();
     } else {

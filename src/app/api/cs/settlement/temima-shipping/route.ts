@@ -3,7 +3,7 @@ import { NextResponse } from "next/server";
 import { canAccessTemimaLedgerAccounts } from "@/lib/cs/agents";
 import { resolveCsViewer } from "@/lib/cs/confirmations";
 import { monaCourierBucketFromName } from "@/lib/cs/mona-courier";
-import { markTemimaLarge } from "@/lib/cs/temima-settlement";
+import { saveTemimaShipping } from "@/lib/cs/temima-settlement";
 import { listTemimaShippingValueRows } from "@/lib/cs/temima-shipping-value";
 import { requireCsSession } from "@/lib/session-guards";
 
@@ -51,12 +51,30 @@ export async function POST(request: Request) {
   const body = (await request.json().catch(() => null)) as {
     confirmationId?: number;
     isLarge?: boolean;
+    shippingCount?: unknown;
   } | null;
-  const saved = await markTemimaLarge(Number(body?.confirmationId), Boolean(body?.isLarge));
+  if (!body || typeof body !== "object") {
+    return NextResponse.json({ message: "طلب غير صالح." }, { status: 400 });
+  }
+  if (body.isLarge !== undefined && typeof body.isLarge !== "boolean") {
+    return NextResponse.json({ message: "طلب غير صالح." }, { status: 400 });
+  }
+  const saved = await saveTemimaShipping(
+    Number(body.confirmationId),
+    Object.prototype.hasOwnProperty.call(body, "shippingCount")
+      ? { shippingCount: body.shippingCount ?? null, ...(body.isLarge !== undefined ? { isLarge: body.isLarge } : {}) }
+      : { isLarge: Boolean(body.isLarge) },
+    access.session.user.csAgentId,
+  );
   if (!saved.ok) return NextResponse.json({ message: saved.message }, { status: 400 });
   return NextResponse.json({
     ok: true,
     isLarge: saved.isLarge,
-    message: saved.isLarge ? "اتأكد شحن 100." : "اتأكد شحن 75.",
+    shippingCount: saved.shippingCount,
+    fee: saved.fee,
+    message:
+      saved.shippingCount > 1
+        ? `اتأكد شحن 75 × ${saved.shippingCount} = ${saved.fee}.`
+        : `اتأكد شحن ${saved.fee}.`,
   });
 }

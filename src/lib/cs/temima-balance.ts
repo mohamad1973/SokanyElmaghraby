@@ -19,6 +19,8 @@ import {
 import { sayedSheetDayMap } from "@/lib/cs/temima-sheet-edits";
 import { TEMIMA_COMPANY } from "@/lib/cs/temima-settlement";
 import { temimaShippingLabel } from "@/lib/cs/temima-shipping-label";
+import { temimaShippingFeeAmount } from "@/lib/cs/temima-shipping-fee";
+import { temimaShippingCounts } from "@/lib/cs/temima-shipping-multiplier";
 import { getPrismaClient } from "@/lib/db";
 
 export { temimaApprovedDiscountOf, temimaIssueNet } from "@/lib/cs/temima-money-display";
@@ -26,15 +28,15 @@ export { temimaApprovedDiscountOf, temimaIssueNet } from "@/lib/cs/temima-money-
 export const TEMIMA_SHIPPING_FEE = 75;
 export const TEMIMA_SHIPPING_FEE_LARGE = 100;
 
-export function temimaShippingFeeOf(isLarge: boolean) {
-  return isLarge ? TEMIMA_SHIPPING_FEE_LARGE : TEMIMA_SHIPPING_FEE;
+export function temimaShippingFeeOf(isLarge: boolean, shippingCount: number = 1) {
+  return temimaShippingFeeAmount(Boolean(isLarge), shippingCount);
 }
 
-export function temimaShippingKind(isLarge: boolean) {
+export function temimaShippingKind(isLarge: boolean, shippingCount: number = 1) {
   return {
-    isLarge: Boolean(isLarge),
-    fee: temimaShippingFeeOf(Boolean(isLarge)),
-    label: temimaShippingLabel(Boolean(isLarge)),
+    isLarge: shippingCount > 1 ? false : Boolean(isLarge),
+    fee: temimaShippingFeeOf(Boolean(isLarge), shippingCount),
+    label: temimaShippingLabel(Boolean(isLarge), shippingCount),
   };
 }
 
@@ -297,6 +299,7 @@ export type TemimaIssueCollect = {
   deposit: number;
   discount: number;
   isLarge: boolean;
+  shippingCount?: number;
   disposition: string;
 };
 
@@ -363,6 +366,7 @@ export async function temimaIssueCollectByConfirmation(ids: number[]) {
     }
   }
   const orderById = new Map(orders.map((row) => [row.id, row]));
+  const shippingCounts = await temimaShippingCounts(safe);
 
   for (const id of safe) {
     const order = orderById.get(id);
@@ -385,6 +389,7 @@ export async function temimaIssueCollectByConfirmation(ids: number[]) {
       deposit: balanceDepositOf(deposit, discount, issued > 0 ? issued : deposit + discount),
       discount,
       isLarge: Boolean(collectLine?.isLarge),
+      shippingCount: collectLine ? shippingCounts.get(id) || 1 : 1,
       disposition: String(collectLine?.disposition || line?.disposition || ""),
     });
   }
@@ -434,13 +439,14 @@ export async function temimaShippingFeeForRange(from: string, to: string) {
   for (const line of lines) {
     if (!collectById.has(line.confirmationId)) collectById.set(line.confirmationId, Boolean(line.isLarge));
   }
+  const shippingCounts = await temimaShippingCounts([...collectById.keys()]);
   let total = 0;
   for (const id of ids) {
     const order = orderById.get(id);
     if (!order || String(order.shippingCompany || "") !== TEMIMA_COMPANY) continue;
     const collected = collectById.has(id) || String(order.temimaSupervisorResult || "") === "collect";
     if (!collected) continue;
-    total = money(total + temimaShippingFeeOf(Boolean(collectById.get(id))));
+    total = money(total + temimaShippingFeeOf(Boolean(collectById.get(id)), shippingCounts.get(id) || 1));
   }
   return total;
 }
@@ -488,12 +494,13 @@ export async function listTemimaShippingConfirmRows() {
       })
     : [];
   const orderById = new Map(orders.map((row) => [row.id, row]));
+  const shippingCounts = await temimaShippingCounts(ids);
   const rows: TemimaShippingConfirmRow[] = [];
   for (const line of picked) {
     const order = orderById.get(line.confirmationId);
     if (!order) continue;
     const snap = (order.customerSnapshot || {}) as { customerName?: string; name?: string };
-    const kind = temimaShippingKind(Boolean(line.isLarge));
+    const kind = temimaShippingKind(Boolean(line.isLarge), shippingCounts.get(line.confirmationId) || 1);
     rows.push({
       confirmationId: line.confirmationId,
       wooOrderNumber: order.wooOrderNumber || line.wooOrderNumber || "",
@@ -1334,7 +1341,10 @@ export async function loadTemimaBalanceWeek(weekStartInput?: string) {
         : 0;
       const parts = splitPrepaidForDisplay(depositAmount, collected?.discount || 0);
       const netAmount = temimaIssueNet(amount, depositAmount);
-      const shipping = temimaShippingKind(Boolean(collected?.isLarge && collected.disposition === "collect"));
+      const shipping = temimaShippingKind(
+        Boolean(collected?.isLarge && collected.disposition === "collect"),
+        collected?.disposition === "collect" ? collected.shippingCount || 1 : 1,
+      );
       depositTotal = money(depositTotal + depositAmount);
       cashDepositTotal = money(cashDepositTotal + parts.cashDeposit);
       approvedDiscountTotal = money(approvedDiscountTotal + parts.approvedDiscount);
