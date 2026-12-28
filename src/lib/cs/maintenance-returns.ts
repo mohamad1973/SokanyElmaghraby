@@ -273,7 +273,7 @@ async function hydrateCapturedReturnRows(stored: StoredBostaReturn[]): Promise<M
       orderItems,
       linkedProducts: linked,
       kind: row.kind,
-      statusLabel: KIND_LABEL[row.kind],
+      statusLabel: row.source === "temima" && row.kind === "refused" ? "إلغاء سيد" : KIND_LABEL[row.kind],
       reasonText: row.reasonText,
       note: extra?.note || "",
       openedAt: extra?.openedAt || null,

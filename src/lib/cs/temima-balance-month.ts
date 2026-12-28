@@ -3,6 +3,7 @@ import "server-only";
 import { cairoTodayYmd, cairoYmdBounds, cairoYmdFromIso, eachCairoYmdInclusive } from "@/lib/cs/order-window";
 import { refreshTemimaBalanceLedger, temimaShippingFeeOf } from "@/lib/cs/temima-balance";
 import { temimaShippingCounts } from "@/lib/cs/temima-shipping-multiplier";
+import { syncTemimaMaintenanceReturns, TEMIMA_AUTO_RETURN_METHOD } from "@/lib/cs/temima-maintenance-returns";
 import { temimaDisplayMoneyOf } from "@/lib/cs/temima-money-display";
 import {
   addTemimaBalanceDays,
@@ -213,6 +214,7 @@ export async function loadTemimaBalanceMonth(monthInput?: string): Promise<Temim
   if (!bounds) return { ok: false, message: "الشهر غير صحيح." };
 
   await refreshTemimaBalanceLedger();
+  await syncTemimaMaintenanceReturns();
 
   const periodsMeta: Array<{ from: string; to: string }> = [];
   let cursor = bounds.from;
@@ -253,11 +255,12 @@ export async function loadTemimaBalanceMonth(monthInput?: string): Promise<Temim
           amount: unknown;
           confirmationId: number | null;
           sheetDay: string | null;
+          method: string | null;
           paidAt: Date | string | null;
           createdAt: Date | string;
         }>
       >(
-        `SELECT weekId, kind, amount, confirmationId, sheetDay, paidAt, createdAt
+        `SELECT weekId, kind, amount, confirmationId, sheetDay, method, paidAt, createdAt
          FROM CsTemimaBalanceMovement
          WHERE weekId IN (${weekIds.map(() => "?").join(",")})`,
         ...weekIds,
@@ -285,7 +288,10 @@ export async function loadTemimaBalanceMonth(monthInput?: string): Promise<Temim
       row.cash = money(row.cash + amount);
       row.cashCount += 1;
     } else {
-      const returnDay = ymdText(move.createdAt);
+      const returnDay =
+        move.method === TEMIMA_AUTO_RETURN_METHOD && move.sheetDay
+          ? String(move.sheetDay).slice(0, 10)
+          : ymdText(move.createdAt);
       const day = placeDay(returnDay, period.sunday, period.saturday, period.sunday);
       const row = dayMap.get(day);
       if (!row) continue;
@@ -559,7 +565,15 @@ export async function loadTemimaBalanceMonth(monthInput?: string): Promise<Temim
   const shippingFeeTotal = money(periods.reduce((sum, period) => sum + period.shippingFeeTotal, 0));
   const cashSettledTotal = money(periods.reduce((sum, period) => sum + period.cashSettledTotal, 0));
   const returnedTotal = money(periods.reduce((sum, period) => sum + period.returnedTotal, 0));
-  const ledgerReturnCount = movements.filter((move) => move.kind === "return").length;
+  const ledgerReturnCount = new Set(
+    movements
+      .filter((move) => move.kind === "return")
+      .map((move, index) =>
+        move.method === TEMIMA_AUTO_RETURN_METHOD && move.confirmationId
+          ? `auto:${move.confirmationId}`
+          : `manual:${index}`,
+      ),
+  ).size;
   const sheetCount = deliveredCount + refusedCount + pendingCount;
 
   const distributionKeys = [...delayCounts.keys()].sort((a, b) => a - b);
@@ -616,7 +630,7 @@ export async function loadTemimaBalanceMonth(monthInput?: string): Promise<Temim
       deskExchangeCount,
       deskReturnValue,
       reasons: [
-        { key: "temima_cancel", label: "رفض استلام تميمة", count: refusedCount },
+        { key: "temima_cancel", label: "إلغاءات سيد تميمة", count: refusedCount },
         { key: "unmarked_prev_thu_sat", label: "لم يُحسم خميس–سبت", count: unmarkedPrevThuSat },
         { key: "unmarked_curr_sun_wed", label: "لم يُحسم أحد–أربعاء", count: unmarkedCurrSunWed },
         {

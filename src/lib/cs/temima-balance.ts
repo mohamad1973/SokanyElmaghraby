@@ -22,6 +22,11 @@ import { temimaShippingLabel } from "@/lib/cs/temima-shipping-label";
 import { temimaShippingFeeAmount } from "@/lib/cs/temima-shipping-fee";
 import { temimaShippingCounts } from "@/lib/cs/temima-shipping-multiplier";
 import { getPrismaClient } from "@/lib/db";
+import {
+  loadTemimaCancellations,
+  syncTemimaMaintenanceReturns,
+  TEMIMA_AUTO_RETURN_METHOD,
+} from "@/lib/cs/temima-maintenance-returns";
 
 export { temimaApprovedDiscountOf, temimaIssueNet } from "@/lib/cs/temima-money-display";
 
@@ -1086,54 +1091,6 @@ export async function postTemimaBalanceCash(input: {
   return { ok: true as const, weekId: week.weekId };
 }
 
-export async function postTemimaBalanceReturn(input: {
-  weekStart?: string;
-  amount: number;
-  confirmationId?: number | null;
-  wooOrderNumber?: string | null;
-  note?: string | null;
-  agentId: number;
-}) {
-  const prisma = getPrismaClient();
-  if (!prisma) return { ok: false as const, message: "قاعدة البيانات غير متصلة." };
-  const week = await getOrCreateTemimaBalanceWeek(input.weekStart);
-  if (!week.ok) return week;
-  const status = await prisma.$queryRawUnsafe<Array<{ status: string }>>(
-    `SELECT status FROM CsTemimaBalanceWeek WHERE id = ? LIMIT 1`,
-    week.weekId,
-  );
-  if (status[0]?.status === "closed") return { ok: false as const, message: "الأسبوع مقفل." };
-
-  const amount = money(input.amount);
-  if (amount <= 0) return { ok: false as const, message: "أدخل قيمة المرتجع المستلم." };
-  const confirmationId = Number(input.confirmationId) || null;
-  let woo = String(input.wooOrderNumber || "").trim().slice(0, 64) || null;
-
-  if (confirmationId) {
-    const order = await prisma.csOrderConfirmation.findUnique({
-      where: { id: confirmationId },
-      select: { wooOrderNumber: true, customerSnapshot: true, depositAmount: true, depositPaid: true },
-    });
-    if (order && !woo) woo = order.wooOrderNumber;
-  }
-
-  // returns use kind 'return' but unique index is (weekId, confirmationId, kind) —
-  // multiple returns without confirmationId need confirmationId NULL — MySQL unique allows multiple NULLs.
-  await prisma.$executeRawUnsafe(
-    `INSERT INTO CsTemimaBalanceMovement
-      (weekId, kind, amount, confirmationId, wooOrderNumber, note, agentId)
-     VALUES (?, 'return', ?, ?, ?, ?, ?)`,
-    week.weekId,
-    amount,
-    confirmationId && confirmationId > 0 ? confirmationId : null,
-    woo,
-    String(input.note || "").trim().slice(0, 2000) || null,
-    input.agentId,
-  );
-  await rebuildTemimaBalanceCarry();
-  return { ok: true as const, weekId: week.weekId };
-}
-
 export async function deleteTemimaBalanceMovement(input: {
   weekStart?: string;
   movementId: number;
@@ -1153,8 +1110,10 @@ export async function deleteTemimaBalanceMovement(input: {
   );
   if (status[0]?.status === "closed") return { ok: false as const, message: "الأسبوع مقفل." };
 
-  const rows = await prisma.$queryRawUnsafe<Array<{ id: number; weekId: number; kind: string }>>(
-    `SELECT id, weekId, kind FROM CsTemimaBalanceMovement WHERE id = ? LIMIT 1`,
+  const rows = await prisma.$queryRawUnsafe<
+    Array<{ id: number; weekId: number; kind: string; method: string | null }>
+  >(
+    `SELECT id, weekId, kind, method FROM CsTemimaBalanceMovement WHERE id = ? LIMIT 1`,
     movementId,
   );
   const row = rows[0];
@@ -1164,6 +1123,9 @@ export async function deleteTemimaBalanceMovement(input: {
   }
   if (row.kind !== "cash" && row.kind !== "return") {
     return { ok: false as const, message: "يُحذف السداد والمرتجع فقط." };
+  }
+  if (row.kind === "return" && row.method === TEMIMA_AUTO_RETURN_METHOD) {
+    return { ok: false as const, message: "لا يمكن حذف مرتجع مسجّل تلقائياً من استلام الصيانة." };
   }
 
   await prisma.$executeRawUnsafe(
@@ -1190,6 +1152,7 @@ export async function closeTemimaBalanceWeek(input: { weekStart?: string; agentI
   if (!row) return { ok: false as const, message: "الأسبوع غير موجود." };
   if (row.status === "closed") return { ok: false as const, message: "الأسبوع مقفل بالفعل." };
 
+  await syncTemimaMaintenanceReturns();
   await rebuildTemimaBalanceCarry();
   const totals = await refreshWeekTotals(week.weekId);
   const closing = totals?.closing ?? money(row.closingBalance);
@@ -1268,6 +1231,7 @@ export async function loadTemimaBalanceWeek(weekStartInput?: string) {
   // Never auto-sync or rebuild on GET — use action=sync for that. Keeps week load under Vercel limits.
   const syncResult: { created: number; updated: number } = { created: 0, updated: 0 };
   await refreshTemimaBalanceLedger();
+  await syncTemimaMaintenanceReturns();
 
   const header = await prisma.$queryRawUnsafe<
     Array<{
@@ -1371,6 +1335,12 @@ export async function loadTemimaBalanceWeek(weekStartInput?: string) {
 
   const cashMoves = moves.filter((m) => m.kind === "cash");
   const returnMoves = moves.filter((m) => m.kind === "return");
+  let cancellations: Awaited<ReturnType<typeof loadTemimaCancellations>> | null = null;
+  try {
+    cancellations = await loadTemimaCancellations(week.sunday, week.saturday);
+  } catch (error) {
+    console.error("[cs] loadTemimaCancellations", error);
+  }
   const shippingFeeTotal = await temimaShippingFeeForRange(ymdText(h.sundayYmd), ymdText(h.saturdayYmd));
 
   const iso = (value: Date | string | null | undefined) => {
@@ -1416,7 +1386,9 @@ export async function loadTemimaBalanceWeek(weekStartInput?: string) {
       wooOrderNumber: m.wooOrderNumber || "",
       note: m.note || "",
       createdAt: iso(m.createdAt),
+      automatic: m.method === TEMIMA_AUTO_RETURN_METHOD,
     })),
+    cancellations,
     sync: syncResult,
   };
 }

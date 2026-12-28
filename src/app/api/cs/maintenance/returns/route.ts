@@ -399,6 +399,15 @@ export async function POST(request: Request) {
         { status: 400 },
       );
     }
+    try {
+      const { ensureTemimaBalanceTables } = await import("@/lib/cs/temima-balance");
+      const { syncTemimaMaintenanceReturns } = await import("@/lib/cs/temima-maintenance-returns");
+      await ensureTemimaBalanceTables();
+      await syncTemimaMaintenanceReturns();
+    } catch (error) {
+      // The inspection is saved; the balance retries synchronization when it loads.
+      console.error("[cs/maintenance/returns] temima balance sync", error);
+    }
     return NextResponse.json({
       review: result.review,
       ...("product" in result && result.product ? { product: result.product } : {}),

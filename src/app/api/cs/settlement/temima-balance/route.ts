@@ -7,7 +7,6 @@ import {
   deleteTemimaBalanceMovement,
   loadTemimaBalanceWeek,
   postTemimaBalanceCash,
-  postTemimaBalanceReturn,
   syncTemimaBalanceIssues,
   type TemimaCashMethod,
 } from "@/lib/cs/temima-balance";
@@ -90,15 +89,10 @@ export async function POST(request: Request) {
 
   if (body.action === "return") {
     if (!access.canEdit) return NextResponse.json({ message: "غير مصرح." }, { status: 403 });
-    const saved = await postTemimaBalanceReturn({
-      weekStart: body.week,
-      amount: Number(body.amount),
-      confirmationId: body.confirmationId,
-      wooOrderNumber: body.wooOrderNumber,
-      note: body.note,
-      agentId: access.agentId,
-    });
-    return NextResponse.json(saved.ok ? saved : { message: saved.message }, { status: saved.ok ? 200 : 400 });
+    return NextResponse.json(
+      { message: "المرتجعات تُسجَّل تلقائياً عند استلام الصيانة. الدفتر الأسبوعي يستقبل السدادات فقط." },
+      { status: 400 },
+    );
   }
 
   if (body.action === "delete") {

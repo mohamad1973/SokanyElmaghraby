@@ -59,6 +59,15 @@ type ReturnMove = {
   wooOrderNumber: string;
   note: string;
   createdAt: string | null;
+  automatic?: boolean;
+};
+
+type Cancellation = {
+  confirmationId: number;
+  wooOrderNumber: string;
+  day: string;
+  amount: number;
+  received: boolean;
 };
 
 function egp(n: number) {
@@ -78,6 +87,7 @@ export function TemimaBalanceClient() {
   const [issues, setIssues] = useState<Issue[]>([]);
   const [cashMoves, setCashMoves] = useState<CashMove[]>([]);
   const [returnMoves, setReturnMoves] = useState<ReturnMove[]>([]);
+  const [cancellations, setCancellations] = useState<Cancellation[] | null>(null);
   const [canEdit, setCanEdit] = useState(false);
   const [canClose, setCanClose] = useState(false);
   const [loading, setLoading] = useState(true);
@@ -87,12 +97,6 @@ export function TemimaBalanceClient() {
     amount: "",
     method: "cash" as "cash" | "wallet" | "instapay",
     refText: "",
-    note: "",
-  });
-  const [returnForm, setReturnForm] = useState({
-    amount: "",
-    wooOrderNumber: "",
-    confirmationId: "",
     note: "",
   });
 
@@ -109,6 +113,7 @@ export function TemimaBalanceClient() {
         issues?: Issue[];
         cashMoves?: CashMove[];
         returnMoves?: ReturnMove[];
+        cancellations?: Cancellation[] | null;
         canEdit?: boolean;
         canClose?: boolean;
         sync?: { created?: number; updated?: number };
@@ -123,6 +128,7 @@ export function TemimaBalanceClient() {
       setIssues(body.issues || []);
       setCashMoves(body.cashMoves || []);
       setReturnMoves(body.returnMoves || []);
+      setCancellations(body.cancellations ?? null);
       setCanEdit(Boolean(body.canEdit));
       setCanClose(Boolean(body.canClose));
       if (body.sync && (body.sync.created || 0) > 0) {
@@ -219,7 +225,7 @@ export function TemimaBalanceClient() {
               onClick={() =>
                 void post(
                   { action: "sync" },
-                  "اتضافت أوردرات الشيت الجديدة، واتصححت قيمة الصادر لأوردرات الخصم المعتمد. السداد والمرتجع ثابتين.",
+                  "اتضافت أوردرات الشيت الجديدة، واتصححت قيمة الصادر لأوردرات الخصم المعتمد. السداد ثابت، والمرتجعات تُسجَّل تلقائياً من استلام الصيانة.",
                 )
               }
               className="h-10 rounded-xl bg-[#E5E5E5] px-4 text-sm font-extrabold text-[#14213D] disabled:opacity-60"
@@ -227,7 +233,7 @@ export function TemimaBalanceClient() {
               مزامنة الشيت
             </button>
             <p className="max-w-xs text-[10px] font-bold text-[#14213D]/55">
-              يضيف أوردرات الشيت الجديدة، ويرفع صادر الخصم المعتمد لقيمة ما قبل الخصم. السداد والمرتجع ثابتين.
+              يضيف أوردرات الشيت الجديدة، ويرفع صادر الخصم المعتمد لقيمة ما قبل الخصم. السداد ثابت، والمرتجعات تُسجَّل تلقائياً من استلام الصيانة.
             </p>
           </div>
         ) : null}
@@ -373,72 +379,28 @@ export function TemimaBalanceClient() {
         </section>
 
         <section className="rounded-2xl bg-white p-4 shadow ring-1 ring-[#14213D]/10">
-          <h2 className="text-sm font-extrabold text-[#14213D]">{canEdit ? "تسجيل مرتجع مستلم" : "مرتجع مستلم"}</h2>
-          <p className="mt-1 text-xs font-bold text-[#14213D]/60">بعد استلام البضاعة فعليًا — ينقص من الرصيد.</p>
-          {canEdit ? (
-          <div className="mt-3 space-y-2">
-            <input
-              type="number"
-              min={0}
-              step="0.01"
-              placeholder="قيمة المرتجع"
-              value={returnForm.amount}
-              disabled={!canEdit || locked || busy}
-              onChange={(e) => setReturnForm({ ...returnForm, amount: e.target.value })}
-              className="h-10 w-full rounded-xl border border-[#E5E5E5] bg-[#F5F5F0] px-3 text-sm font-bold"
-            />
-            <input
-              placeholder="رقم الأوردر (اختياري)"
-              value={returnForm.wooOrderNumber}
-              disabled={!canEdit || locked}
-              onChange={(e) => setReturnForm({ ...returnForm, wooOrderNumber: e.target.value })}
-              className="h-10 w-full rounded-xl border border-[#E5E5E5] bg-[#F5F5F0] px-3 text-sm font-bold"
-            />
-            <input
-              placeholder="confirmationId (اختياري)"
-              value={returnForm.confirmationId}
-              disabled={!canEdit || locked}
-              onChange={(e) => setReturnForm({ ...returnForm, confirmationId: e.target.value })}
-              className="h-10 w-full rounded-xl border border-[#E5E5E5] bg-[#F5F5F0] px-3 text-sm font-bold"
-            />
-            <textarea
-              placeholder="ملاحظة"
-              value={returnForm.note}
-              disabled={!canEdit || locked}
-              onChange={(e) => setReturnForm({ ...returnForm, note: e.target.value })}
-              className="min-h-16 w-full rounded-xl border border-[#E5E5E5] bg-[#F5F5F0] px-3 py-2 text-sm font-bold"
-            />
-            <button
-              type="button"
-              disabled={!canEdit || locked || busy}
-              onClick={async () => {
-                const ok = await post(
-                  {
-                    action: "return",
-                    amount: Number(returnForm.amount),
-                    wooOrderNumber: returnForm.wooOrderNumber,
-                    confirmationId: Number(returnForm.confirmationId) || undefined,
-                    note: returnForm.note,
-                  },
-                  "اتسجّل المرتجع المستلم.",
-                );
-                if (ok) setReturnForm({ amount: "", wooOrderNumber: "", confirmationId: "", note: "" });
-              }}
-              className="h-10 rounded-xl bg-[#14213D] px-4 text-sm font-extrabold text-white disabled:opacity-60"
-            >
-              حفظ المرتجع
-            </button>
-          </div>
-          ) : null}
-          <ul className="mt-4 max-h-48 space-y-1 overflow-y-auto text-xs font-bold text-[#14213D]">
+          <h2 className="text-sm font-extrabold text-[#14213D]">{week && week.sundayYmd < "2026-12-01" ? "مرتجعات مسجّلة سابقاً" : "مرتجعات استلمتها الصيانة"} ({returnMoves.length})</h2>
+          <p className="mt-1 text-xs font-bold text-[#14213D]/60">
+            {week && week.sundayYmd < "2026-12-01"
+              ? "مرتجعات محفوظة من الفترات السابقة، وتنقص من الرصيد."
+              : "تُسجَّل تلقائياً بتاريخ استلام الصيانة، وتنقص من الرصيد."}{" "}
+            <Link href="/cs/maintenance" className="underline">فتح الصيانة</Link>
+          </p>
+          <ul className="mt-4 max-h-96 space-y-1 overflow-y-auto text-xs font-bold text-[#14213D]">
             {returnMoves.map((row) => (
               <li key={row.id} className="flex items-center justify-between gap-2 rounded-lg bg-[#F5F5F0] px-2 py-1">
                 <span>
-                  {egp(row.amount)}
-                  {row.wooOrderNumber ? ` · #${row.wooOrderNumber}` : ""}
+                  {egp(row.amount)} ج.م
+                  {row.wooOrderNumber ? (
+                    row.confirmationId ? (
+                      <> · <Link href={`/cs/orders/${row.confirmationId}`} className="underline">#{row.wooOrderNumber}</Link></>
+                    ) : (
+                      ` · #${row.wooOrderNumber}`
+                    )
+                  ) : null}
                   {row.note ? ` · ${row.note}` : ""}
                 </span>
-                {canDelete ? (
+                {canDelete && !row.automatic ? (
                   <button
                     type="button"
                     disabled={busy}
@@ -455,6 +417,51 @@ export function TemimaBalanceClient() {
           </ul>
         </section>
       </div>
+
+      {week ? (
+        <section className="rounded-2xl bg-white p-4 shadow ring-1 ring-[#14213D]/10">
+          <h2 className="text-sm font-extrabold text-[#14213D]">
+            إلغاءات سيد {cancellations ? `(${cancellations.length})` : ""}
+          </h2>
+          <p className="mt-1 text-xs font-bold text-[#14213D]/60">
+            للعرض فقط — الإلغاء لا ينقص من الرصيد حتى تستلم الصيانة الأوردر.
+          </p>
+          {cancellations ? (
+            <>
+              <div className="mt-3 grid gap-2 text-xs font-bold text-[#14213D] sm:grid-cols-3">
+                <p className="rounded-lg bg-[#F5F5F0] p-2">
+                  إجمالي الإلغاءات: {cancellations.length} · {egp(cancellations.reduce((sum, row) => sum + row.amount, 0))} ج.م
+                </p>
+                <p className="rounded-lg bg-[#F5F5F0] p-2">
+                  استلمتها الصيانة بالكامل: {cancellations.filter((row) => row.received).length}
+                </p>
+                <p className="rounded-lg bg-[#F5F5F0] p-2">
+                  لم يكتمل استلامها: {cancellations.filter((row) => !row.received).length} ·{" "}
+                  {egp(cancellations.filter((row) => !row.received).reduce((sum, row) => sum + row.amount, 0))} ج.م
+                </p>
+              </div>
+              {cancellations.length ? (
+                <details className="mt-3">
+                  <summary className="cursor-pointer text-xs font-extrabold text-[#14213D]">عرض تفاصيل الإلغاءات</summary>
+                  <ul className="mt-2 max-h-72 space-y-1 overflow-y-auto text-xs font-bold text-[#14213D]">
+                    {cancellations.map((row) => (
+                      <li key={row.confirmationId} className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-[#F5F5F0] px-2 py-1">
+                        <span>
+                          <Link href={`/cs/orders/${row.confirmationId}`} className="underline">#{row.wooOrderNumber}</Link>
+                          {" · "}{row.day}{" · "}{egp(row.amount)} ج.م
+                        </span>
+                        <span>{row.received ? "استلمته الصيانة" : "لم يكتمل استلام الصيانة"}</span>
+                      </li>
+                    ))}
+                  </ul>
+                </details>
+              ) : null}
+            </>
+          ) : (
+            <p className="mt-2 text-xs font-bold text-red-700">تعذر تحميل إلغاءات سيد.</p>
+          )}
+        </section>
+      ) : null}
 
       <section className="overflow-x-auto rounded-2xl bg-white shadow ring-1 ring-[#14213D]/10">
         <div className="border-b border-[#14213D]/10 px-4 py-3">

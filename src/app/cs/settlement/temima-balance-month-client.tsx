@@ -225,7 +225,7 @@ export function TemimaBalanceMonthClient() {
 
           <div className="grid gap-3 sm:grid-cols-3">
             <div className="rounded-2xl bg-white p-3 shadow ring-1 ring-[#14213D]/10 print:shadow-none">
-              <p className="text-xs font-bold text-[#14213D]/60">نسبة رفض الاستلام</p>
+              <p className="text-xs font-bold text-[#14213D]/60">نسبة إلغاءات سيد</p>
               <p className="mt-1 text-lg font-extrabold text-[#14213D]">{data.summary.refuseRate}%</p>
               <p className="text-[11px] font-bold text-[#14213D]/60">
                 {data.summary.refusedCount} من {data.summary.sheetCount} أوردر شيت
@@ -280,7 +280,7 @@ export function TemimaBalanceMonthClient() {
                 <table className="min-w-full border-collapse text-xs font-bold text-[#14213D]">
                   <thead>
                     <tr className="bg-[#F5F5F0]">
-                      {["اليوم", "صادر", "ديبوزت", "خصم معتمد", "صافي", "سداد", "مرتجع", "شيت", "تم بنجاح", "رفض", "لم يحسم"].map((head) => (
+                      {["اليوم", "صادر", "ديبوزت", "خصم معتمد", "صافي", "سداد", "مرتجع", "شيت", "تم بنجاح", "إلغاءات سيد", "لم يحسم"].map((head) => (
                         <th key={head} className="border border-black/10 px-2 py-2 text-right">
                           {head}
                         </th>
@@ -374,16 +374,16 @@ export function TemimaBalanceMonthClient() {
           </section>
 
           <section className="space-y-2 rounded-2xl bg-white p-3 shadow ring-1 ring-[#14213D]/10 print:shadow-none">
-            <h3 className="text-base font-extrabold text-[#14213D]">تحليل رفض الاستلام والمرتجعات</h3>
+            <h3 className="text-base font-extrabold text-[#14213D]">تحليل إلغاءات سيد والمرتجعات</h3>
             <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
               <div className="rounded-xl bg-[#F5F5F0] p-2">
-                <p className="text-[11px] font-bold text-[#14213D]/60">رفض الاستلام</p>
+                <p className="text-[11px] font-bold text-[#14213D]/60">إلغاءات سيد (لا تُخصم)</p>
                 <p className="text-sm font-extrabold text-[#14213D]">
                   {data.returns.refusedCount} · {data.summary.refuseRate}%
                 </p>
               </div>
               <div className="rounded-xl bg-[#F5F5F0] p-2">
-                <p className="text-[11px] font-bold text-[#14213D]/60">مرتجع مستلم في الدفتر</p>
+                <p className="text-[11px] font-bold text-[#14213D]/60">مرتجع مستلم (يُخصم من الرصيد)</p>
                 <p className="text-sm font-extrabold text-[#14213D]">
                   {data.returns.ledgerReturnCount} · {egp(data.returns.ledgerReturnValue)} ج.م
                 </p>
@@ -410,7 +410,7 @@ export function TemimaBalanceMonthClient() {
               </div>
             ) : null}
             <p className="text-xs font-bold text-[#14213D]/70">
-              لم يُحسم بعد من شيت الشهر: {data.summary.pendingCount}. مرتجعات الاستقبال بند منفصل عن رفض الاستلام وعن مرتجع الدفتر.
+              لم يُحسم بعد من شيت الشهر: {data.summary.pendingCount}. تُخصم المرتجعات تلقائياً عند استلام الصيانة، وتُسجَّل بتاريخ الاستلام. مرتجعات الاستقبال بند منفصل.
             </p>
           </section>
         </div>
