@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
 import {
   TEMIMA_SHIPPING_COUNTS,
@@ -77,18 +77,22 @@ export function TemimaShippingClient({ canMark }: { canMark: boolean }) {
   const [loading, setLoading] = useState(true);
   const [message, setMessage] = useState("");
   const [savingId, setSavingId] = useState<number | null>(null);
+  const requestRef = useRef(0);
+  const rangeRef = useRef({ from: fromDay, to: toDay });
 
   const load = useCallback(async (from: string, to: string) => {
+    const request = ++requestRef.current;
     setLoading(true);
     setMessage("");
     const qs = new URLSearchParams();
     if (from) qs.set("from", from);
     if (to) qs.set("to", to);
     try {
-      const res = await fetch(`/api/cs/settlement/temima-shipping?${qs}`);
+      const res = await fetch(`/api/cs/settlement/temima-shipping?${qs}`, { cache: "no-store" });
       const body = (await res.json().catch(() => null)) as
         | { rows?: ShippingRow[]; message?: string }
         | null;
+      if (request !== requestRef.current) return;
       if (!res.ok) {
         setMessage(body?.message || "تعذر تحميل قيمة شحن الأوردرات.");
         setRows([]);
@@ -96,15 +100,20 @@ export function TemimaShippingClient({ canMark }: { canMark: boolean }) {
       }
       setRows(Array.isArray(body?.rows) ? body.rows : []);
     } catch {
+      if (request !== requestRef.current) return;
       setMessage("تعذر تحميل قيمة شحن الأوردرات.");
       setRows([]);
     } finally {
-      setLoading(false);
+      if (request === requestRef.current) setLoading(false);
     }
   }, []);
 
   useEffect(() => {
+    rangeRef.current = { from: fromDay, to: toDay };
     void load(fromDay, toDay);
+    return () => {
+      requestRef.current += 1;
+    };
   }, [fromDay, toDay, load]);
 
   async function saveShipping(confirmationId: number, change: { isLarge: boolean } | { shippingCount: number }) {
@@ -118,8 +127,12 @@ export function TemimaShippingClient({ canMark }: { canMark: boolean }) {
         body: JSON.stringify({ confirmationId, ...change }),
       });
       const body = (await res.json().catch(() => null)) as { message?: string } | null;
-      setMessage(body?.message || (res.ok ? "تم." : "تعذر حفظ قيمة الشحن."));
-      if (res.ok) await load(fromDay, toDay);
+      const current = rangeRef.current;
+      const sameRange = current.from === fromDay && current.to === toDay;
+      if (res.ok) await load(current.from, current.to);
+      if (sameRange || !res.ok) {
+        setMessage(body?.message || (res.ok ? "تم." : "تعذر حفظ قيمة الشحن."));
+      }
     } catch {
       setMessage("تعذر حفظ قيمة الشحن.");
     } finally {
@@ -147,7 +160,7 @@ export function TemimaShippingClient({ canMark }: { canMark: boolean }) {
         <p className="text-sm font-bold text-[#14213D]/70">مفيش أوردرات تميمة مسلّمة في الفترة دي.</p>
       ) : null}
       <div className="grid gap-2">
-        {rows.map((order) => (
+        {(loading ? [] : rows).map((order) => (
           <article key={order.confirmationId} className="grid gap-2 rounded-2xl bg-white p-3 ring-1 ring-[#14213D]/10">
             <div className="flex flex-wrap items-start justify-between gap-2">
               <div>
