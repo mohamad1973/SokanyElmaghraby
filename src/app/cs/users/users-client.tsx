@@ -381,6 +381,16 @@ export function CsUsersClient() {
                           type="button"
                           disabled={loading}
                           onClick={() => {
+                            if (a.username === "mm") {
+                              const shared = window.prompt("باسورد جديد مشترك مع لوحة توليانو (8 أحرف على الأقل):");
+                              if (!shared) return;
+                              if (shared.length < 8) {
+                                setMessage("باسورد الأدمن mm لازم 8 أحرف على الأقل.");
+                                return;
+                              }
+                              void patch(a.id, { password: shared });
+                              return;
+                            }
                             const password = window.prompt("باسورد جديد (6 أحرف على الأقل):");
                             if (password && password.length >= 6) void patch(a.id, { password });
                           }}

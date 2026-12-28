@@ -2,6 +2,11 @@ import "server-only";
 
 import { getPrismaClient } from "@/lib/db";
 import { hashPassword, verifyPassword } from "@/lib/security";
+import {
+  forceSetStoreAdminPassword,
+  getStoreAdminEnvIdentity,
+  verifyStoreAdminLogin,
+} from "@/lib/store-admin-auth";
 import { ensureSokanyAwbTables } from "@/lib/cs/sokany-waybill";
 import {
   ensureTemimaShippingMultiplierTable,
@@ -970,7 +975,12 @@ export async function authenticateCsAgent(usernameOrEmail: string, password: str
 
   const agent = await findAgentByUsername(usernameOrEmail);
   if (!agent || !agent.isActive) return null;
-  const ok = await verifyPassword(password, agent.passwordHash);
+  const agentUsername = normalizeCsUsername(agent.username || agent.email?.split("@")[0] || "");
+  // The mm admin shares one password record with the store admin panel.
+  const ok =
+    agentUsername === "mm"
+      ? await verifyStoreAdminLogin(getStoreAdminEnvIdentity().username, password)
+      : await verifyPassword(password, agent.passwordHash);
   if (!ok) return null;
 
   const roles = parseCsRoles(agent);
@@ -1231,6 +1241,7 @@ export async function updateCsAgentByAdmin(input: {
   name?: string;
   password?: string;
   phone?: string | null;
+  actorId?: number;
 }) {
   const prisma = getPrismaClient();
   if (!prisma) return { ok: false as const, message: "قاعدة البيانات غير متصلة." };
@@ -1267,7 +1278,15 @@ export async function updateCsAgentByAdmin(input: {
       ? normalizeAgentPhone(input.phone)
       : ((agent as { phone?: string | null }).phone || null);
   let passwordHash = agent.passwordHash;
-  if (input.password && input.password.length >= 6) {
+  const sharedPassword = username === "mm" && input.password ? String(input.password) : "";
+  if (sharedPassword) {
+    if (Number(input.actorId) !== Number(agent.id)) {
+      return { ok: false as const, message: "تغيير باسورد الأدمن mm متاح لحساب mm نفسه فقط." };
+    }
+    if (sharedPassword.length < 8) {
+      return { ok: false as const, message: "باسورد الأدمن mm لازم 8 أحرف على الأقل." };
+    }
+  } else if (input.password && input.password.length >= 6) {
     passwordHash = await hashPassword(input.password);
   }
 
@@ -1286,6 +1305,11 @@ export async function updateCsAgentByAdmin(input: {
     );
   } catch {
     return { ok: false as const, message: "تعذر التحديث." };
+  }
+
+  if (sharedPassword) {
+    const saved = await forceSetStoreAdminPassword(sharedPassword);
+    if (!saved.ok) return saved;
   }
 
   const updated = await getCsAgentById(input.id);

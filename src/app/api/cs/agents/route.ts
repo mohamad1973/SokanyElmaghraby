@@ -113,6 +113,7 @@ export async function PATCH(request: Request) {
     name: body.name,
     password: body.password,
     phone: body.phone,
+    actorId: Number(session.user.csAgentId),
   });
   if (!result.ok) return NextResponse.json({ message: result.message }, { status: 400 });
   return NextResponse.json({ ok: true, agent: result.agent });
