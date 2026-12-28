@@ -1254,6 +1254,7 @@ export type TemimaBalanceIssueRow = {
   openAmount: number;
   shippingLabel: string;
   shippingFee: number;
+  shippingCount?: number;
   shippingSpecial: boolean;
 };
 
@@ -1362,6 +1363,7 @@ export async function loadTemimaBalanceWeek(weekStartInput?: string) {
         openAmount: Math.max(0, money(netAmount - returnedAmount)),
         shippingLabel: shipping.label,
         shippingFee: collected?.disposition === "collect" ? shipping.fee : 0,
+        shippingCount: collected?.disposition === "collect" ? collected.shippingCount || 1 : 1,
         shippingSpecial: Boolean(collected?.isLarge && collected.disposition === "collect"),
       };
     })

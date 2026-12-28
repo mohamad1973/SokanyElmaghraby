@@ -18,3 +18,8 @@ export function temimaShippingFeeAmount(isLarge: boolean, shippingCount: number 
 export function temimaShippingFeeText(isLarge: boolean, shippingCount: number = 1) {
   return String(temimaShippingFeeAmount(isLarge, shippingCount));
 }
+
+export function temimaShippingCalculation(fee: number, shippingCount: number = 1) {
+  const count = temimaShippingCountOf(shippingCount);
+  return count > 1 ? `75 × ${count} = ${75 * count} ج` : `${fee} ج`;
+}

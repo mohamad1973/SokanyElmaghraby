@@ -38,6 +38,8 @@ type Issue = {
   returnedAmount: number;
   openAmount: number;
   shippingLabel: string;
+  shippingFee?: number;
+  shippingCount?: number;
 };
 
 type CashMove = {
@@ -492,7 +494,13 @@ export function TemimaBalanceClient() {
                 <td className="px-3 py-2 tabular-nums">{egp(row.cashDepositAmount ?? 0)}</td>
                 <td className="px-3 py-2 tabular-nums">{egp(row.approvedDiscountAmount ?? 0)}</td>
                 <td className="px-3 py-2 tabular-nums">{egp(row.netAmount)}</td>
-                <td className="px-3 py-2">{row.shippingLabel || "شحن عادي"}</td>
+                <td className="px-3 py-2">
+                  {row.shippingFee && row.shippingFee > 0
+                    ? row.shippingCount && row.shippingCount > 1
+                      ? `75 × ${row.shippingCount} = ${row.shippingFee} ج`
+                      : `${row.shippingLabel || "شحن عادي"} — ${row.shippingFee} ج`
+                    : row.shippingLabel || "شحن عادي"}
+                </td>
                 <td className="px-3 py-2 tabular-nums">{egp(row.returnedAmount)}</td>
                 <td className="px-3 py-2 tabular-nums">{egp(row.openAmount)}</td>
               </tr>

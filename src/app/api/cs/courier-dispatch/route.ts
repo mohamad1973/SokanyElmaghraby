@@ -11,6 +11,7 @@ import {
 import { applyPartialDelivery, listPartialDeliveryLines } from "@/lib/cs/partial-delivery";
 import { applySupervisorOrderResult, clearSupervisorOrderResult } from "@/lib/cs/temima-settlement";
 import { ensureCsTables } from "@/lib/cs/agents";
+import { temimaShippingDetails } from "@/lib/cs/temima-shipping-details";
 import { resolveCsViewer } from "@/lib/cs/confirmations";
 import { requireCsSession } from "@/lib/session-guards";
 
@@ -140,6 +141,14 @@ export async function POST(request: Request) {
       agentId: access.session.user.csAgentId!,
       allowClosed: access.viewer.isAdmin || access.viewer.isCourierSupervisor,
     });
+    if (marked.ok) {
+      try {
+        const shipping = (await temimaShippingDetails([confirmationId])).get(confirmationId);
+        return NextResponse.json({ ...marked, shipping });
+      } catch (error) {
+        console.warn("[cs] shipping details after marking:", error);
+      }
+    }
     return NextResponse.json(marked.ok ? marked : { message: marked.message }, { status: marked.ok ? 200 : 400 });
   }
 

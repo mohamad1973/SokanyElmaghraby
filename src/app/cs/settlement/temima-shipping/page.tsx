@@ -26,7 +26,7 @@ export default async function TemimaShippingValuePage() {
   return (
     <div className="space-y-0">
       <TemimaAccountsTabs active="shipping" showBalance={canLedger} />
-      <TemimaShippingClient canMark={isEid} />
+      <TemimaShippingClient canMark={Boolean(viewer.isAdmin) || isEid} />
     </div>
   );
 }

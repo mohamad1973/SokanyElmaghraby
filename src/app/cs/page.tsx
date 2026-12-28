@@ -1,7 +1,7 @@
 import { redirect, unstable_rethrow } from "next/navigation";
 
 import { restampTodayAssignmentsOnce } from "@/lib/cs/assignments";
-import { ensureCsTables, ensureDefaultCsAgent, isAccountingRole, isShippingRole, listActiveCsAgents } from "@/lib/cs/agents";
+import { canAccessTemimaLedgerAccounts, ensureCsTables, ensureDefaultCsAgent, isAccountingRole, isShippingRole, listActiveCsAgents } from "@/lib/cs/agents";
 import { listCsQueuePage, resolveCsViewer } from "@/lib/cs/confirmations";
 import { cairoTodayYmd, cairoYesterdayYmd } from "@/lib/cs/order-window";
 import { listCourierAgents } from "@/lib/cs/courier-dispatch";
@@ -10,9 +10,8 @@ import { listTemimaCutoffs, listTemimaSheetLockers } from "@/lib/cs/temima-cutof
 import { canLockTemimaCutoff } from "@/lib/cs/temima-sheet";
 import { listTemimaFrozenDays } from "@/lib/cs/temima-sheet-freeze";
 import { listTemimaSheetEdits, listUnifiedSayedSheet } from "@/lib/cs/temima-sheet-edits";
-import { temimaShippingFeeAmount } from "@/lib/cs/temima-shipping-fee";
-import { temimaShippingCounts } from "@/lib/cs/temima-shipping-multiplier";
-import { closedTemimaWeekIds, openSettlementMarks, temimaCollectIsLargeByConfirmation } from "@/lib/cs/temima-settlement";
+import { temimaShippingDetails } from "@/lib/cs/temima-shipping-details";
+import { closedTemimaWeekIds, openSettlementMarks } from "@/lib/cs/temima-settlement";
 import { requireCsSession } from "@/lib/session-guards";
 
 import { CsQueueClient } from "./cs-queue-client";
@@ -87,17 +86,16 @@ export default async function CsHomePage({
       const today = cairoTodayYmd();
       const sheet = await listUnifiedSayedSheet(today, today);
       const sheetIds = sheet.map((item) => item.id);
-      const [marks, closedWeeks, largeById] = await Promise.all([
+      const [marks, closedWeeks, shipping] = await Promise.all([
         openSettlementMarks(sheetIds),
         closedTemimaWeekIds(sheetIds),
-        temimaCollectIsLargeByConfirmation(sheetIds),
+        temimaShippingDetails(sheetIds),
       ]);
-      const shippingCounts = await temimaShippingCounts([...largeById.keys()]);
       initialItems = sheet.map((item) => ({
         ...item,
         settlementDisposition: (marks.get(item.id) || "") as "" | "collect" | "return" | "postpone",
         temimaWeekClosed: closedWeeks.has(item.id),
-        temimaShippingFee: temimaShippingFeeAmount(Boolean(largeById.get(item.id)), shippingCounts.get(item.id) || 1),
+        ...shipping.get(item.id),
       }));
       temimaSheetEdits = await listTemimaSheetEdits();
     } else {
@@ -111,11 +109,20 @@ export default async function CsHomePage({
         limit: 200,
       });
       const queueIds = queue.items.map((item) => item.id);
-      const [marks, closedWeeks] = await Promise.all([openSettlementMarks(queueIds), closedTemimaWeekIds(queueIds)]);
+      const shippingIds =
+        viewer.isAdmin || isSupervisor || isAccounting
+          ? queue.items.filter((item) => item.shippingCompany === "sayed_temima").map((item) => item.id)
+          : [];
+      const [marks, closedWeeks, shipping] = await Promise.all([
+        openSettlementMarks(queueIds),
+        closedTemimaWeekIds(queueIds),
+        temimaShippingDetails(shippingIds),
+      ]);
       initialItems = queue.items.map((item) => ({
         ...item,
         settlementDisposition: (marks.get(item.id) || "") as "" | "collect" | "return" | "postpone",
         temimaWeekClosed: closedWeeks.has(item.id),
+        ...shipping.get(item.id),
       }));
       temimaSheetEdits = isSupervisor ? await listTemimaSheetEdits() : [];
       initialHasMore = queue.hasMore;
@@ -147,6 +154,13 @@ export default async function CsHomePage({
         showOfficialMarks={isCourierSupervisor || viewer.isAdmin || isAccounting}
         canPressOfficial={isCourierSupervisor || viewer.isAdmin}
         canEditClosedWeek={viewer.isAdmin}
+        canEditTemimaShipping={Boolean(viewer.isAdmin)}
+        canViewTemimaShipping={canAccessTemimaLedgerAccounts({
+          isAdmin: viewer.isAdmin,
+          isSupervisor: viewer.isSupervisor,
+          isAccounting: viewer.isAccounting,
+          csIsSupervisor: session.user.csIsSupervisor,
+        })}
         canOpenOrders={!isCourierSupervisor || viewer.isAdmin}
         canSetTemimaCutoff={canLockTemimaCutoff({
           isAdmin: viewer.isAdmin,

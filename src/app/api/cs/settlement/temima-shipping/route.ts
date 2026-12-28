@@ -22,7 +22,7 @@ async function accessOrNull() {
   const isEid =
     Boolean(viewer.isMonaCourier) && monaCourierBucketFromName(String(viewer.agent?.name || "")) === "eid";
   if (!canLedger && !isEid) return null;
-  return { session, viewer, isEid, canViewBalance: canLedger };
+  return { session, viewer, isEid, canMark: Boolean(viewer.isAdmin) || isEid, canViewBalance: canLedger };
 }
 
 export async function GET(request: Request) {
@@ -36,7 +36,7 @@ export async function GET(request: Request) {
   if (!listed.ok) return NextResponse.json({ message: listed.message }, { status: 503 });
   return NextResponse.json({
     ok: true,
-    canMark: access.isEid,
+    canMark: access.canMark,
     canViewBalance: access.canViewBalance,
     rows: listed.rows,
   });
@@ -45,8 +45,8 @@ export async function GET(request: Request) {
 export async function POST(request: Request) {
   const access = await accessOrNull();
   if (!access) return NextResponse.json({ message: "غير مصرح." }, { status: 403 });
-  if (!access.isEid) {
-    return NextResponse.json({ message: "تأكيد نوع الشحن لحساب عيد فقط." }, { status: 403 });
+  if (!access.canMark) {
+    return NextResponse.json({ message: "تعديل قيمة الشحن للأدمن وحساب عيد فقط." }, { status: 403 });
   }
   const body = (await request.json().catch(() => null)) as {
     confirmationId?: number;

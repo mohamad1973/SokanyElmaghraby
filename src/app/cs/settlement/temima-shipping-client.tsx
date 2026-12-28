@@ -133,8 +133,8 @@ export function TemimaShippingClient({ canMark }: { canMark: boolean }) {
         <h1 className="text-2xl font-extrabold text-[#14213D]">قيمة شحن أوردرات</h1>
         <p className="mt-1 text-sm font-bold text-[#14213D]/70">
           {canMark
-            ? "الشحنة العادية 75، والكبير 100. لو الأوردر فيه أكثر من شحنة، اختار عدد الشحنات ويتحسب كل واحدة 75."
-            : "التعليم لحساب عيد فقط. الشحنة العادية 75، والكبير 100، والشحنات المتعددة 75 لكل شحنة."}
+            ? "الشحنة العادية 75، والكبير 100. لو الأوردر فيه أكثر من شحنة، اختار عدد الشحنات ويتحسب كل واحدة 75، وتظهر القيمة في شيت سيد تميمة ورصيد تميمة."
+            : "تعديل الشحن للأدمن وحساب عيد فقط. الشحنة العادية 75، والكبير 100، والشحنات المتعددة 75 لكل شحنة."}
         </p>
       </div>
       <div className="flex flex-wrap items-center gap-2 rounded-2xl bg-white p-3 ring-1 ring-[#14213D]/10">
@@ -207,11 +207,13 @@ export function TemimaShippingClient({ canMark }: { canMark: boolean }) {
                   >
                     {TEMIMA_SHIPPING_COUNTS.map((count) => (
                       <option key={count} value={count}>
-                        ×{count} —{" "}
-                        {count === 1 && temimaShippingCountOf(order.shippingCount) === 1
-                          ? temimaShippingFeeAmount(order.isLarge)
-                          : temimaShippingFeeAmount(false, count)}{" "}
-                        ج
+                        {count === 1
+                          ? `شحنة واحدة = ${
+                              temimaShippingCountOf(order.shippingCount) === 1
+                                ? temimaShippingFeeAmount(order.isLarge)
+                                : temimaShippingFeeAmount(false)
+                            } جنيه`
+                          : `${count} شحنات = 75 × ${count} = ${temimaShippingFeeAmount(false, count)} جنيه`}
                       </option>
                     ))}
                   </select>

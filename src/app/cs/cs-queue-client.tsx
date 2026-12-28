@@ -31,8 +31,14 @@ import {
   type TemimaSheetLocker,
 } from "@/lib/cs/temima-sheet";
 import { temimaDisplayMoneyOf } from "@/lib/cs/temima-money-display";
+import { temimaShippingCalculation } from "@/lib/cs/temima-shipping-fee";
+import { TemimaOrderShipping, type TemimaOrderShippingValue } from "./temima-order-shipping";
 
 export type CsQueueItem = {
+  temimaShippingCount?: number;
+  temimaShippingLarge?: boolean;
+  temimaShippingEditable?: boolean;
+  temimaShippingMonthClosed?: boolean;
   id: number;
   wooOrderId: number;
   wooOrderNumber: string;
@@ -870,6 +876,8 @@ function TemimaCutoffBox({
 
 type Props = {
   initialItems: CsQueueItem[];
+  canEditTemimaShipping?: boolean;
+  canViewTemimaShipping?: boolean;
   isSupervisor?: boolean;
   isHomeConfirmOnly?: boolean;
   isAccounting?: boolean;
@@ -923,6 +931,8 @@ function currentStatusAction(disposition: "" | "collect" | "return" | "postpone"
 
 export function CsQueueClient({
   initialItems,
+  canEditTemimaShipping = false,
+  canViewTemimaShipping = false,
   isSupervisor,
   isHomeConfirmOnly = false,
   isAccounting,
@@ -1392,7 +1402,7 @@ export function CsQueueClient({
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ action: "result", confirmationId: id, outcome: result }),
     });
-    const data = (await res.json()) as { message?: string };
+    const data = (await res.json()) as { message?: string; shipping?: TemimaOrderShippingValue };
     setMarkingId(null);
     if (!res.ok) {
       setMessage(data.message || "تعذر تسجيل حالة الأوردر.");
@@ -1400,7 +1410,21 @@ export function CsQueueClient({
     }
     setEditingStatusId(null);
     const settlementDisposition = result === "delivered" ? "collect" : result === "returned" ? "return" : "postpone";
-    setItems((prev) => prev.map((item) => (item.id === id ? { ...item, settlementDisposition } : item)));
+    setItems((prev) =>
+      prev.map((item) =>
+        item.id === id
+          ? {
+              ...item,
+              settlementDisposition,
+              ...(data.shipping || {}),
+              ...(!data.shipping && result === "delivered" ? { temimaShippingEditable: false } : {}),
+            }
+          : item,
+      ),
+    );
+    if (!data.shipping && result === "delivered") {
+      setMessage("تم تسجيل التسليم. حدّث الصفحة لعرض قيمة الشحن.");
+    }
     if (isCourierSupervisor) void loadTemimaLate();
   }
 
@@ -2095,6 +2119,14 @@ export function CsQueueClient({
               لم يطبع{" "}
               <span className="rounded bg-[#14213D] px-1.5 py-0.5 text-[#FCA311]">{warehouseDaySummary.unprinted}</span>
             </p>
+          ) : null}
+          {isCourierSupervisor && canViewTemimaShipping ? (
+            <Link
+              href="/cs/settlement/temima-shipping"
+              className="mt-3 inline-flex w-fit items-center rounded-xl bg-[#FCA311] px-3 py-2 text-xs font-extrabold text-[#14213D] sm:text-sm"
+            >
+              قيمة شحن أوردرات
+            </Link>
           ) : null}
           {isCourierSupervisor ? (
             <div className="mt-3 flex flex-wrap gap-2">
@@ -3010,7 +3042,21 @@ export function CsQueueClient({
                         );
                       })()
                     ) : null}
-                    {isCourierSupervisor ? (
+                    {item.settlementDisposition === "collect" &&
+                    (item.shippingCompany === "sayed_temima" || (isCourierSupervisor && !item.shippingCompany)) &&
+                    (isCourierSupervisor || showOfficialMarks || (isSupervisor && !isHomeConfirmOnly)) ? (
+                      <TemimaOrderShipping
+                        id={item.id}
+                        orderNumber={item.wooOrderNumber}
+                        value={item}
+                        canEdit={canEditTemimaShipping && Boolean(isCourierSupervisor)}
+                        onSaved={(shipping) =>
+                          setItems((prev) =>
+                            prev.map((row) => (row.id === item.id ? { ...row, ...shipping } : row)),
+                          )
+                        }
+                      />
+                    ) : isCourierSupervisor ? (
                       <span className="w-fit rounded bg-[#14213D] px-1.5 py-0.5 text-[10px] font-extrabold text-[#FCA311]">
                         قيمة الشحن {item.temimaShippingFee ?? 75}
                       </span>
@@ -3374,7 +3420,16 @@ export function CsQueueClient({
                         {item.customerSnapshot?.addressFull || item.customerSnapshot?.address || ""}
                       </td>
                     ) : null}
-                    <td className="border border-black px-1 py-1 whitespace-pre-line break-words">{formatOrderNames(item)}</td>
+                    <td className="border border-black px-1 py-1 whitespace-pre-line break-words">
+                      {formatOrderNames(item)}
+                      {printMode !== "bosta_sheet" &&
+                      item.settlementDisposition === "collect" &&
+                      (!item.shippingCompany || item.shippingCompany === "sayed_temima") ? (
+                        <span className="mt-1 block font-extrabold">
+                          قيمة الشحن: {temimaShippingCalculation(item.temimaShippingFee ?? 75, item.temimaShippingCount || 1)}
+                        </span>
+                      ) : null}
+                    </td>
                     {printMode === "bosta_sheet" ? (
                       <td className="border border-black px-1 py-1 text-center">{sheetPieceCount(item)}</td>
                     ) : null}
@@ -3477,6 +3532,13 @@ export function CsQueueClient({
                       {item.shippingCompany
                         ? SHIPPING_COMPANY_LABEL[item.shippingCompany] || item.shippingCompany
                         : ""}
+                      {item.shippingCompany === "sayed_temima" &&
+                      item.settlementDisposition === "collect" &&
+                      (isCourierSupervisor || showOfficialMarks || (isSupervisor && !isHomeConfirmOnly)) ? (
+                        <span className="mt-1 block font-extrabold">
+                          قيمة الشحن: {temimaShippingCalculation(item.temimaShippingFee ?? 75, item.temimaShippingCount || 1)}
+                        </span>
+                      ) : null}
                     </td>
                     <td className="border border-black px-1 py-1">{item.assignedAgent?.name || ""}</td>
                   </tr>
