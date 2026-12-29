@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 
+import { rememberAdminPassword } from "@/lib/customer-password-vault";
 import { createDriver, listDrivers, updateDriver } from "@/lib/dispatch/drivers";
 import { requireAdminSession } from "@/lib/session-guards";
 
@@ -41,6 +42,10 @@ export async function POST(request: Request) {
     zoneIds: body.zoneIds,
   });
 
+  if (result.ok) {
+    await rememberAdminPassword("driver", result.driver.id, body.password);
+  }
+
   return NextResponse.json(result, { status: result.ok ? 200 : 400 });
 }
 
@@ -66,5 +71,8 @@ export async function PATCH(request: Request) {
   }
 
   const result = await updateDriver(body.id, body);
+  if (result.ok && body.password) {
+    await rememberAdminPassword("driver", body.id, body.password);
+  }
   return NextResponse.json(result, { status: result.ok ? 200 : 400 });
 }

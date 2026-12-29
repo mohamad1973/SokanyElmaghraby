@@ -8,8 +8,10 @@ import {
   parseWooCommerceErrorMessage,
 } from "@/lib/customer-account";
 import {
+  getAdminPasswords,
   getKnownStoreCustomerPasswords,
   getKnownStoreCustomerPasswordsByPhone,
+  rememberAdminPassword,
   rememberStoreCustomerPassword,
 } from "@/lib/customer-password-vault";
 import { getPrismaClient, isDatabaseConfigured } from "@/lib/db";
@@ -124,11 +126,31 @@ export async function listGbUsersForAdmin() {
     .map((user) => normalizeEgyptianPhone(user.phone || ""))
     .filter((phone) => /^01\d{9}$/.test(phone));
   const knownByPhone = await getKnownStoreCustomerPasswordsByPhone(phones);
+  const knownById = await getAdminPasswords(
+    "gb",
+    users.map((user) => user.id),
+  );
+  const buyerDefaults = new Map<string, string>();
+  for (const user of users) {
+    if (user.role !== GB_ROLES.BUYER || knownById.has(user.id)) continue;
+    const phone = normalizeEgyptianPhone(user.phone || "");
+    if (!/^01\d{9}$/.test(phone)) continue;
+    const candidate = `${phone.slice(-6)}_buyer`;
+    if (await bcrypt.compare(candidate, user.passwordHash)) {
+      buyerDefaults.set(user.id, candidate);
+      await rememberAdminPassword("gb", user.id, candidate);
+    }
+  }
 
   return {
     ok: true as const,
     users: users.map((user) => {
       const phone = normalizeEgyptianPhone(user.phone || "");
+      const knownPassword =
+        knownById.get(user.id) ||
+        buyerDefaults.get(user.id) ||
+        (/^01\d{9}$/.test(phone) && knownByPhone.get(phone)) ||
+        null;
       return {
         id: user.id,
         username: user.username,
@@ -136,7 +158,7 @@ export async function listGbUsersForAdmin() {
         phone: user.phone,
         email: user.email,
         storeEmail: (/^01\d{9}$/.test(phone) && storeEmailByPhone.get(phone)) || null,
-        knownPassword: (/^01\d{9}$/.test(phone) && knownByPhone.get(phone)) || null,
+        knownPassword,
         disabled: user.disabled,
         createdAt: user.createdAt.toISOString(),
         vendorStatus: user.vendorProfile?.status ?? null,
@@ -221,13 +243,20 @@ export async function listDriversForAdmin() {
 
   return {
     ok: true as const,
-    drivers: drivers.map((driver) => ({
-      id: driver.id,
-      name: driver.name,
-      phone: driver.phone,
-      email: driver.email,
-      isActive: driver.isActive,
-    })),
+    drivers: await (async () => {
+      const known = await getAdminPasswords(
+        "driver",
+        drivers.map((driver) => driver.id),
+      );
+      return drivers.map((driver) => ({
+        id: driver.id,
+        name: driver.name,
+        phone: driver.phone,
+        email: driver.email,
+        isActive: driver.isActive,
+        knownPassword: known.get(String(driver.id)) || null,
+      }));
+    })(),
   };
 }
 
@@ -289,6 +318,9 @@ export async function updateGbUserAdmin(input: {
   if (Object.keys(data).length > 0) {
     await prisma.gbUser.update({ where: { id: input.id }, data });
   }
+  if (data.passwordHash && input.password) {
+    await rememberAdminPassword("gb", input.id, input.password);
+  }
 
   if (input.vendorStatus && existing.vendorProfile) {
     const allowedStatus = new Set(Object.values(GB_APPROVAL_STATUS));
@@ -346,6 +378,9 @@ export async function updateDriverAdmin(input: {
     password: input.password,
     isActive: input.isActive,
   });
+  if (result.ok && input.password) {
+    await rememberAdminPassword("driver", input.id, input.password);
+  }
   return result.ok
     ? ({ ok: true as const } as const)
     : ({ ok: false as const, message: result.message || "فشل التحديث" } as const);

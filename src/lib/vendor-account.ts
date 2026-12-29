@@ -4,6 +4,7 @@ import { createHmac, timingSafeEqual } from "crypto";
 import bcrypt from "bcryptjs";
 import { cookies } from "next/headers";
 
+import { rememberAdminPassword } from "@/lib/customer-password-vault";
 import { getPrismaClient, isDatabaseConfigured } from "@/lib/db";
 import { GB_APPROVAL_STATUS, GB_ROLES } from "@/lib/group-buy/constants";
 
@@ -154,6 +155,7 @@ export async function resetVendorPasswordByPhone(phone: string, password: string
     where: { id: profile.user.id },
     data: { passwordHash: await bcrypt.hash(password, 10) },
   });
+  await rememberAdminPassword("gb", profile.user.id, password);
   return loginVendorByPhone(phone);
 }
 

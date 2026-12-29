@@ -124,6 +124,81 @@ export async function getKnownStoreCustomerPasswords(customerIds: number[]) {
   return passwords;
 }
 
+let adminVaultPromise: Promise<void> | null = null;
+
+export async function ensureAdminPasswordVault() {
+  if (!isDatabaseConfigured()) return;
+  if (!adminVaultPromise) {
+    adminVaultPromise = (async () => {
+      const prisma = getPrismaClient();
+      if (!prisma) return;
+      await prisma.$executeRawUnsafe(`
+        CREATE TABLE IF NOT EXISTS \`AdminVisiblePassword\` (
+          \`kind\` VARCHAR(16) NOT NULL,
+          \`accountId\` VARCHAR(191) NOT NULL,
+          \`passwordEncrypted\` TEXT NOT NULL,
+          \`updatedAt\` DATETIME(3) NOT NULL,
+          PRIMARY KEY (\`kind\`, \`accountId\`)
+        )
+      `);
+    })().catch((error) => {
+      adminVaultPromise = null;
+      throw error;
+    });
+  }
+  await adminVaultPromise;
+}
+
+export async function rememberAdminPassword(kind: "gb" | "driver", accountId: string | number, password: string) {
+  if (!accountId || !password) return;
+  try {
+    await ensureAdminPasswordVault();
+    const prisma = getPrismaClient();
+    if (!prisma) return;
+    const passwordEncrypted = encryptPassword(password);
+    await prisma.$executeRawUnsafe(
+      `INSERT INTO \`AdminVisiblePassword\` (\`kind\`, \`accountId\`, \`passwordEncrypted\`, \`updatedAt\`)
+       VALUES (?, ?, ?, NOW(3))
+       ON DUPLICATE KEY UPDATE \`passwordEncrypted\` = VALUES(\`passwordEncrypted\`), \`updatedAt\` = NOW(3)`,
+      kind,
+      String(accountId),
+      passwordEncrypted,
+    );
+  } catch {
+    // Password changes must still succeed if the admin copy cannot be stored.
+  }
+}
+
+export async function getAdminPasswords(kind: "gb" | "driver", accountIds: Array<string | number>) {
+  const passwords = new Map<string, string>();
+  const ids = [...new Set(accountIds.map((id) => String(id)).filter(Boolean))];
+  if (ids.length === 0) return passwords;
+
+  try {
+    await ensureAdminPasswordVault();
+    const prisma = getPrismaClient();
+    if (!prisma) return passwords;
+    const placeholders = ids.map(() => "?").join(",");
+    const rows = await prisma.$queryRawUnsafe<Array<{ accountId: string; passwordEncrypted: string }>>(
+      `SELECT \`accountId\`, \`passwordEncrypted\` FROM \`AdminVisiblePassword\`
+       WHERE \`kind\` = ? AND \`accountId\` IN (${placeholders})`,
+      kind,
+      ...ids,
+    );
+    for (const row of rows) {
+      try {
+        passwords.set(String(row.accountId), decryptPassword(row.passwordEncrypted));
+      } catch {
+        // Skip rows that cannot be decrypted with the current secret.
+      }
+    }
+  } catch {
+    return passwords;
+  }
+
+  return passwords;
+}
+
 export async function getKnownStoreCustomerPasswordsByPhone(phones: string[]) {
   const passwords = new Map<string, string>();
   const normalized = [...new Set(phones.map((phone) => normalizeVaultPhone(phone)).filter(Boolean))];

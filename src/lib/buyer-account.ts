@@ -99,15 +99,18 @@ export async function upsertBuyerAccount(input: { phone: string; displayName?: s
   });
 
   if (!buyer) {
+    const defaultPassword = `${phone.slice(-6)}_buyer`;
     buyer = await prisma.gbUser.create({
       data: {
         username,
-        passwordHash: await bcrypt.hash(`${phone.slice(-6)}_buyer`, 10),
+        passwordHash: await bcrypt.hash(defaultPassword, 10),
         role: GB_ROLES.BUYER,
         phone,
         displayName: displayName || null,
       },
     });
+    const { rememberAdminPassword } = await import("@/lib/customer-password-vault");
+    await rememberAdminPassword("gb", buyer.id, defaultPassword);
   } else {
     buyer = await prisma.gbUser.update({
       where: { id: buyer.id },

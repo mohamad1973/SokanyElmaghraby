@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import bcrypt from "bcryptjs";
 
+import { rememberAdminPassword } from "@/lib/customer-password-vault";
 import { getPrismaClient, isDatabaseConfigured } from "@/lib/db";
 import { GB_APPROVAL_STATUS, GB_ROLES } from "@/lib/group-buy/constants";
 import { ensureGbGradeWarrantyColumns } from "@/lib/group-buy/ensure-grade-warranty";
@@ -157,6 +158,8 @@ export async function POST(request: Request) {
       productSubmissions: true,
     },
   });
+
+  await rememberAdminPassword("gb", user.id, password);
 
   return NextResponse.json({
     ok: true,

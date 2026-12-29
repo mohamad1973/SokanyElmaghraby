@@ -45,6 +45,7 @@ type DriverRow = {
   phone: string;
   email: string | null;
   isActive: boolean;
+  knownPassword?: string | null;
 };
 
 const roleLabel: Record<string, string> = {
@@ -70,7 +71,7 @@ function KnownPasswordView({
   if (!password) {
     return (
       <p className="text-xs text-zinc-500">
-        الباسورد غير محفوظ — الحساب قبل الميزة أو اتغيّر من ووكومرس مباشرة.
+        الباسورد غير محفوظ. الحسابات القديمة مشفّرة ومش بتترجع. عيّن باسورد جديد عشان يظهر هنا.
       </p>
     );
   }
@@ -87,10 +88,25 @@ function KnownPasswordView({
       </code>
       <button
         type="button"
-        className="rounded border border-black/15 px-2 py-1"
+        className="inline-flex items-center gap-1 rounded border border-black/15 px-2 py-1"
+        aria-label={visible ? "إخفاء الباسورد" : "إظهار الباسورد"}
+        title={visible ? "إخفاء" : "إظهار"}
         onClick={() => setVisible((value) => !value)}
       >
-        {visible ? "إخفاء" : "إظهار"}
+        {visible ? (
+          <svg viewBox="0 0 24 24" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
+            <path d="M3 3l18 18" />
+            <path d="M10.6 10.6a2 2 0 0 0 2.8 2.8" />
+            <path d="M9.9 5.1A10.5 10.5 0 0 1 12 5c5 0 9.3 3.1 11 7.5a11.7 11.7 0 0 1-4 5.1" />
+            <path d="M6.1 6.1A11.7 11.7 0 0 0 1 12.5C2.7 16.9 7 20 12 20c1.4 0 2.7-.3 3.9-.7" />
+          </svg>
+        ) : (
+          <svg viewBox="0 0 24 24" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
+            <path d="M1 12.5C2.7 8.1 7 5 12 5s9.3 3.1 11 7.5C21.3 16.9 17 20 12 20S2.7 16.9 1 12.5Z" />
+            <circle cx="12" cy="12.5" r="3" />
+          </svg>
+        )}
+        <span>{visible ? "إخفاء" : "عين"}</span>
       </button>
       <button
         type="button"
@@ -348,7 +364,7 @@ export function AdminUsersClient() {
         </p>
         <p className="mt-2 text-xs leading-6 text-zinc-500">
           حفظ باسورد جديد يستبدل القديم سواء الحساب جديد أو صاحبه نسيه. التعطيل يقفل الدخول والحساب يفضل موجود ويتفعّل تاني.
-          الحذف يمسح الحساب نهائيًا ومش بيرجع. باسورد العملاء الجدد أو اللي اتغيّر بعد التفعيل يظهر هنا؛ الحسابات القديمة من غير نسخة محفوظة.
+          الحذف يمسح الحساب نهائيًا ومش بيرجع. الباسورد المحفوظ أو باسورد المشتري الافتراضي يظهر بزر العين ويمكن نسخه. الحسابات القديمة اللي مفيش لها نسخة محفوظة تحتاج تعيين باسورد جديد.
         </p>
       </div>
 
@@ -432,9 +448,7 @@ export function AdminUsersClient() {
                 ) : null}
               </div>
               <div className="space-y-2">
-                {user.role === "BUYER" || user.storeEmail ? (
-                  <KnownPasswordView password={user.knownPassword} phone={user.phone} />
-                ) : null}
+                <KnownPasswordView password={user.knownPassword} phone={user.phone} />
                 <PasswordBox
                   busy={busy}
                   onSave={async (password) => {
@@ -554,6 +568,7 @@ export function AdminUsersClient() {
                 ) : null}
               </div>
               <div className="space-y-2">
+                <KnownPasswordView password={driver.knownPassword} phone={driver.phone} />
                 <PasswordBox
                   busy={busy}
                   minLength={6}
