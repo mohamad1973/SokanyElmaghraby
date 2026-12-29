@@ -179,12 +179,15 @@ async function hydrateCatalogRows(rows: CatalogRow[]) {
   return products;
 }
 
-export async function listPublishedCatalogProducts(categorySlug?: string) {
+export async function listPublishedCatalogProducts(categorySlug?: string | string[]) {
   const rows = await loadCatalogRows("", []);
   const products = await hydrateCatalogRows(rows);
-  const wanted = normalizeCatalogCategorySlug(categorySlug);
-  if (!wanted) return products;
-  return products.filter((product) => normalizeCatalogCategorySlug(product.categorySlug) === wanted);
+  const wanted = (Array.isArray(categorySlug) ? categorySlug : [categorySlug])
+    .map((slug) => normalizeCatalogCategorySlug(slug))
+    .filter(Boolean);
+  if (!wanted.length) return products;
+  const wantedSet = new Set(wanted);
+  return products.filter((product) => wantedSet.has(normalizeCatalogCategorySlug(product.categorySlug)));
 }
 
 function decodeCatalogSlug(slug: string) {

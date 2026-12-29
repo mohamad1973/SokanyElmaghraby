@@ -20,11 +20,24 @@ function TimeBox({
   value,
   label,
   soft,
+  landing,
 }: {
   value: number;
   label: string;
   soft?: boolean;
+  landing?: boolean;
 }) {
+  if (landing) {
+    return (
+      <div className="flex min-w-[3.25rem] flex-1 flex-col items-center rounded-xl border border-brand-gray bg-brand-white px-2 py-2 text-center sm:min-w-[4.25rem] sm:px-3 sm:py-3">
+        <span className="text-xl font-bold tabular-nums text-brand-navy sm:text-2xl" dir="ltr">
+          {String(value).padStart(2, "0")}
+        </span>
+        <span className="mt-0.5 text-[10px] font-medium text-brand-navy/60 sm:text-xs">{label}</span>
+      </div>
+    );
+  }
+
   if (soft) {
     return (
       <div className="flex min-w-0 flex-1 flex-col items-center rounded-lg border border-[#E5E7EB] bg-[#F3F4F6] px-1 py-1.5 text-center">
@@ -55,7 +68,7 @@ export function CampaignCountdown({
   endsAt: string | null | undefined;
   className?: string;
   compact?: boolean;
-  variant?: "dark" | "soft";
+  variant?: "dark" | "soft" | "landing";
 }) {
   const endMs = endsAt ? new Date(endsAt).getTime() : NaN;
   const [now, setNow] = useState(() => Date.now());
@@ -75,17 +88,35 @@ export function CampaignCountdown({
 
   const parts = splitRemaining(endMs - now);
   const soft = variant === "soft";
+  const landing = variant === "landing";
 
   if (parts.expired) {
     return (
       <p
         className={`rounded-md px-2 py-1 text-sm font-bold ${
-          soft ? "bg-[#FEE2E2] text-[#DC2626]" : "bg-zinc-950 text-rose-400"
+          landing
+            ? "text-center text-brand-navy/70"
+            : soft
+              ? "bg-[#FEE2E2] text-[#DC2626]"
+              : "bg-zinc-950 text-rose-400"
         } ${className}`}
         dir="rtl"
       >
         انتهى الوقت
       </p>
+    );
+  }
+
+  if (landing) {
+    return (
+      <div className={className} dir="rtl">
+        <div className="flex flex-wrap justify-center gap-2 sm:gap-3" dir="ltr">
+          <TimeBox value={parts.days} label="يوم" landing />
+          <TimeBox value={parts.hours} label="ساعة" landing />
+          <TimeBox value={parts.minutes} label="دقيقة" landing />
+          <TimeBox value={parts.seconds} label="ثانية" landing />
+        </div>
+      </div>
     );
   }
 

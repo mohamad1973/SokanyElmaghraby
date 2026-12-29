@@ -7,6 +7,10 @@
   --brand-gold-dark: #c1e200;
   --brand-cream: #f1f4e4;
   --brand-ink: #101010;
+  --brand-navy: #14213d;
+  --brand-gray: #e5e5e5;
+  --brand-white: #ffffff;
+  --landing-gold: #fca311;
 }
 
 @theme inline {
@@ -16,6 +20,10 @@
   --color-brand-gold-dark: var(--brand-gold-dark);
   --color-brand-cream: var(--brand-cream);
   --color-brand-ink: var(--brand-ink);
+  --color-brand-navy: var(--brand-navy);
+  --color-brand-gray: var(--brand-gray);
+  --color-brand-white: var(--brand-white);
+  --color-landing-gold: var(--landing-gold);
   --font-sans: var(--font-sans-ar);
 }
 

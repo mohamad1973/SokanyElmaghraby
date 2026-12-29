@@ -493,7 +493,7 @@ async function collectVisibleProducts(
   return uniqueProducts(collected, limit);
 }
 
-async function loadCatalogProducts(categorySlug?: string) {
+async function loadCatalogProducts(categorySlug?: string | string[]) {
   try {
     const { listPublishedCatalogProducts } = await import("@/lib/group-buy/catalog-products");
     return (await listPublishedCatalogProducts(categorySlug)).filter((product) =>
@@ -504,13 +504,35 @@ async function loadCatalogProducts(categorySlug?: string) {
   }
 }
 
+async function getCategoryIdsForSlugs(slugs: string[]) {
+  const ids = new Set<number>();
+  for (const slug of slugs) {
+    for (const id of await getCategoryIdsBySlug(slug)) {
+      ids.add(id);
+    }
+  }
+  return Array.from(ids);
+}
+
 export async function getProducts(
   limit = 12,
   categorySlug?: string,
   options?: ProductQueryOptions,
 ): Promise<Product[]> {
-  const catalogProducts = options?.includeUnavailable ? [] : await loadCatalogProducts(categorySlug);
-  const categoryIds = await getCategoryIdsBySlug(categorySlug);
+  let shopSlugs: string[] = [];
+  if (categorySlug) {
+    try {
+      const { expandShopCategorySlugs } = await import("@/lib/shop-category-slugs");
+      shopSlugs = await expandShopCategorySlugs(categorySlug);
+    } catch {
+      shopSlugs = [categorySlug];
+    }
+  }
+
+  const catalogProducts = options?.includeUnavailable
+    ? []
+    : await loadCatalogProducts(categorySlug ? shopSlugs : undefined);
+  const categoryIds = shopSlugs.length ? await getCategoryIdsForSlugs(shopSlugs) : [];
 
   let wooList: Product[] = [];
   if (!categorySlug || categoryIds.length) {

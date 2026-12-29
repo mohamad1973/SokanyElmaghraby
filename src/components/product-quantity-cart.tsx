@@ -11,7 +11,7 @@ import { VisualEditableText } from "./visual-editable-text";
 
 type ProductQuantityAddToCartProps = {
   product: Product;
-  variant?: "page" | "card";
+  variant?: "page" | "card" | "landing";
 };
 
 function toCartPayload(product: Product) {
@@ -103,32 +103,49 @@ export function ProductQuantityAddToCart({
     );
   }
 
+  const landing = variant === "landing";
+
   return (
-    <div className="mt-8 space-y-4">
+    <div className={landing ? "mt-6 space-y-4" : "mt-8 space-y-4"}>
       <div className="flex flex-wrap items-center gap-4">
-        <div className="inline-flex items-center gap-3 rounded-full border border-black/10 bg-white px-2 py-2" dir="ltr">
+        <div
+          className={`inline-flex items-center gap-3 rounded-full border bg-white px-2 py-2 ${
+            landing ? "border-brand-gray" : "border-black/10"
+          }`}
+          dir="ltr"
+        >
           <button
             type="button"
             aria-label="تقليل الكمية"
             disabled={outOfStock || safeQty <= 1}
             onClick={() => setClampedQty(safeQty - 1)}
-            className="flex h-10 w-10 items-center justify-center rounded-full bg-zinc-100 text-lg font-bold text-zinc-950 transition hover:bg-brand-gold disabled:opacity-40"
+            className={`flex h-10 w-10 items-center justify-center rounded-full text-lg font-bold transition disabled:opacity-40 ${
+              landing
+                ? "bg-brand-gray/50 text-brand-navy hover:bg-landing-gold"
+                : "bg-zinc-100 text-zinc-950 hover:bg-brand-gold"
+            }`}
           >
             −
           </button>
-          <span className="min-w-10 text-center text-xl font-bold text-zinc-950">{safeQty || 0}</span>
+          <span className={`min-w-10 text-center text-xl font-bold ${landing ? "text-brand-navy" : "text-zinc-950"}`}>
+            {safeQty || 0}
+          </span>
           <button
             type="button"
             aria-label="زيادة الكمية"
             disabled={outOfStock || safeQty >= maxQty}
             onClick={() => setClampedQty(safeQty + 1)}
-            className="flex h-10 w-10 items-center justify-center rounded-full bg-zinc-100 text-lg font-bold text-zinc-950 transition hover:bg-brand-gold disabled:opacity-40"
+            className={`flex h-10 w-10 items-center justify-center rounded-full text-lg font-bold transition disabled:opacity-40 ${
+              landing
+                ? "bg-brand-gray/50 text-brand-navy hover:bg-landing-gold"
+                : "bg-zinc-100 text-zinc-950 hover:bg-brand-gold"
+            }`}
           >
             +
           </button>
         </div>
         {!outOfStock ? (
-          <p className="text-sm font-medium text-zinc-500">
+          <p className={`text-sm font-medium ${landing ? "text-brand-navy/60" : "text-zinc-500"}`}>
             {typeof product.stockQuantity === "number"
               ? `المتوفر: ${maxQty} قطعة`
               : `يمكنك طلب حتى ${maxQty} قطعة`}
@@ -143,7 +160,11 @@ export function ProductQuantityAddToCart({
           type="button"
           disabled={outOfStock}
           onClick={handleBuyNow}
-          className="rounded-full bg-brand-gold px-8 py-4 text-center text-sm font-bold text-black transition hover:bg-brand-gold-dark disabled:opacity-40"
+          className={
+            landing
+              ? "rounded-xl bg-landing-gold px-8 py-4 text-center text-sm font-bold text-brand-navy transition hover:bg-landing-gold/90 disabled:opacity-40"
+              : "rounded-full bg-brand-gold px-8 py-4 text-center text-sm font-bold text-black transition hover:bg-brand-gold-dark disabled:opacity-40"
+          }
         >
           <VisualEditableText textKey="product.buyNow">شراء الآن</VisualEditableText>
         </button>
@@ -151,13 +172,19 @@ export function ProductQuantityAddToCart({
           type="button"
           disabled={outOfStock}
           onClick={handleAddToCart}
-          className="rounded-full border border-black/10 bg-white px-8 py-4 text-center text-sm font-bold text-zinc-950 transition hover:border-brand-gold hover:text-brand-gold disabled:opacity-40"
+          className={
+            landing
+              ? "rounded-xl border border-brand-navy/15 bg-white px-8 py-4 text-center text-sm font-bold text-brand-navy transition hover:border-landing-gold hover:text-landing-gold disabled:opacity-40"
+              : "rounded-full border border-black/10 bg-white px-8 py-4 text-center text-sm font-bold text-zinc-950 transition hover:border-brand-gold hover:text-brand-gold disabled:opacity-40"
+          }
         >
           <VisualEditableText textKey="product.addToCart">أضف للسلة</VisualEditableText>
         </button>
       </div>
 
-      {feedback ? <p className="text-sm font-medium text-zinc-600">{feedback}</p> : null}
+      {feedback ? (
+        <p className={`text-sm font-medium ${landing ? "text-brand-navy/70" : "text-zinc-600"}`}>{feedback}</p>
+      ) : null}
     </div>
   );
 }

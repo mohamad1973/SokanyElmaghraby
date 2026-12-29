@@ -4,6 +4,10 @@ import { notFound } from "next/navigation";
 import { CampaignCountdown } from "@/components/campaign-countdown";
 import { CampaignQtyMeter } from "@/components/campaign-qty-meter";
 import { GroupBuyReserveForm } from "@/components/group-buy-reserve-form";
+import { CampaignLandingBlocks } from "@/components/landing/campaign-landing-blocks";
+import { PriceComparison } from "@/components/landing/price-comparison";
+import { StickyReserveBar } from "@/components/landing/sticky-reserve-bar";
+import { ProductImageGallery } from "@/components/product-image-gallery";
 import { getPrismaClient, isDatabaseConfigured } from "@/lib/db";
 import { campaignQtySnapshot } from "@/lib/group-buy/campaign-qty";
 import { GB_APPROVAL_STATUS } from "@/lib/group-buy/constants";
@@ -67,36 +71,98 @@ export default async function GroupBuyOfferPage({ params }: Props) {
   const remaining = qty.remaining;
   const company = offer.vendor.vendorProfile?.companyName ?? offer.vendor.username;
   const groupPrice = offer.suggestedGroupPrice || 0;
+  const retailPrice = offer.suggestedRetailPrice || groupPrice;
   const outlet = outletLotFromSubmission(offer);
+  const canReserve = remaining > 0;
+  const galleryImages = offer.productImageUrl ? [offer.productImageUrl] : [];
 
   return (
-    <div className="py-12" dir="rtl">
-      <div className="mx-auto grid max-w-6xl gap-8 px-4 sm:px-6 lg:grid-cols-2 lg:px-8">
-        <div className="relative aspect-square w-full overflow-hidden rounded-[2.5rem] bg-zinc-100">
-          {offer.productImageUrl ? (
-            // eslint-disable-next-line @next/next/no-img-element
-            <img
-              src={offer.productImageUrl}
-              alt={offer.productName}
-              className="absolute inset-0 h-full w-full object-contain p-4"
-            />
-          ) : (
-            <div className="flex h-full items-center justify-center text-zinc-400">بدون صورة</div>
-          )}
+    <div className="pb-28 lg:pb-0" dir="rtl">
+      {canReserve ? <StickyReserveBar groupPriceLabel={`${groupPrice} ج.م`} /> : null}
+
+      <section className="bg-brand-navy py-10 text-brand-white sm:py-14">
+        <div className="mx-auto max-w-6xl px-4">
+          <p className="text-center text-sm font-semibold text-landing-gold">فرصة شراء جماعي</p>
+          <h1 className="mt-2 text-center text-3xl font-bold leading-tight sm:text-4xl">
+            {offer.productName}
+          </h1>
+          <div className="mt-3 flex flex-wrap justify-center gap-2">
+            <span className="rounded-full bg-brand-white/15 px-3 py-1 text-xs text-brand-white/90">
+              {gradeLabel(outlet)}
+            </span>
+            {offer.productType ? (
+              <span className="rounded-full bg-brand-white/15 px-3 py-1 text-xs text-brand-white/90">
+                {offer.productType}
+              </span>
+            ) : null}
+          </div>
+          <p className="mt-2 text-center text-base font-semibold text-landing-gold">{company}</p>
+          <div className="mt-6 flex flex-col items-center gap-3">
+            {canReserve ? (
+              <a
+                href="#reserve"
+                className="rounded-xl bg-landing-gold px-8 py-3.5 text-base font-bold text-brand-navy transition hover:bg-landing-gold/90"
+              >
+                احجز قطعتك الآن
+              </a>
+            ) : (
+              <p className="max-w-xl text-center text-sm text-brand-white/90">
+                العرض غير متاح للحجز حالياً
+              </p>
+            )}
+          </div>
         </div>
+      </section>
 
-        <div>
-          <p className="inline-flex rounded-md bg-zinc-950 px-2.5 py-1 text-sm font-bold text-brand-gold">
-            {gradeLabel(outlet)} — شراء جماعي
-          </p>
-          <h1 className="mt-2 text-4xl font-bold text-zinc-950">{offer.productName}</h1>
-          <p className="mt-2 text-sm text-zinc-500">فيندور: {company}</p>
-          <p className="mt-5 text-3xl font-bold text-zinc-950">{groupPrice} ج.م</p>
-          {offer.suggestedRetailPrice ? (
-            <p className="text-sm text-zinc-500 line-through">{offer.suggestedRetailPrice} ج.م</p>
-          ) : null}
+      <section className="border-b border-brand-gray bg-brand-white py-8">
+        <div className="mx-auto grid max-w-6xl gap-8 px-4 lg:grid-cols-2">
+          <div>
+            <h3 className="mb-4 text-center text-sm font-bold text-brand-navy">الوقت المتبقي للعرض</h3>
+            <CampaignCountdown
+              endsAt={offer.campaignEndsAt?.toISOString() ?? null}
+              variant="landing"
+            />
+          </div>
+          <div>
+            <h3 className="mb-4 text-center text-sm font-bold text-brand-navy">تقدم الحملة</h3>
+            <CampaignQtyMeter
+              reserved={qty.displayReserved}
+              target={qty.target}
+              variant="landing"
+            />
+          </div>
+        </div>
+      </section>
 
-          <div className="mt-5 space-y-2 rounded-[1.5rem] bg-amber-50 p-5 text-sm leading-7 text-amber-950">
+      <section className="py-10 sm:py-14">
+        <div className="mx-auto grid max-w-6xl gap-10 px-4 lg:grid-cols-2 lg:gap-12">
+          {galleryImages.length ? (
+            <ProductImageGallery images={galleryImages} productName={offer.productName} />
+          ) : (
+            <div className="flex aspect-square items-center justify-center rounded-[2rem] bg-brand-gray/40 text-brand-navy/50">
+              بدون صورة
+            </div>
+          )}
+          <div className="flex flex-col gap-6" id="reserve">
+            <PriceComparison
+              retailPrice={retailPrice}
+              groupPrice={groupPrice}
+              targetQuantity={qty.target}
+            />
+            <GroupBuyReserveForm
+              submissionId={offer.id}
+              remaining={remaining}
+              groupPrice={groupPrice}
+              maxQtyPerOrder={outlet.maxQtyPerOrder}
+            />
+          </div>
+        </div>
+      </section>
+
+      <section className="border-t border-brand-gray bg-brand-gray/30 py-10">
+        <div className="mx-auto max-w-3xl px-4">
+          <h2 className="mb-6 text-2xl font-bold text-brand-navy">تفاصيل المنتج</h2>
+          <div className="space-y-2 rounded-2xl border border-brand-gray bg-brand-white p-5 text-sm leading-7 text-brand-navy">
             <p className="font-bold">الفرز: {gradeLabel(outlet)}</p>
             {warrantyPeriodLabel(outlet) ? <p>فترة الضمان: {warrantyPeriodLabel(outlet)}</p> : null}
             {warrantyTypeLabel(outlet.warrantyType) ? (
@@ -112,26 +178,26 @@ export default async function GroupBuyOfferPage({ params }: Props) {
             ) : null}
             {outlet.stampMethod ? <p>الختم: {outlet.stampMethod}</p> : null}
           </div>
+          {offer.productDescription ? (
+            <p className="mt-6 leading-8 text-brand-navy/80 whitespace-pre-wrap">
+              {offer.productDescription}
+            </p>
+          ) : null}
+        </div>
+      </section>
 
-          <p className="mt-4 leading-8 text-zinc-600 whitespace-pre-wrap">{offer.productDescription}</p>
+      <CampaignLandingBlocks />
 
-          <div className="mt-5 space-y-4 rounded-[1.5rem] border border-black/5 bg-brand-cream/40 p-4">
-            <CampaignQtyMeter reserved={qty.displayReserved} target={qty.target} />
-            <CampaignCountdown endsAt={offer.campaignEndsAt?.toISOString() ?? null} />
-          </div>
-
-          <GroupBuyReserveForm
-            submissionId={offer.id}
-            remaining={remaining}
-            groupPrice={groupPrice}
-            maxQtyPerOrder={outlet.maxQtyPerOrder}
-          />
-
-          <Link href="/outlet" className="mt-6 inline-block text-sm font-bold underline">
+      <section className="bg-brand-gray/40 py-8">
+        <div className="mx-auto flex max-w-6xl flex-wrap justify-center gap-4 px-4">
+          <Link href="/" className="text-sm font-semibold text-brand-navy hover:text-landing-gold">
+            الرئيسية
+          </Link>
+          <Link href="/outlet" className="text-sm font-semibold text-landing-gold hover:underline">
             رجوع للأوتليت
           </Link>
         </div>
-      </div>
+      </section>
     </div>
   );
 }
