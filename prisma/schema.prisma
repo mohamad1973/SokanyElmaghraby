@@ -244,6 +244,9 @@ model GbProductSubmission {
   menuCategoryId            Int?
   menuCategorySlug          String?   @db.VarChar(191)
   menuCategoryTitle         String?   @db.VarChar(191)
+  /// رقم منتج توليانو للمنتج العادي. خارج نطاق أرقام ووكومرس.
+  toolianoProductId         Int?      @unique
+  storeSlug                 String?   @db.VarChar(191)
   createdAt                 DateTime  @default(now())
   updatedAt                 DateTime  @updatedAt
 

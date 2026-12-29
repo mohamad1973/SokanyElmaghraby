@@ -10,6 +10,7 @@ import {
 import { ensureGbGradeWarrantyColumns } from "@/lib/group-buy/ensure-grade-warranty";
 import { gradeLabel, parseGradeWarranty } from "@/lib/group-buy/grade-warranty";
 import { ensureGbListingColumns } from "@/lib/group-buy/ensure-listing-columns";
+import { publishCatalogListingOnTooliano } from "@/lib/group-buy/catalog-products";
 import { isCatalogListing } from "@/lib/group-buy/listing-kind";
 import { deleteWooProduct, publishSubmissionToWoo } from "@/lib/group-buy/publish-woo";
 
@@ -116,12 +117,22 @@ export async function PATCH(
   }
 
   if (body.action === "hide") {
+    if (isCatalogListing(submission.listingKind) && submission.wooProductId) {
+      const deleted = await deleteWooProduct(submission.wooProductId);
+      if (!deleted.ok && !/404|invalid_id|woocommerce_rest_product_invalid_id/i.test(deleted.message)) {
+        return NextResponse.json(
+          { message: `تعذر إخفاء المنتج من ووكومرس: ${deleted.message}` },
+          { status: 502 },
+        );
+      }
+    }
     await prisma.gbProductSubmission.update({
       where: { id },
       data: {
         publishedOnStore: false,
         adminHidden: true,
         adminNote: body.adminNote?.trim() || submission.adminNote,
+        ...(isCatalogListing(submission.listingKind) ? { wooProductId: null, wooSyncStatus: "local" } : {}),
       },
     });
     return NextResponse.json({ ok: true, hidden: true });
@@ -199,7 +210,7 @@ export async function PATCH(
     data: {
       status: GB_APPROVAL_STATUS.APPROVED,
       reviewedAt: new Date(),
-      publishedOnStore: true,
+      publishedOnStore: catalog ? false : true,
       adminHidden: false,
       dealDurationDays: days,
       campaignEndsAt,
@@ -207,6 +218,38 @@ export async function PATCH(
       adminNote: body.adminNote?.trim() || null,
     },
   });
+
+  if (catalog) {
+    if (updated.wooProductId) {
+      const deleted = await deleteWooProduct(updated.wooProductId);
+      if (!deleted.ok && !/404|invalid_id|woocommerce_rest_product_invalid_id/i.test(deleted.message)) {
+        return NextResponse.json(
+          { message: `تعذر إزالة نسخة ووكومرس القديمة: ${deleted.message}` },
+          { status: 502 },
+        );
+      }
+      await prisma.gbProductSubmission.update({
+        where: { id },
+        data: { wooProductId: null },
+      });
+    }
+    try {
+      const local = await publishCatalogListingOnTooliano(updated.id);
+      return NextResponse.json({
+        ok: true,
+        status: updated.status,
+        campaignEndsAt: null,
+        wooProductId: null,
+        toolianoProductId: local.toolianoProductId,
+        wooError: null,
+      });
+    } catch (error) {
+      return NextResponse.json(
+        { message: error instanceof Error ? error.message : "تعذر نشر المنتج على توليانو." },
+        { status: 500 },
+      );
+    }
+  }
 
   const woo = await publishSubmissionToWoo(updated);
 

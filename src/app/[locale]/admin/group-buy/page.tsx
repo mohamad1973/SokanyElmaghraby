@@ -101,7 +101,7 @@ export default async function AdminGroupBuyPage({
       <div>
         <h1 className="text-2xl font-bold">فيندور والشراء الجماعي</h1>
         <p className="mt-2 text-sm text-zinc-600">
-          موافقة العرض تنشر منتجاً على Woo (sokany-eg.com). عند انتهاء المدة: تمديد / تنفيذ / إلغاء.
+          موافقة المنتج العادي تظهره على توليانو فقط، بدون نشره على sokany-eg.com. عروض الشراء الجماعي تبقى على مسارها الحالي. عند انتهاء المدة: تمديد / تنفيذ / إلغاء.
         </p>
       </div>
 

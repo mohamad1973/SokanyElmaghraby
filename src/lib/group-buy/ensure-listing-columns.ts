@@ -58,11 +58,30 @@ export async function ensureGbListingColumns() {
           column: "fakeReservedQuantity",
           sql: "ALTER TABLE `GbProductSubmission` ADD COLUMN `fakeReservedQuantity` INT NOT NULL DEFAULT 0",
         },
+        {
+          column: "toolianoProductId",
+          sql: "ALTER TABLE `GbProductSubmission` ADD COLUMN `toolianoProductId` INT NULL",
+        },
+        {
+          column: "storeSlug",
+          sql: "ALTER TABLE `GbProductSubmission` ADD COLUMN `storeSlug` VARCHAR(191) NULL",
+        },
       ];
 
       for (const spec of specs) {
         if (!(await columnExists("GbProductSubmission", spec.column))) {
           await addColumn(spec.sql);
+        }
+      }
+
+      try {
+        await prisma.$executeRawUnsafe(
+          "CREATE UNIQUE INDEX `GbProductSubmission_toolianoProductId_key` ON `GbProductSubmission` (`toolianoProductId`)",
+        );
+      } catch (error) {
+        const message = error instanceof Error ? error.message : String(error);
+        if (!/Duplicate|exists/i.test(message)) {
+          throw error;
         }
       }
     })().catch((error) => {

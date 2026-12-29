@@ -15,6 +15,14 @@ const nextConfig: NextConfig = {
       },
       {
         protocol: "https",
+        hostname: "tooliano.com",
+      },
+      {
+        protocol: "https",
+        hostname: "www.tooliano.com",
+      },
+      {
+        protocol: "https",
         hostname: "www.sokany.com",
       },
       {

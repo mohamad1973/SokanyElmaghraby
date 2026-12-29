@@ -493,26 +493,34 @@ async function collectVisibleProducts(
   return uniqueProducts(collected, limit);
 }
 
+async function loadCatalogProducts(categorySlug?: string) {
+  try {
+    const { listPublishedCatalogProducts } = await import("@/lib/group-buy/catalog-products");
+    return (await listPublishedCatalogProducts(categorySlug)).filter((product) =>
+      visibleForStorefront(product),
+    );
+  } catch {
+    return [];
+  }
+}
+
 export async function getProducts(
   limit = 12,
   categorySlug?: string,
   options?: ProductQueryOptions,
 ): Promise<Product[]> {
+  const catalogProducts = options?.includeUnavailable ? [] : await loadCatalogProducts(categorySlug);
   const categoryIds = await getCategoryIdsBySlug(categorySlug);
 
-  if (categorySlug && !categoryIds.length) {
-    return [];
+  let wooList: Product[] = [];
+  if (!categorySlug || categoryIds.length) {
+    const wooProducts = await collectVisibleProducts(limit, categoryIds, options, "woo");
+    const storeProducts =
+      wooProducts.length >= limit ? [] : await collectVisibleProducts(limit, categoryIds, options, "store");
+    wooList = uniqueProducts([...wooProducts, ...storeProducts], limit);
   }
 
-  const wooProducts = await collectVisibleProducts(limit, categoryIds, options, "woo");
-
-  if (wooProducts.length >= limit) {
-    return wooProducts;
-  }
-
-  const storeProducts = await collectVisibleProducts(limit, categoryIds, options, "store");
-  const merged = uniqueProducts([...wooProducts, ...storeProducts], limit);
-
+  const merged = uniqueProducts([...catalogProducts, ...wooList], limit);
   if (merged.length) {
     return merged;
   }
@@ -595,8 +603,19 @@ export async function searchProducts(
     visibleForStorefront(product, options),
   );
 
-  if (merged.length) {
-    return merged;
+  let catalogMatches: Product[] = [];
+  try {
+    const { searchPublishedCatalogProducts } = await import("@/lib/group-buy/catalog-products");
+    catalogMatches = (await searchPublishedCatalogProducts(trimmedQuery, limit)).filter((product) =>
+      visibleForStorefront(product, options),
+    );
+  } catch {
+    catalogMatches = [];
+  }
+
+  const withCatalog = uniqueProducts([...catalogMatches, ...merged], limit);
+  if (withCatalog.length) {
+    return withCatalog;
   }
 
   const storeData = await storeFetch<StoreApiProduct[]>(
@@ -620,6 +639,16 @@ export async function searchProducts(
 }
 
 export async function getProductBySlug(slug: string): Promise<Product | null> {
+  try {
+    const { getPublishedCatalogProductBySlug } = await import("@/lib/group-buy/catalog-products");
+    const catalogProduct = await getPublishedCatalogProductBySlug(slug);
+    if (catalogProduct && visibleForStorefront(catalogProduct)) {
+      return catalogProduct;
+    }
+  } catch {
+    /* Woo remains the fallback for Sokany catalog products. */
+  }
+
   const data = await wooFetch<WooProduct[]>(`products?slug=${slug}&status=publish`);
 
   if (data?.length) {
@@ -639,7 +668,7 @@ export async function getProductBySlug(slug: string): Promise<Product | null> {
 }
 
 export async function getProductReviews(productId: number, limit = 20): Promise<ProductReview[]> {
-  if (!Number.isFinite(productId) || productId < 1) {
+  if (!Number.isFinite(productId) || productId < 1 || productId >= 800_000_000) {
     return [];
   }
 
@@ -683,6 +712,28 @@ export async function getProductsByIds(ids: number[]): Promise<Product[]> {
 
   if (!uniqueIds.length) {
     return [];
+  }
+
+  let catalogProducts: Product[] = [];
+  try {
+    const { getPublishedCatalogProductsByIds, isToolianoCatalogProductId } = await import(
+      "@/lib/group-buy/catalog-products"
+    );
+    const catalogIds = uniqueIds.filter((id) => isToolianoCatalogProductId(id));
+    if (catalogIds.length) {
+      catalogProducts = (await getPublishedCatalogProductsByIds(catalogIds)).filter((product) =>
+        isPurchasableOnStorefront(product),
+      );
+      const wooIds = uniqueIds.filter((id) => !isToolianoCatalogProductId(id));
+      if (!wooIds.length) {
+        return catalogProducts;
+      }
+      const wooProducts = await getProductsByIds(wooIds);
+      const byId = new Map([...catalogProducts, ...wooProducts].map((product) => [product.id, product]));
+      return uniqueIds.map((id) => byId.get(id)).filter((product): product is Product => Boolean(product));
+    }
+  } catch {
+    catalogProducts = [];
   }
 
   const data = await wooFetch<WooProduct[]>(
