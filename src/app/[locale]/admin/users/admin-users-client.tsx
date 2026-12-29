@@ -58,6 +58,24 @@ const roleLabel: Record<string, string> = {
   editor: "محرر ووردبريس",
 };
 
+async function copyText(value: string) {
+  try {
+    await navigator.clipboard.writeText(value);
+    return true;
+  } catch {
+    const area = document.createElement("textarea");
+    area.value = value;
+    area.setAttribute("readonly", "");
+    area.style.position = "fixed";
+    area.style.left = "-9999px";
+    document.body.appendChild(area);
+    area.select();
+    const copied = document.execCommand("copy");
+    document.body.removeChild(area);
+    return copied;
+  }
+}
+
 function KnownPasswordView({
   password,
   phone,
@@ -112,12 +130,7 @@ function KnownPasswordView({
         type="button"
         className="rounded border border-black/15 px-2 py-1"
         onClick={async () => {
-          try {
-            await navigator.clipboard.writeText(password);
-            setCopied(true);
-          } catch {
-            setCopied(false);
-          }
+          setCopied(await copyText(password));
         }}
       >
         {copied ? "تم النسخ" : "نسخ"}
