@@ -152,20 +152,20 @@ function MenuHref({
 
 function DesktopMenu({ menu }: { menu: MenuNode[] }) {
   return (
-    <nav className="hidden border-t border-black/10 bg-brand-gold lg:block">
+    <nav className="hidden border-t border-black/10 bg-brand-navy lg:block">
       <div className="mx-auto flex max-w-7xl items-center justify-start px-4 sm:px-6 lg:px-8">
         {menu.map((item) => (
           <div key={item.id} className="group relative">
             <MenuHref
               item={item}
-              className="flex items-center gap-2 px-5 py-3 text-sm font-bold text-black transition hover:bg-black hover:text-white"
+              className="flex items-center gap-2 px-5 py-3 text-sm font-bold text-white transition hover:bg-brand-gold hover:text-black group-hover:bg-brand-gold group-hover:text-black"
             >
               <MenuItemLabel item={item} />
               {item.children.length ? <span className="text-xs">‹</span> : null}
             </MenuHref>
 
             {item.children.length ? (
-              <div className="invisible absolute right-0 top-full z-50 min-w-64 translate-y-2 rounded-b-xl bg-zinc-950 p-2 text-white opacity-0 shadow-2xl transition group-hover:visible group-hover:translate-y-0 group-hover:opacity-100 group-focus-within:visible group-focus-within:translate-y-0 group-focus-within:opacity-100">
+              <div className="invisible absolute right-0 top-full z-50 min-w-64 translate-y-2 rounded-b-xl bg-brand-navy p-2 text-white opacity-0 shadow-2xl transition group-hover:visible group-hover:translate-y-0 group-hover:opacity-100 group-focus-within:visible group-focus-within:translate-y-0 group-focus-within:opacity-100">
                 {item.children.map((child) => (
                   <div key={child.id} className="group/child relative">
                     <MenuHref
@@ -177,7 +177,7 @@ function DesktopMenu({ menu }: { menu: MenuNode[] }) {
                     </MenuHref>
 
                     {child.children.length ? (
-                      <div className="invisible absolute right-full top-0 min-w-60 translate-x-2 rounded-xl bg-zinc-900 p-2 opacity-0 shadow-xl transition group-hover/child:visible group-hover/child:translate-x-0 group-hover/child:opacity-100">
+                      <div className="invisible absolute right-full top-0 min-w-60 translate-x-2 rounded-xl bg-[#22345c] p-2 opacity-0 shadow-xl transition group-hover/child:visible group-hover/child:translate-x-0 group-hover/child:opacity-100">
                         {child.children.map((grandChild) => (
                           <MenuHref
                             key={grandChild.id}
@@ -242,7 +242,7 @@ export function Header({ settings, menu }: { settings: ThemeSettings; menu: Menu
   } as TopBannerStyle;
 
   return (
-    <header className="sticky top-0 z-50 border-b border-black/10 bg-white/95 backdrop-blur-xl">
+    <header className="sticky top-0 z-50 border-b border-brand-gray bg-white backdrop-blur-xl">
       {settings.topBanner.enabled ? (
         <Link
           href={settings.topBanner.url}

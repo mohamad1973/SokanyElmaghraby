@@ -81,15 +81,15 @@ export function CampaignQtyMeter({
   if (variant === "progress") {
     return (
       <div className={className} dir="rtl">
-        <div className="mb-1.5 flex items-center justify-between gap-2 text-[11px] font-bold text-[#4B5563]">
+        <div className="mb-1.5 flex items-center justify-between gap-2 text-[11px] font-bold text-zinc-600">
           <span>تم حجز {safeReserved} قطع</span>
           <span>
             متبقي {remaining} من {safeTarget}
           </span>
         </div>
-        <div className="h-2 overflow-hidden rounded-full bg-[#F3F4F6]">
+        <div className="h-2 overflow-hidden rounded-full bg-zinc-100">
           <div
-            className="h-full rounded-full bg-[#A3E635] transition-[width]"
+            className="h-full rounded-full bg-brand-gold transition-[width]"
             style={{ width: `${progressPercent}%` }}
           />
         </div>

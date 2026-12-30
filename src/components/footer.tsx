@@ -97,7 +97,7 @@ export function Footer({ settings }: { settings: ThemeSettings }) {
   } as CSSProperties;
 
   return (
-    <footer className="border-t border-white/10 bg-zinc-950 text-white">
+    <footer className="border-t border-white/10 bg-brand-navy text-white">
       <div className="mx-auto grid max-w-7xl gap-10 px-4 py-12 sm:px-6 lg:grid-cols-[1.4fr_1fr_1fr_1fr] lg:px-8">
         <div>
           <div className="mb-4 flex items-center gap-3">
@@ -175,7 +175,7 @@ export function Footer({ settings }: { settings: ThemeSettings }) {
           </div>
         </div>
       </div>
-      <div className="border-t border-white/10 px-4 py-5 text-center text-xs text-zinc-500">
+      <div className="border-t border-white/10 bg-black/30 px-4 py-5 text-center text-xs text-zinc-300">
         © {new Date().getFullYear()}{" "}
         <VisualEditableText textKey="footer.copyright">{settings.footer.copyright}</VisualEditableText>
       </div>

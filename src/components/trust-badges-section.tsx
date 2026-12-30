@@ -62,7 +62,7 @@ export function TrustBadgesSection({
   secondaryCtaUrl = "/contact",
 }: TrustBadgesSectionProps) {
   return (
-    <section className="w-full bg-black py-12 lg:py-20">
+    <section className="w-full bg-brand-navy py-12 lg:py-20">
       <div
         className="mx-auto grid max-w-7xl items-center gap-10 px-4 sm:px-6 lg:grid-cols-2 lg:gap-12 lg:px-8"
         dir="ltr"
@@ -102,7 +102,7 @@ export function TrustBadgesSection({
           {items.map((item) => (
             <div
               key={item.title}
-              className="flex items-center gap-4 rounded-2xl bg-[#181818] px-5 py-6"
+              className="flex items-center gap-4 rounded-2xl bg-white/10 px-5 py-6"
               dir="rtl"
             >
               <TrustIcon icon={item.icon} />

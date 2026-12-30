@@ -556,6 +556,7 @@
 
 | الموضوع | ماذا فُعل | Commit / ملفات |
 |---------|-----------|----------------|
+| ثيم توليانو الكحلي والذهبي | ألوان المتجر وداشبورد الأدمن بقت كحلي `#14213D` وذهبي `#FCA311` ورمادي `#E5E5E5`. الثيم يشتغل فقط مع علامة `data-tooliano-theme` في `site-chrome.tsx`، وصفحات `/cs` و`/cst` و`/driver` خارجها. ألوان الإعدادات القديمة تتحول مرة واحدة عند القراءة (`paletteVersion: 2`). بدون CS | `tooliano-theme.css`, `site-chrome.tsx`, `theme-settings.ts`, `admin-shell.tsx` |
 | جاليري ووصف وجدول أصناف توليانو | الفيندور يضيف قبل الموافقة حتى 5 صور إضافية وصوراً داخل الوصف وجدول مواصفات للمنتج العادي والشراء الجماعي. الأدمن ينشئ صنفاً باسم «توليانو» ويعدّل محتوى أي صنف من `/admin/group-buy`. التخزين على قاعدة توليانو والعرض في صفحة الصنف وعرض الشراء الجماعي. بدون CS | `product-content.ts`, `admin-products.ts`, `product-content-fields.tsx`, `admin-product-editor.tsx`, `catalog-products.ts` |
 | منيو الأب ولاندنج المنتج | ضغط منيو الأب يعرض منتجات الأبناء. صفحة الصنف وعرض الشراء الجماعي رجعت للاندنج الكحلي مع السلة والحجز الحالي. بدون CS | `shop-category-slugs.ts`, `woocommerce.ts`, `product/[slug]/page.tsx`, `campaign/offer/[id]/page.tsx`, `components/landing/*` |
 | منتج الفيندور العادي على توليانو فقط | موافقة المنتج العادي تنشره في منيو توليانو من قاعدة المتجر، من غير إنشاء الصنف أو رابطه أو صوره على sokany-eg.com. السلة والدفع يقرآن رقم منتج توليانو. بدون CS | `catalog-products.ts`, `woocommerce.ts`, `admin/group-buy/submissions`, `schema.prisma` |

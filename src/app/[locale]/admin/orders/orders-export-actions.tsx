@@ -91,12 +91,12 @@ function buildPrintHtml(orders: ExportOrder[]) {
         <meta charset="utf-8" />
         <title>تصدير الطلبات</title>
         <style>
-          body { font-family: Tahoma, Arial, sans-serif; margin: 24px; color: #111; }
+          body { font-family: Tahoma, Arial, sans-serif; margin: 24px; color: #14213d; }
           h1 { margin: 0 0 16px; font-size: 22px; }
           table { width: 100%; border-collapse: collapse; font-size: 12px; }
-          th, td { border: 1px solid #ccc; padding: 8px; text-align: right; vertical-align: top; }
-          th { background: #101010; color: #daff00; }
-          tr:nth-child(even) td { background: #f7f7f7; }
+          th, td { border: 1px solid #e5e5e5; padding: 8px; text-align: right; vertical-align: top; }
+          th { background: #14213d; color: #fca311; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+          tr:nth-child(even) td { background: #f3f3f3; }
         </style>
       </head>
       <body>
@@ -189,7 +189,7 @@ export function OrdersExportActions({ orders }: { orders: ExportOrder[] }) {
       {isPreviewOpen ? (
         <div className="mt-4 max-h-[60vh] overflow-auto rounded-md border border-black/10">
           <table className="min-w-[1300px] border-collapse text-right text-xs">
-            <thead className="bg-zinc-100 text-zinc-950">
+            <thead className="bg-brand-navy text-brand-gold">
               <tr>
                 {exportHeaders.map((header) => (
                   <th key={header} className="border-b border-white/10 px-3 py-3">

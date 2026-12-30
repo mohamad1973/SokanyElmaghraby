@@ -228,7 +228,7 @@ export function VendorDashboardClient({
           <button
             type="button"
             onClick={() => void logout()}
-            className="rounded-full bg-[#1d2327] px-4 py-2 text-sm font-bold text-white"
+            className="rounded-full bg-brand-navy px-4 py-2 text-sm font-bold text-white"
           >
             تسجيل الخروج
           </button>

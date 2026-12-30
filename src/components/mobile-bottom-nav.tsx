@@ -77,12 +77,12 @@ function NavButton({
       <span
         className={[
           "flex h-9 w-9 items-center justify-center rounded-2xl transition",
-          active ? "bg-brand-gold text-black" : "text-zinc-600",
+          active ? "bg-brand-gold text-black" : "text-white",
         ].join(" ")}
       >
         {item.icon}
       </span>
-      <span className={["text-[10px] font-bold", active ? "text-zinc-950" : "text-zinc-500"].join(" ")}>
+      <span className={["text-[10px] font-bold", active ? "text-brand-gold" : "text-white/80"].join(" ")}>
         {item.label}
       </span>
     </>
@@ -134,7 +134,7 @@ export function MobileBottomNav() {
 
   return (
     <nav
-      className="fixed inset-x-0 bottom-0 z-40 border-t border-black/10 bg-white/95 backdrop-blur lg:hidden"
+      className="fixed inset-x-0 bottom-0 z-40 border-t border-white/10 bg-brand-navy backdrop-blur lg:hidden"
       aria-label={t("home")}
     >
       <div className="mx-auto flex max-w-lg items-stretch justify-between px-1">

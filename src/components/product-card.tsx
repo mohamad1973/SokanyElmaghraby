@@ -21,9 +21,9 @@ export function ProductCard({ product }: ProductCardProps) {
 
   return (
     <article
-      className="group h-[24rem] min-w-0 overflow-hidden bg-[#f2f2f2] shadow-sm transition hover:-translate-y-1 hover:shadow-xl sm:h-[29rem] lg:h-[32rem]"
+      className="group h-[24rem] min-w-0 overflow-hidden bg-white shadow-sm transition hover:-translate-y-1 hover:shadow-xl sm:h-[29rem] lg:h-[32rem]"
       style={{
-        borderColor: "rgba(0, 0, 0, 0.10)",
+        borderColor: "var(--brand-gray)",
         borderRadius: "var(--product-card-border-radius)",
         borderStyle: "solid",
         borderWidth: "var(--product-card-border-width)",
@@ -46,7 +46,7 @@ export function ProductCard({ product }: ProductCardProps) {
         </div>
 
         <div className="flex min-h-0 flex-1 flex-col justify-center px-4 pb-6 pt-4 text-center sm:px-5 sm:pb-7">
-          <h3 className="mx-auto line-clamp-2 min-h-14 max-w-64 text-base font-extrabold leading-7 text-zinc-950 transition group-hover:text-black">
+          <h3 className="mx-auto line-clamp-2 min-h-14 max-w-64 text-base font-extrabold leading-7 text-zinc-950 transition group-hover:text-zinc-700">
             {product.name}
           </h3>
           <div className="mt-5 flex flex-nowrap items-center justify-between gap-2" dir="rtl">

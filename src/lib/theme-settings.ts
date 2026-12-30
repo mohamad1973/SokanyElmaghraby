@@ -207,8 +207,8 @@ export type WidgetButtonStyle = {
 export function createDefaultWidgetButtonStyle(size: number): WidgetButtonStyle {
   return {
     size,
-    backgroundColor: "#daff00",
-    hoverBackgroundColor: "#c1e200",
+    backgroundColor: "#fca311",
+    hoverBackgroundColor: "#e08e00",
     iconColor: "#000000",
     shape: "circle",
     borderRadius: 12,
@@ -376,6 +376,8 @@ export type ThemeSettings = {
   };
   /** Storefront language mode: bilingual keeps AR/EN switcher; ar-only forces Arabic. */
   localeMode: "bilingual" | "ar-only";
+  /** Marks settings already moved from the old lime palette to navy and gold. */
+  paletteVersion?: number;
   visualTextStyles: Record<string, VisualTextStyle>;
   visualTextContent: Record<string, string>;
 };
@@ -439,9 +441,9 @@ export const defaultThemeSettings: ThemeSettings = {
     logoDesktopHeight: 48,
     logoMobileWidth: 96,
     logoMobileHeight: 40,
-    primaryColor: "#DAFF00",
-    primaryColorDark: "#C1E200",
-    backgroundColor: "#F4F5F2",
+    primaryColor: "#FCA311",
+    primaryColorDark: "#E08E00",
+    backgroundColor: "#E5E5E5",
     fontFamily: "Almarai",
   },
   topBanner: {
@@ -596,6 +598,7 @@ export const defaultThemeSettings: ThemeSettings = {
     enabled: false,
   },
   localeMode: "bilingual",
+  paletteVersion: 2,
   visualTextStyles: {},
   visualTextContent: {},
 };
@@ -644,7 +647,7 @@ function mergeHomeSectionStyle(value: unknown): HomeSectionStyle {
     paddingRight: typeof style.paddingRight === "number" ? Math.max(0, Math.min(200, style.paddingRight)) : 0,
     widthMode: style.widthMode === "full" ? "full" : "contained",
     borderEnabled: typeof style.borderEnabled === "boolean" ? style.borderEnabled : false,
-    borderColor: typeof style.borderColor === "string" ? style.borderColor : "#111111",
+    borderColor: typeof style.borderColor === "string" ? style.borderColor : "#14213d",
     borderWidth: typeof style.borderWidth === "number" ? Math.max(0, style.borderWidth) : 1,
     borderRadius: typeof style.borderRadius === "number" ? Math.max(0, style.borderRadius) : 24,
     groupId: typeof style.groupId === "string" ? style.groupId : "",
@@ -678,7 +681,7 @@ function mergeHomeSectionGroups(value: unknown, homeSectionsOrder: HomeSectionOr
         )
       : [],
     borderEnabled: typeof group.borderEnabled === "boolean" ? group.borderEnabled : true,
-    borderColor: typeof group.borderColor === "string" ? group.borderColor : "#111111",
+    borderColor: typeof group.borderColor === "string" ? group.borderColor : "#14213d",
     borderWidth: typeof group.borderWidth === "number" ? Math.max(0, group.borderWidth) : 1,
     borderRadius: typeof group.borderRadius === "number" ? Math.max(0, group.borderRadius) : 24,
     spacingTop: typeof group.spacingTop === "number" ? Math.max(0, group.spacingTop) : 64,
@@ -707,7 +710,7 @@ function mergeCustomSections(value: unknown): CustomHomeSection[] {
       title: typeof section.title === "string" ? section.title : "سكشن مخصص",
       subtitle: typeof section.subtitle === "string" ? section.subtitle : "",
       text: typeof section.text === "string" ? section.text : "",
-      backgroundColor: typeof section.backgroundColor === "string" ? section.backgroundColor : "#101010",
+      backgroundColor: typeof section.backgroundColor === "string" ? section.backgroundColor : "#14213d",
       textColor: typeof section.textColor === "string" ? section.textColor : "#ffffff",
       linkUrl: typeof section.linkUrl === "string" ? section.linkUrl : "/shop",
       desktopImage,
@@ -1182,10 +1185,33 @@ function mergeFloatingActionsSettings(value: unknown): ThemeSettings["floatingAc
   };
 }
 
-function mergeSettings(settings: unknown): ThemeSettings {
-  if (!isObject(settings)) {
+const legacyPaletteColors: Record<string, string> = {
+  "#daff00": "#fca311",
+  "#c1e200": "#e08e00",
+  "#f4f5f2": "#e5e5e5",
+  "#101010": "#14213d",
+  "#111111": "#14213d",
+};
+
+function migrateLegacyPalette(value: unknown, key = ""): unknown {
+  if (Array.isArray(value)) return value.map((item) => migrateLegacyPalette(item, key));
+  if (isObject(value)) {
+    return Object.fromEntries(
+      Object.entries(value).map(([childKey, child]) => [childKey, migrateLegacyPalette(child, childKey)]),
+    );
+  }
+  if (typeof value === "string" && /color(dark)?$/i.test(key)) {
+    return legacyPaletteColors[value.trim().toLowerCase()] ?? value;
+  }
+  return value;
+}
+
+function mergeSettings(stored: unknown): ThemeSettings {
+  if (!isObject(stored)) {
     return defaultThemeSettings;
   }
+  const settings =
+    stored.paletteVersion === 2 ? stored : (migrateLegacyPalette(stored) as Record<string, unknown>);
 
   const customSections = mergeCustomSections(settings.customSections);
   const homeSectionsOrder = mergeHomeSectionsOrder(settings.homeSectionsOrder, customSections);
@@ -1242,6 +1268,7 @@ function mergeSettings(settings: unknown): ThemeSettings {
       ...(isObject(settings.visualEditor) ? settings.visualEditor : {}),
     },
     localeMode: settings.localeMode === "ar-only" ? "ar-only" : "bilingual",
+    paletteVersion: 2,
     visualTextStyles: isObject(settings.visualTextStyles)
       ? Object.fromEntries(
           Object.entries(settings.visualTextStyles).filter(([, value]) => isObject(value)),
@@ -1351,11 +1378,12 @@ export async function updateThemeSettings(settings: ThemeSettings): Promise<Them
   return mergedSettings;
 }
 
+/** Colors stay on separate variables so only the storefront and admin pick them up. */
 export function getThemeCssVariables(settings: ThemeSettings) {
   return {
-    "--brand-gold": settings.brand.primaryColor,
-    "--brand-gold-dark": settings.brand.primaryColorDark,
-    "--background": settings.brand.backgroundColor,
+    "--tooliano-gold": settings.brand.primaryColor,
+    "--tooliano-gold-dark": settings.brand.primaryColorDark,
+    "--tooliano-background": settings.brand.backgroundColor,
     "--product-card-border-width": `${settings.productCard.borderWidth}px`,
     "--product-card-border-radius": `${settings.productCard.borderRadius}px`,
   } as CSSProperties;

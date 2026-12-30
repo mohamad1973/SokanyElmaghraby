@@ -22,7 +22,7 @@ export default function RegisterPage() {
           </p>
           <p className="mt-5 text-sm font-bold text-zinc-600">
             <VisualEditableText textKey="account.register.loginPrompt">لديك حساب؟</VisualEditableText>{" "}
-            <Link href="/account/login" className="text-black underline">
+            <Link href="/account/login" className="text-brand-navy underline">
               <VisualEditableText textKey="account.register.loginLink">سجل الدخول</VisualEditableText>
             </Link>
           </p>

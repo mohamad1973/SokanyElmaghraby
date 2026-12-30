@@ -77,14 +77,14 @@ function buildPrintHtml(products: ReorderProduct[], fetchedAt: string, filterLab
         <meta charset="utf-8" />
         <title>تقرير حد الطلب</title>
         <style>
-          body { font-family: Tahoma, Arial, sans-serif; margin: 24px; color: #111; }
+          body { font-family: Tahoma, Arial, sans-serif; margin: 24px; color: #14213d; }
           h1 { margin: 0 0 8px; font-size: 22px; }
-          .meta { margin: 0 0 16px; font-size: 13px; color: #444; }
+          .meta { margin: 0 0 16px; font-size: 13px; color: #46516a; }
           table { width: 100%; border-collapse: collapse; font-size: 12px; }
-          th, td { border: 1px solid #ccc; padding: 8px; text-align: right; vertical-align: top; }
-          th { background: #101010; color: #daff00; }
+          th, td { border: 1px solid #e5e5e5; padding: 8px; text-align: right; vertical-align: top; }
+          th { background: #14213d; color: #fca311; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
           tr.low td { background: #fff4e5; font-weight: bold; }
-          tr:nth-child(even):not(.low) td { background: #f7f7f7; }
+          tr:nth-child(even):not(.low) td { background: #f3f3f3; }
         </style>
       </head>
       <body>
@@ -278,9 +278,9 @@ export function ReorderReportClient() {
 
   return (
     <div className="space-y-4">
-      <div className="flex flex-wrap items-end justify-between gap-3 rounded-lg border border-[#c3c4c7] bg-white p-4 shadow-sm">
+      <div className="flex flex-wrap items-end justify-between gap-3 rounded-lg border border-brand-gray bg-white p-4 shadow-sm">
         <div>
-          <p className="text-sm font-bold text-[#1d2327]">تاريخ التقرير</p>
+          <p className="text-sm font-bold text-brand-navy">تاريخ التقرير</p>
           <p className="text-sm text-zinc-600">{formatReportDate(fetchedAt)}</p>
           <p className="mt-1 text-xs text-zinc-500">
             الأصناف الظاهرة: {products.length}
@@ -292,7 +292,7 @@ export function ReorderReportClient() {
           <button
             type="button"
             onClick={() => void load(filter, search, categoryId, stockStatus)}
-            className="rounded-md border border-[#c3c4c7] bg-white px-3 py-2 text-sm font-bold text-[#1d2327] hover:bg-zinc-50"
+            className="rounded-md border border-brand-gray bg-white px-3 py-2 text-sm font-bold text-brand-navy hover:bg-zinc-50"
           >
             تحديث
           </button>
@@ -300,7 +300,7 @@ export function ReorderReportClient() {
             type="button"
             onClick={exportCsv}
             disabled={!products.length}
-            className="rounded-md border border-[#c3c4c7] bg-white px-3 py-2 text-sm font-bold text-[#1d2327] hover:bg-zinc-50 disabled:opacity-50"
+            className="rounded-md border border-brand-gray bg-white px-3 py-2 text-sm font-bold text-brand-navy hover:bg-zinc-50 disabled:opacity-50"
           >
             تصدير Excel/CSV
           </button>
@@ -308,7 +308,7 @@ export function ReorderReportClient() {
             type="button"
             onClick={exportPdf}
             disabled={!products.length}
-            className="rounded-md bg-[#1d2327] px-3 py-2 text-sm font-bold text-brand-gold hover:bg-black disabled:opacity-50"
+            className="rounded-md bg-brand-navy px-3 py-2 text-sm font-bold text-brand-gold hover:bg-black disabled:opacity-50"
           >
             تصدير PDF
           </button>
@@ -320,7 +320,7 @@ export function ReorderReportClient() {
           type="button"
           onClick={() => setFilter("all")}
           className={`rounded-md px-3 py-2 text-sm font-bold ${
-            filter === "all" ? "bg-brand-gold text-black" : "border border-[#c3c4c7] bg-white text-[#1d2327]"
+            filter === "all" ? "bg-brand-gold text-black" : "border border-brand-gray bg-white text-brand-navy"
           }`}
         >
           الكل
@@ -329,7 +329,7 @@ export function ReorderReportClient() {
           type="button"
           onClick={() => setFilter("low")}
           className={`rounded-md px-3 py-2 text-sm font-bold ${
-            filter === "low" ? "bg-brand-gold text-black" : "border border-[#c3c4c7] bg-white text-[#1d2327]"
+            filter === "low" ? "bg-brand-gold text-black" : "border border-brand-gray bg-white text-brand-navy"
           }`}
         >
           وصلت حد الطلب
@@ -338,14 +338,14 @@ export function ReorderReportClient() {
 
       <form
         onSubmit={applyFilters}
-        className="flex flex-wrap items-end gap-3 rounded-lg border border-[#c3c4c7] bg-white p-4 shadow-sm"
+        className="flex flex-wrap items-end gap-3 rounded-lg border border-brand-gray bg-white p-4 shadow-sm"
       >
         <label className="flex min-w-[200px] flex-1 flex-col gap-1 text-sm">
-          <span className="font-bold text-[#1d2327]">التصنيف</span>
+          <span className="font-bold text-brand-navy">التصنيف</span>
           <select
             value={draftCategoryId}
             onChange={(event) => setDraftCategoryId(event.target.value)}
-            className="rounded-md border border-[#c3c4c7] bg-white px-3 py-2 text-sm"
+            className="rounded-md border border-brand-gray bg-white px-3 py-2 text-sm"
           >
             <option value="">اختر تصنيفاً (الكل)</option>
             {categories.map((category) => (
@@ -358,11 +358,11 @@ export function ReorderReportClient() {
         </label>
 
         <label className="flex min-w-[180px] flex-1 flex-col gap-1 text-sm">
-          <span className="font-bold text-[#1d2327]">حالة المخزون</span>
+          <span className="font-bold text-brand-navy">حالة المخزون</span>
           <select
             value={draftStockStatus}
             onChange={(event) => setDraftStockStatus(event.target.value as StockStatusFilter)}
-            className="rounded-md border border-[#c3c4c7] bg-white px-3 py-2 text-sm"
+            className="rounded-md border border-brand-gray bg-white px-3 py-2 text-sm"
           >
             <option value="">كل حالات المخزون</option>
             <option value="instock">متوفر (In stock)</option>
@@ -371,18 +371,18 @@ export function ReorderReportClient() {
         </label>
 
         <label className="flex min-w-[200px] flex-[1.2] flex-col gap-1 text-sm">
-          <span className="font-bold text-[#1d2327]">بحث</span>
+          <span className="font-bold text-brand-navy">بحث</span>
           <input
             value={draftSearch}
             onChange={(event) => setDraftSearch(event.target.value)}
             placeholder="بحث بالاسم أو SKU"
-            className="rounded-md border border-[#c3c4c7] px-3 py-2 text-sm"
+            className="rounded-md border border-brand-gray px-3 py-2 text-sm"
           />
         </label>
 
         <button
           type="submit"
-          className="rounded-md bg-[#2271b1] px-4 py-2 text-sm font-bold text-white hover:bg-[#135e96]"
+          className="rounded-md bg-brand-gold px-4 py-2 text-sm font-bold text-black hover:bg-brand-gold-dark"
         >
           تصفية
         </button>
@@ -393,9 +393,9 @@ export function ReorderReportClient() {
       {loading ? <p className="text-sm text-zinc-600">جاري تحميل كميات المخزون من WooCommerce…</p> : null}
 
       {!loading && !error ? (
-        <div className="overflow-x-auto rounded-lg border border-[#c3c4c7] bg-white shadow-sm">
+        <div className="overflow-x-auto rounded-lg border border-brand-gray bg-white shadow-sm">
           <table className="min-w-full text-sm">
-            <thead className="bg-[#1d2327] text-brand-gold">
+            <thead className="bg-brand-navy text-brand-gold">
               <tr>
                 <th className="px-3 py-3 text-right font-bold">اسم الصنف</th>
                 <th className="px-3 py-3 text-right font-bold">SKU</th>
@@ -416,11 +416,11 @@ export function ReorderReportClient() {
                 products.map((product) => (
                   <tr
                     key={product.id}
-                    className={`border-t border-[#dcdcde] ${
+                    className={`border-t border-brand-gray ${
                       product.isAtOrBelowThreshold ? "bg-amber-50" : "bg-white"
                     }`}
                   >
-                    <td className="px-3 py-3 font-medium text-[#1d2327]">
+                    <td className="px-3 py-3 font-medium text-brand-navy">
                       {product.name}
                       {product.isAtOrBelowThreshold ? (
                         <span className="ms-2 rounded bg-amber-200 px-2 py-0.5 text-xs font-bold text-amber-950">
@@ -445,7 +445,7 @@ export function ReorderReportClient() {
                             [product.id]: event.target.value,
                           }))
                         }
-                        className="w-24 rounded-md border border-[#c3c4c7] px-2 py-1.5 text-sm"
+                        className="w-24 rounded-md border border-brand-gray px-2 py-1.5 text-sm"
                       />
                     </td>
                     <td className="px-3 py-3 font-bold text-zinc-800">{product.suggestedTransferQty}</td>
@@ -454,7 +454,7 @@ export function ReorderReportClient() {
                         type="button"
                         disabled={savingId === product.id}
                         onClick={() => void saveThreshold(product.id)}
-                        className="rounded-md border border-[#c3c4c7] bg-white px-3 py-1.5 text-xs font-bold text-[#1d2327] hover:bg-zinc-50 disabled:opacity-50"
+                        className="rounded-md border border-brand-gray bg-white px-3 py-1.5 text-xs font-bold text-brand-navy hover:bg-zinc-50 disabled:opacity-50"
                       >
                         {savingId === product.id ? "…" : "حفظ الحد"}
                       </button>

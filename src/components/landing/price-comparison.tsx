@@ -24,14 +24,14 @@ export function PriceComparison({ retailPrice, groupPrice, targetQuantity }: Pro
             {formatEgp(retailPrice || groupPrice)}
           </p>
         </div>
-        <div className="rounded-xl border-2 border-landing-gold bg-landing-gold/10 p-4 text-center">
+        <div className="rounded-xl border-2 border-landing-gold bg-landing-gold p-4 text-center">
           <p className="text-xs font-medium text-brand-navy">سعر الشراء الجماعي</p>
-          <p className="mt-1 text-3xl font-bold text-landing-gold">{formatEgp(groupPrice)}</p>
+          <p className="mt-1 text-3xl font-bold text-black">{formatEgp(groupPrice)}</p>
           <p className="mt-1 text-xs text-brand-navy/70">عند اكتمال {targetQuantity} قطعة</p>
         </div>
       </div>
       {savings > 0 ? (
-        <p className="mt-4 text-center text-sm font-bold text-landing-gold">
+        <p className="mx-auto mt-4 w-fit rounded-lg bg-brand-navy px-3 py-1 text-center text-sm font-bold text-landing-gold">
           وفّر {savings}% مع اكتمال الحملة
         </p>
       ) : null}

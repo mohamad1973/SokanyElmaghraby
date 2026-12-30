@@ -99,7 +99,7 @@ export default async function AdminOrdersPage({ searchParams }: OrdersPageProps)
               className="rounded-md border border-black/10 bg-white px-3 py-2 text-sm outline-none focus:border-brand-gold"
             />
           </label>
-          <button className="rounded-md bg-[#2271b1] px-4 py-2 text-sm font-bold text-white" type="submit">
+          <button className="rounded-md bg-brand-gold px-4 py-2 text-sm font-bold text-black" type="submit">
             فلترة
           </button>
           <Link
@@ -124,41 +124,41 @@ export default async function AdminOrdersPage({ searchParams }: OrdersPageProps)
       {orders.length > 0 ? <OrdersExportActions orders={orders} /> : null}
 
       {orders.length > 0 ? (
-        <div className="overflow-hidden rounded-md border border-[#c3c4c7] bg-white shadow-sm">
-          <div className="border-b border-[#c3c4c7] bg-[#f6f7f7] px-4 py-2 text-xs font-bold text-zinc-600">
+        <div className="overflow-hidden rounded-md border border-brand-gray bg-white shadow-sm">
+          <div className="border-b border-brand-gray bg-zinc-50 px-4 py-2 text-xs font-bold text-zinc-600">
             اسحب يمين/شمال لرؤية كل بيانات الطلب، واسحب لأعلى/أسفل عند كثرة الطلبات.
           </div>
           <div className="max-h-[70vh] overflow-auto">
             <table className="min-w-[1800px] border-collapse text-right text-sm">
-              <thead className="bg-[#f6f7f7] text-[#1d2327]">
+              <thead className="bg-brand-navy text-brand-gold">
                 <tr>
-                  <th className="border-b border-[#c3c4c7] px-3 py-3">رقم الأوردر</th>
-                  <th className="border-b border-[#c3c4c7] px-3 py-3">اسم العميل</th>
-                  <th className="border-b border-[#c3c4c7] px-3 py-3">رقم التليفون</th>
-                  <th className="border-b border-[#c3c4c7] px-3 py-3">العنوان بالتفصيل</th>
-                  <th className="border-b border-[#c3c4c7] px-3 py-3">المحافظة</th>
-                  <th className="border-b border-[#c3c4c7] px-3 py-3">المنطقة</th>
-                  <th className="border-b border-[#c3c4c7] px-3 py-3">الأصناف والكميات</th>
-                  <th className="border-b border-[#c3c4c7] px-3 py-3">الإجمالي</th>
-                  <th className="border-b border-[#c3c4c7] px-3 py-3">طريقة الدفع</th>
-                  <th className="border-b border-[#c3c4c7] px-3 py-3">حالة الطلب</th>
-                  <th className="border-b border-[#c3c4c7] px-3 py-3">التاريخ</th>
+                  <th className="border-b border-brand-gray px-3 py-3">رقم الأوردر</th>
+                  <th className="border-b border-brand-gray px-3 py-3">اسم العميل</th>
+                  <th className="border-b border-brand-gray px-3 py-3">رقم التليفون</th>
+                  <th className="border-b border-brand-gray px-3 py-3">العنوان بالتفصيل</th>
+                  <th className="border-b border-brand-gray px-3 py-3">المحافظة</th>
+                  <th className="border-b border-brand-gray px-3 py-3">المنطقة</th>
+                  <th className="border-b border-brand-gray px-3 py-3">الأصناف والكميات</th>
+                  <th className="border-b border-brand-gray px-3 py-3">الإجمالي</th>
+                  <th className="border-b border-brand-gray px-3 py-3">طريقة الدفع</th>
+                  <th className="border-b border-brand-gray px-3 py-3">حالة الطلب</th>
+                  <th className="border-b border-brand-gray px-3 py-3">التاريخ</th>
                 </tr>
               </thead>
               <tbody>
                 {orders.map((order) => (
-                  <tr key={order.id} className="odd:bg-white even:bg-[#f6f7f7]">
-                    <td className="border-b border-[#dcdcde] px-3 py-4 font-bold text-[#2271b1]">
+                  <tr key={order.id} className="odd:bg-white even:bg-zinc-50">
+                    <td className="border-b border-brand-gray px-3 py-4 font-bold text-brand-navy">
                       <Link href={`/admin/orders/${order.id}`}>#{order.number}</Link>
                     </td>
-                    <td className="border-b border-[#dcdcde] px-3 py-4">{order.customerName}</td>
-                    <td className="border-b border-[#dcdcde] px-3 py-4" dir="ltr">
+                    <td className="border-b border-brand-gray px-3 py-4">{order.customerName}</td>
+                    <td className="border-b border-brand-gray px-3 py-4" dir="ltr">
                       {order.phone}
                     </td>
-                    <td className="border-b border-[#dcdcde] px-3 py-4">{order.address}</td>
-                    <td className="border-b border-[#dcdcde] px-3 py-4">{order.governorate}</td>
-                    <td className="border-b border-[#dcdcde] px-3 py-4">{order.area}</td>
-                    <td className="border-b border-[#dcdcde] px-3 py-4">
+                    <td className="border-b border-brand-gray px-3 py-4">{order.address}</td>
+                    <td className="border-b border-brand-gray px-3 py-4">{order.governorate}</td>
+                    <td className="border-b border-brand-gray px-3 py-4">{order.area}</td>
+                    <td className="border-b border-brand-gray px-3 py-4">
                       <div className="space-y-2">
                         {order.items.map((item) => (
                           <div key={item.id} className="rounded bg-zinc-50 p-2">
@@ -170,16 +170,16 @@ export default async function AdminOrdersPage({ searchParams }: OrdersPageProps)
                         ))}
                       </div>
                     </td>
-                    <td className="border-b border-[#dcdcde] px-3 py-4 font-bold">
+                    <td className="border-b border-brand-gray px-3 py-4 font-bold">
                       {order.total} {order.currency}
                     </td>
-                    <td className="border-b border-[#dcdcde] px-3 py-4">{order.paymentMethod}</td>
-                    <td className="border-b border-[#dcdcde] px-3 py-4">
+                    <td className="border-b border-brand-gray px-3 py-4">{order.paymentMethod}</td>
+                    <td className="border-b border-brand-gray px-3 py-4">
                       <span className="rounded bg-green-100 px-2 py-1 text-xs font-bold text-green-700">
                         {statusLabel[order.status] || order.status}
                       </span>
                     </td>
-                    <td className="border-b border-[#dcdcde] px-3 py-4">
+                    <td className="border-b border-brand-gray px-3 py-4">
                       {new Intl.DateTimeFormat("ar-EG", {
                         dateStyle: "medium",
                         timeStyle: "short",

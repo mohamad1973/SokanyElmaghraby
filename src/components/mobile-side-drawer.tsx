@@ -54,13 +54,13 @@ export function MobileSideDrawer({ menu }: { menu: MenuNode[] }) {
         className="absolute inset-0 bg-black/40"
       />
 
-      <aside className="absolute inset-y-0 left-0 flex w-[85%] max-w-sm flex-col bg-zinc-100 shadow-2xl">
-        <div className="flex items-center justify-between border-b border-black/10 bg-white px-4 py-4">
+      <aside className="absolute inset-y-0 left-0 flex w-[85%] max-w-sm flex-col bg-brand-gray shadow-2xl">
+        <div className="flex items-center justify-between border-b border-white/10 bg-brand-navy px-4 py-4">
           <button
             type="button"
             onClick={closeDrawer}
             aria-label="إغلاق"
-            className="flex h-9 w-9 items-center justify-center rounded-full bg-zinc-100 text-xl font-bold text-zinc-700"
+            className="flex h-9 w-9 items-center justify-center rounded-full bg-white/10 text-xl font-bold text-white"
           >
             ×
           </button>
@@ -68,7 +68,7 @@ export function MobileSideDrawer({ menu }: { menu: MenuNode[] }) {
             href="/account"
             onClick={closeDrawer}
             aria-label="الحساب"
-            className="flex h-9 w-9 items-center justify-center rounded-full border border-black/10 bg-white text-zinc-950"
+            className="flex h-9 w-9 items-center justify-center rounded-full border border-brand-gold bg-brand-gold text-black"
           >
             <AccountIcon />
           </Link>
@@ -81,7 +81,7 @@ export function MobileSideDrawer({ menu }: { menu: MenuNode[] }) {
             <Link
               href="/offers"
               onClick={closeDrawer}
-              className="rounded-2xl bg-rose-50 px-4 py-3 text-center text-sm font-bold text-rose-700 transition hover:bg-rose-100"
+              className="rounded-2xl bg-brand-gold px-4 py-3 text-center text-sm font-bold text-black transition hover:bg-brand-gold-dark"
             >
               العروض
             </Link>
@@ -102,12 +102,12 @@ export function MobileSideDrawer({ menu }: { menu: MenuNode[] }) {
             تصفح كل التصنيفات
           </Link>
 
-          <p className="mb-3 mt-6 text-sm font-bold text-zinc-500">
+          <p className="mb-3 mt-6 text-sm font-bold text-brand-navy">
             <VisualEditableText textKey="header.mobileMenu.categories">التصنيفات</VisualEditableText>
           </p>
           <MobileMenuTree items={menu} onNavigate={closeDrawer} />
 
-          <p className="mb-3 mt-6 text-sm font-bold text-zinc-500">حسابي وطلباتي</p>
+          <p className="mb-3 mt-6 text-sm font-bold text-brand-navy">حسابي وطلباتي</p>
           <div className="overflow-hidden rounded-2xl border border-black/10 bg-white">
             {accountLinks.map((link, index) => (
               <Link

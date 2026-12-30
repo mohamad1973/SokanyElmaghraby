@@ -11,8 +11,8 @@ export default async function AdminNavigationPage() {
   return (
     <div className="space-y-6">
       <div>
-        <h1 className="text-2xl font-bold text-[#1d2327]">القوائم</h1>
-        <p className="mt-2 text-sm leading-7 text-[#646970]">
+        <h1 className="text-2xl font-bold text-brand-navy">القوائم</h1>
+        <p className="mt-2 text-sm leading-7 text-zinc-500">
           أدر قائمة المتجر بنفس أسلوب ووردبريس: أضف تصنيفات أو روابط مخصصة من اليسار ثم رتّبها في هيكل القائمة.
         </p>
       </div>

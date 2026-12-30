@@ -281,7 +281,7 @@ export function GroupBuyReserveForm({
 
   if (walletPaid) {
     return (
-      <div className="mt-8 space-y-4 rounded-[2rem] bg-brand-cream p-6" dir="rtl">
+      <div className="mt-8 space-y-4 rounded-[2rem] bg-white p-6" dir="rtl">
         <h2 className="inline-flex rounded-lg bg-zinc-950 px-3 py-1.5 text-xl font-bold text-brand-gold">
           تم تأكيد الحجز
         </h2>
@@ -296,7 +296,7 @@ export function GroupBuyReserveForm({
   if (pay) {
     const canPayWallet = Number(pay.walletAvailable || 0) + 0.001 >= pay.depositAmount;
     return (
-      <div className="mt-8 space-y-4 rounded-[2rem] bg-brand-cream p-6" dir="rtl">
+      <div className="mt-8 space-y-4 rounded-[2rem] bg-white p-6" dir="rtl">
         <h2 className="inline-flex rounded-lg bg-zinc-950 px-3 py-1.5 text-xl font-bold text-brand-gold">
           ادفع العربون الآن
         </h2>
@@ -377,7 +377,7 @@ export function GroupBuyReserveForm({
 
   if (otpPending) {
     return (
-      <form onSubmit={verifyOtp} className="mt-8 space-y-4 rounded-[2rem] bg-brand-cream p-6" dir="rtl">
+      <form onSubmit={verifyOtp} className="mt-8 space-y-4 rounded-[2rem] bg-white p-6" dir="rtl">
         <h2 className="text-xl font-bold">تأكيد رقم الواتساب</h2>
         <p className="text-sm leading-7 text-zinc-700">{otpPending.message}</p>
         <p className="text-sm font-bold" dir="ltr">
@@ -416,7 +416,7 @@ export function GroupBuyReserveForm({
 
   if (!accountReady) {
     return (
-      <div className="mt-8 rounded-[2rem] bg-brand-cream p-6 text-sm font-bold text-zinc-700" dir="rtl">
+      <div className="mt-8 rounded-[2rem] bg-white p-6 text-sm font-bold text-zinc-700" dir="rtl">
         جاري التحقق من حساب العميل...
       </div>
     );
@@ -424,7 +424,7 @@ export function GroupBuyReserveForm({
 
   if (!loggedIn) {
     return (
-      <div className="mt-8 space-y-4 rounded-[2rem] bg-brand-cream p-6" dir="rtl">
+      <div className="mt-8 space-y-4 rounded-[2rem] bg-white p-6" dir="rtl">
         <h2 className="text-xl font-bold">احجز الآن</h2>
         <p className="text-sm leading-7 text-zinc-700">
           الحجز والمحفظة على حساب العميل. سجّل الدخول أو أنشئ حساب عميل قبل الحجز.
@@ -442,7 +442,7 @@ export function GroupBuyReserveForm({
   }
 
   return (
-    <form onSubmit={onSubmit} className="mt-8 space-y-4 rounded-[2rem] bg-brand-cream p-6" dir="rtl">
+    <form onSubmit={onSubmit} className="mt-8 space-y-4 rounded-[2rem] bg-white p-6" dir="rtl">
       <h2 className="text-xl font-bold">احجز الآن</h2>
       <p className="text-sm text-zinc-600">
         السعر {groupPrice} ج.م — المتبقي {remaining} قطعة. الدفع يظهر بعد تأكيد رقم الواتساب.

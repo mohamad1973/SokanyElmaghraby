@@ -1,0 +1,121 @@
+/*
+ * Tooliano navy and gold theme.
+ * Active only while SiteChrome renders [data-tooliano-theme], so /cs, /cst and /driver keep their own colors.
+ */
+
+body:has([data-tooliano-theme]) {
+  --background: var(--tooliano-background, #e5e5e5);
+  --foreground: #14213d;
+  --brand-gold: var(--tooliano-gold, #fca311);
+  --brand-gold-dark: var(--tooliano-gold-dark, #e08e00);
+  --brand-cream: #f3f3f3;
+  --brand-ink: #000000;
+  --brand-navy: #14213d;
+  --brand-navy-soft: #22345c;
+  --brand-gray: #e5e5e5;
+  --brand-white: #ffffff;
+  --landing-gold: #fca311;
+}
+
+/* Neutral grays become navy tints. In admin this is limited to the page content. */
+body:has([data-tooliano-theme="store"]),
+[data-tooliano-content] {
+  --color-zinc-50: #f6f6f6;
+  --color-zinc-100: #eeeeee;
+  --color-zinc-200: #e5e5e5;
+  --color-zinc-300: #d3d7df;
+  --color-zinc-400: #a3abbb;
+  --color-zinc-500: #5b657a;
+  --color-zinc-600: #46516a;
+  --color-zinc-700: #34405c;
+  --color-zinc-800: #22345c;
+  --color-zinc-900: #14213d;
+  --color-zinc-950: #14213d;
+}
+
+:is(body:has([data-tooliano-theme="store"]), [data-tooliano-content]) .bg-black {
+  background-color: var(--brand-navy);
+}
+
+:is(body:has([data-tooliano-theme="store"]), [data-tooliano-content]) .bg-black.hover\:bg-brand-gold:hover {
+  background-color: var(--brand-gold);
+}
+
+:is(body:has([data-tooliano-theme="store"]), [data-tooliano-content]) .hover\:bg-black:hover {
+  background-color: var(--brand-navy-soft);
+}
+
+/* Selected options keep a warm tint so they stand out from white ones. */
+:is(body:has([data-tooliano-theme="store"]), [data-tooliano-content]) .border-brand-gold.bg-brand-cream,
+:is(body:has([data-tooliano-theme="store"]), [data-tooliano-content]) .hover\:bg-brand-cream:hover {
+  background-color: color-mix(in srgb, var(--brand-gold) 14%, #ffffff);
+}
+
+/* Gold labels on light surfaces sit on a navy badge to stay readable. */
+:is(body:has([data-tooliano-theme="store"]), [data-tooliano-content])
+  p:is(.text-brand-gold, .text-landing-gold):not(.bg-black, .bg-zinc-950, .bg-brand-navy):not(
+    :is(.bg-black, .bg-zinc-900, .bg-zinc-950, .bg-brand-navy) *
+  ) {
+  display: inline-block;
+  width: fit-content;
+  border-radius: 0.5rem;
+  background-color: var(--brand-navy);
+  padding: 0.2rem 0.7rem;
+  margin-bottom: 0.4rem;
+}
+
+body:has([data-tooliano-theme="store"])
+  :is(.hover\:text-brand-gold, .hover\:text-landing-gold):not(.text-white):not(
+    :is(.bg-black, .bg-zinc-900, .bg-zinc-950, .bg-brand-navy) *
+  ):hover {
+  color: var(--brand-navy);
+  text-decoration: underline;
+  text-decoration-color: var(--brand-gold);
+  text-decoration-thickness: 2px;
+  text-underline-offset: 4px;
+}
+
+body:has([data-tooliano-theme="store"]) footer a:hover {
+  color: var(--brand-gold);
+}
+
+body:has([data-tooliano-theme="store"]) .main-groups-card {
+  background: var(--brand-navy);
+}
+
+body:has([data-tooliano-theme="store"]) .product-rich-description {
+  color: var(--color-zinc-700);
+}
+
+body:has([data-tooliano-theme="store"]) .product-rich-description :is(h2, h3, h4) {
+  color: var(--brand-navy);
+}
+
+body:has([data-tooliano-theme="store"]) .product-rich-description a {
+  color: #000000;
+}
+
+body:has([data-tooliano-theme="store"]) .product-rich-table-wrap {
+  border-color: var(--brand-gray);
+}
+
+body:has([data-tooliano-theme="store"]) .product-rich-description :is(th, td) {
+  border-bottom-color: var(--brand-gray);
+}
+
+body:has([data-tooliano-theme="store"]) .product-rich-description th {
+  background: var(--brand-navy);
+}
+
+body:has([data-tooliano-theme="store"]) .product-rich-description tr:nth-child(even) td {
+  background: #f3f3f3;
+}
+
+/* Dispatch screens are recolored here only. */
+[data-tooliano-content] .bg-\[\#2271b1\] {
+  background-color: var(--brand-navy);
+}
+
+[data-tooliano-content] .bg-\[\#2271b1\]:hover:not(:disabled) {
+  background-color: var(--brand-navy-soft);
+}

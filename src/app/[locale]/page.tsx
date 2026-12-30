@@ -260,7 +260,7 @@ export default async function Home({ params }: { params: Promise<{ locale: strin
     homeSections.push({
       id: "groupBuy",
       node: (
-        <section className="bg-brand-cream/40 py-4">
+        <section className="bg-white/40 py-4">
           <div className={getSectionContainerClass(settings, "groupBuy")}>
             <GroupBuyHomeSection
               id="home-group-buy"
@@ -424,7 +424,7 @@ export default async function Home({ params }: { params: Promise<{ locale: strin
               ) : null}
             </Link>
           ) : null}
-          <div className="grid gap-8 rounded-[2.5rem] bg-zinc-950 p-8 text-white lg:grid-cols-[1fr_0.8fr] lg:p-12">
+          <div className="grid gap-8 rounded-[2.5rem] bg-brand-navy p-8 text-white lg:grid-cols-[1fr_0.8fr] lg:p-12">
             <div>
               <p className="text-sm font-bold text-brand-gold">
                 <VisualEditableText textKey="competitive.official.eyebrow">توليانو الرسمية</VisualEditableText>

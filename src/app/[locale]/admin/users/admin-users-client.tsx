@@ -187,7 +187,7 @@ function PasswordBox({
               setMsg(error instanceof Error ? error.message : "فشل");
             }
           }}
-          className="rounded bg-[#1d2327] px-3 py-1 text-xs font-bold text-white disabled:opacity-40"
+          className="rounded bg-brand-navy px-3 py-1 text-xs font-bold text-white disabled:opacity-40"
         >
           حفظ باسورد جديد
         </button>
@@ -273,7 +273,7 @@ function StoreAdminPasswordForm({ busy }: { busy: boolean }) {
         type="button"
         disabled={busy || saving}
         onClick={() => void onSave()}
-        className="rounded bg-[#1d2327] px-3 py-1.5 text-xs font-bold text-white disabled:opacity-40"
+        className="rounded bg-brand-navy px-3 py-1.5 text-xs font-bold text-white disabled:opacity-40"
       >
         {saving ? "جاري الحفظ…" : "حفظ كلمة المرور الجديدة"}
       </button>
@@ -390,7 +390,7 @@ export function AdminUsersClient() {
             type="button"
             onClick={() => setTab(item.id)}
             className={`rounded-full px-4 py-2 text-sm font-bold ${
-              tab === item.id ? "bg-[#1d2327] text-white" : "bg-white text-[#1d2327] border border-black/10"
+              tab === item.id ? "bg-brand-gold text-black" : "bg-white text-brand-navy border border-black/10"
             }`}
           >
             {item.label}
@@ -412,7 +412,7 @@ export function AdminUsersClient() {
             placeholder="بحث بالاسم / الإيميل / اليوزر / الموبايل"
             className="min-w-[220px] flex-1 rounded border border-black/15 px-3 py-2 text-sm"
           />
-          <button type="submit" className="rounded bg-[#1d2327] px-4 py-2 text-sm font-bold text-white">
+          <button type="submit" className="rounded bg-brand-navy px-4 py-2 text-sm font-bold text-white">
             بحث
           </button>
         </form>

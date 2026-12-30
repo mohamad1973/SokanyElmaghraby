@@ -236,7 +236,7 @@ export default async function GroupBuyOfferPage({ params }: Props) {
           <Link href="/" className="text-sm font-semibold text-brand-navy hover:text-landing-gold">
             الرئيسية
           </Link>
-          <Link href="/outlet" className="text-sm font-semibold text-landing-gold hover:underline">
+          <Link href="/outlet" className="text-sm font-semibold text-brand-navy underline decoration-landing-gold decoration-2 underline-offset-4">
             رجوع للأوتليت
           </Link>
         </div>

@@ -249,13 +249,13 @@ function SortableMenuRow({
         marginInlineStart: depth * INDENT,
         opacity: isDragging ? 0.4 : 1,
       }}
-      className="rounded border border-[#c3c4c7] bg-[#f6f7f7]"
+      className="rounded border border-brand-gray bg-zinc-50"
     >
       <div className="flex items-center justify-between gap-2 px-2 py-2">
         <div className="flex min-w-0 flex-1 items-center gap-2">
           <button
             type="button"
-            className="cursor-grab touch-none rounded border border-[#c3c4c7] bg-white px-2 py-1 text-xs text-[#646970] active:cursor-grabbing"
+            className="cursor-grab touch-none rounded border border-brand-gray bg-white px-2 py-1 text-xs text-zinc-500 active:cursor-grabbing"
             aria-label="اسحب لإعادة الترتيب"
             {...attributes}
             {...listeners}
@@ -263,23 +263,23 @@ function SortableMenuRow({
             ⋮⋮
           </button>
           {item.iconUrl ? (
-            <span className="relative inline-flex h-7 w-7 shrink-0 items-center justify-center rounded bg-white ring-1 ring-[#c3c4c7]">
+            <span className="relative inline-flex h-7 w-7 shrink-0 items-center justify-center rounded bg-white ring-1 ring-brand-gray">
               <Image src={item.iconUrl} alt="" width={20} height={20} unoptimized />
             </span>
           ) : null}
           <div className="min-w-0">
-            <p className="truncate text-sm font-bold text-[#1d2327]">{displayName}</p>
-            {depth > 0 ? <p className="text-[11px] text-[#646970]">عنصر فرعي</p> : null}
+            <p className="truncate text-sm font-bold text-brand-navy">{displayName}</p>
+            {depth > 0 ? <p className="text-[11px] text-zinc-500">عنصر فرعي</p> : null}
           </div>
         </div>
         <div className="flex shrink-0 items-center gap-2">
-          <span className="rounded bg-white px-2 py-0.5 text-[11px] font-bold text-[#646970] ring-1 ring-[#c3c4c7]">
+          <span className="rounded bg-white px-2 py-0.5 text-[11px] font-bold text-zinc-500 ring-1 ring-brand-gray">
             {item.kind === "custom" ? (item.href ? "رابط" : "مجموعة") : "تصنيف"}
           </span>
           <button
             type="button"
             onClick={onToggleExpand}
-            className="rounded border border-[#c3c4c7] bg-white px-2 py-1 text-xs text-[#1d2327]"
+            className="rounded border border-brand-gray bg-white px-2 py-1 text-xs text-brand-navy"
             aria-expanded={expanded}
           >
             {expanded ? "▴" : "▾"}
@@ -288,16 +288,16 @@ function SortableMenuRow({
       </div>
 
       {expanded ? (
-        <div className="space-y-3 border-t border-[#c3c4c7] bg-white px-3 py-3">
+        <div className="space-y-3 border-t border-brand-gray bg-white px-3 py-3">
           {item.kind === "category" ? (
-            <p className="text-xs text-[#646970]">
-              اسم ووردبريس: <span className="font-bold text-[#1d2327]">{item.title}</span>
+            <p className="text-xs text-zinc-500">
+              اسم ووردبريس: <span className="font-bold text-brand-navy">{item.title}</span>
             </p>
           ) : (
-            <p className="text-xs text-[#646970]">منيو مخصصة من الداشبورد</p>
+            <p className="text-xs text-zinc-500">منيو مخصصة من الداشبورد</p>
           )}
 
-          <label className="grid gap-1 text-xs font-bold text-[#1d2327]">
+          <label className="grid gap-1 text-xs font-bold text-brand-navy">
             اسم العرض في الموقع
             <div className="flex flex-wrap gap-2">
               <input
@@ -306,13 +306,13 @@ function SortableMenuRow({
                 disabled={disabled || isSaving}
                 onChange={(event) => onTitleDraftChange(event.target.value)}
                 placeholder={item.title}
-                className="min-w-[200px] flex-1 rounded border border-[#8c8f94] px-2 py-1.5 text-sm"
+                className="min-w-[200px] flex-1 rounded border border-zinc-400 px-2 py-1.5 text-sm"
               />
               <button
                 type="button"
                 disabled={disabled || isSaving}
                 onClick={onSaveTitle}
-                className="rounded bg-[#2271b1] px-3 py-1.5 text-xs font-bold text-white disabled:opacity-50"
+                className="rounded bg-brand-gold px-3 py-1.5 text-xs font-bold text-black disabled:opacity-50"
               >
                 حفظ الاسم
               </button>
@@ -320,7 +320,7 @@ function SortableMenuRow({
           </label>
 
           {item.kind === "custom" ? (
-            <label className="grid gap-1 text-xs font-bold text-[#1d2327]">
+            <label className="grid gap-1 text-xs font-bold text-brand-navy">
               الرابط
               <div className="flex flex-wrap gap-2">
                 <input
@@ -329,13 +329,13 @@ function SortableMenuRow({
                   disabled={disabled || isSaving}
                   onChange={(event) => onHrefDraftChange(event.target.value)}
                   placeholder="/Groupbuying أو https://..."
-                  className="min-w-[200px] flex-1 rounded border border-[#8c8f94] px-2 py-1.5 text-sm"
+                  className="min-w-[200px] flex-1 rounded border border-zinc-400 px-2 py-1.5 text-sm"
                 />
                 <button
                   type="button"
                   disabled={disabled || isSaving}
                   onClick={onSaveHref}
-                  className="rounded bg-[#2271b1] px-3 py-1.5 text-xs font-bold text-white disabled:opacity-50"
+                  className="rounded bg-brand-gold px-3 py-1.5 text-xs font-bold text-black disabled:opacity-50"
                 >
                   حفظ الرابط
                 </button>
@@ -347,7 +347,7 @@ function SortableMenuRow({
             <div className="flex flex-wrap gap-2">
               <Link
                 href={item.href}
-                className="rounded border border-[#c3c4c7] bg-[#f6f7f7] px-2.5 py-1 text-xs font-bold text-[#2271b1]"
+                className="rounded border border-brand-gray bg-zinc-50 px-2.5 py-1 text-xs font-bold text-brand-navy"
               >
                 عرض في المتجر
               </Link>
@@ -355,16 +355,16 @@ function SortableMenuRow({
           ) : null}
 
           <div className="grid gap-2">
-            <p className="text-xs font-bold text-[#1d2327]">أيقونة المنيو</p>
+            <p className="text-xs font-bold text-brand-navy">أيقونة المنيو</p>
             <div className="flex flex-wrap items-center gap-2">
               {item.iconUrl ? (
-                <span className="relative inline-flex h-9 w-9 items-center justify-center rounded bg-[#f6f7f7] ring-1 ring-[#c3c4c7]">
+                <span className="relative inline-flex h-9 w-9 items-center justify-center rounded bg-zinc-50 ring-1 ring-brand-gray">
                   <Image src={item.iconUrl} alt="" width={24} height={24} unoptimized />
                 </span>
               ) : (
-                <span className="text-xs text-[#646970]">لا توجد أيقونة</span>
+                <span className="text-xs text-zinc-500">لا توجد أيقونة</span>
               )}
-              <label className="cursor-pointer rounded border border-[#c3c4c7] bg-[#f6f7f7] px-2.5 py-1 text-xs font-bold">
+              <label className="cursor-pointer rounded border border-brand-gray bg-zinc-50 px-2.5 py-1 text-xs font-bold">
                 رفع أيقونة
                 <input
                   type="file"
@@ -393,8 +393,8 @@ function SortableMenuRow({
                   title={icon.label}
                   disabled={disabled || isSaving}
                   onClick={() => onSetIcon(icon.url)}
-                  className={`inline-flex h-9 w-9 items-center justify-center rounded bg-[#f6f7f7] ring-1 transition disabled:opacity-50 ${
-                    item.iconUrl === icon.url ? "ring-[#2271b1]" : "ring-[#c3c4c7]"
+                  className={`inline-flex h-9 w-9 items-center justify-center rounded bg-zinc-50 ring-1 transition disabled:opacity-50 ${
+                    item.iconUrl === icon.url ? "ring-brand-gold" : "ring-brand-gray"
                   }`}
                 >
                   <Image src={icon.url} alt={icon.label} width={20} height={20} unoptimized />
@@ -781,7 +781,7 @@ export function WordpressMenuBuilder({
   return (
     <div className="space-y-4" dir="rtl">
       {statusError ? (
-        <div className="rounded border border-[#dba617] bg-[#fcf9e8] px-4 py-3 text-sm text-[#646970]">
+        <div className="rounded border border-[#dba617] bg-[#fcf9e8] px-4 py-3 text-sm text-zinc-500">
           أزرار التحكم تحتاج تفعيل قاعدة البيانات عبر `DATABASE_URL`.
           <span className="mt-1 block font-mono text-xs">{statusError}</span>
         </div>
@@ -793,21 +793,21 @@ export function WordpressMenuBuilder({
       ) : null}
 
       <div className="grid gap-6 lg:grid-cols-[minmax(280px,340px)_minmax(0,1fr)]">
-        <aside className="rounded border border-[#c3c4c7] bg-white">
-          <div className="border-b border-[#c3c4c7] bg-[#f0f0f1] px-4 py-3">
-            <h2 className="text-sm font-bold text-[#1d2327]">إضافة عناصر للقائمة</h2>
+        <aside className="rounded border border-brand-gray bg-white">
+          <div className="border-b border-brand-gray bg-zinc-100 px-4 py-3">
+            <h2 className="text-sm font-bold text-brand-navy">إضافة عناصر للقائمة</h2>
           </div>
 
-          <details open className="border-b border-[#c3c4c7]">
-            <summary className="cursor-pointer list-none bg-[#f6f7f7] px-4 py-3 text-sm font-bold text-[#1d2327] marker:content-none [&::-webkit-details-marker]:hidden">
+          <details open className="border-b border-brand-gray">
+            <summary className="cursor-pointer list-none bg-zinc-50 px-4 py-3 text-sm font-bold text-brand-navy marker:content-none [&::-webkit-details-marker]:hidden">
               <span className="inline-flex w-full items-center justify-between">
                 تصنيفات المنتجات
-                <span className="text-xs font-normal text-[#646970]">▾</span>
+                <span className="text-xs font-normal text-zinc-500">▾</span>
               </span>
             </summary>
 
             <div className="px-3 pb-3 pt-1">
-              <div className="mb-2 flex gap-1 border-b border-[#c3c4c7] text-xs">
+              <div className="mb-2 flex gap-1 border-b border-brand-gray text-xs">
                 {(
                   [
                     ["most", "الأكثر استخداماً"],
@@ -821,8 +821,8 @@ export function WordpressMenuBuilder({
                     onClick={() => setLeftTab(key)}
                     className={`-mb-px border-b-2 px-2 py-2 font-bold ${
                       leftTab === key
-                        ? "border-[#2271b1] text-[#2271b1]"
-                        : "border-transparent text-[#646970] hover:text-[#1d2327]"
+                        ? "border-brand-gold text-brand-navy"
+                        : "border-transparent text-zinc-500 hover:text-brand-navy"
                     }`}
                   >
                     {label}
@@ -836,18 +836,18 @@ export function WordpressMenuBuilder({
                   value={search}
                   onChange={(event) => setSearch(event.target.value)}
                   placeholder="ابحث عن تصنيف..."
-                  className="mb-2 w-full rounded border border-[#8c8f94] px-2 py-1.5 text-sm"
+                  className="mb-2 w-full rounded border border-zinc-400 px-2 py-1.5 text-sm"
                 />
               ) : null}
 
-              <div className="max-h-80 overflow-y-auto rounded border border-[#dcdcde] bg-white p-2">
+              <div className="max-h-80 overflow-y-auto rounded border border-brand-gray bg-white p-2">
                 {!availableCategories.length ? (
-                  <p className="px-1 py-3 text-xs text-[#646970]">لا توجد تصنيفات متاحة للإضافة.</p>
+                  <p className="px-1 py-3 text-xs text-zinc-500">لا توجد تصنيفات متاحة للإضافة.</p>
                 ) : (
                   <ul className="space-y-1">
                     {availableCategories.map((category) => (
                       <li key={category.id}>
-                        <label className="flex cursor-pointer items-start gap-2 rounded px-1 py-1 text-sm text-[#1d2327] hover:bg-[#f0f6fc]">
+                        <label className="flex cursor-pointer items-start gap-2 rounded px-1 py-1 text-sm text-brand-navy hover:bg-brand-gold/15">
                           <input
                             type="checkbox"
                             className="mt-0.5"
@@ -857,7 +857,7 @@ export function WordpressMenuBuilder({
                           />
                           <span>
                             {category.title}
-                            <span className="mt-0.5 block text-[11px] text-[#646970]">{category.count} منتج</span>
+                            <span className="mt-0.5 block text-[11px] text-zinc-500">{category.count} منتج</span>
                           </span>
                         </label>
                       </li>
@@ -867,7 +867,7 @@ export function WordpressMenuBuilder({
               </div>
 
               <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
-                <label className="flex items-center gap-2 text-xs text-[#1d2327]">
+                <label className="flex items-center gap-2 text-xs text-brand-navy">
                   <input
                     type="checkbox"
                     checked={
@@ -887,7 +887,7 @@ export function WordpressMenuBuilder({
                   type="button"
                   disabled={disabled || isSaving || !selectedIds.size}
                   onClick={addSelectedToMenu}
-                  className="rounded bg-[#2271b1] px-3 py-1.5 text-xs font-bold text-white hover:bg-[#135e96] disabled:cursor-not-allowed disabled:opacity-50"
+                  className="rounded bg-brand-gold px-3 py-1.5 text-xs font-bold text-black hover:bg-brand-gold-dark disabled:cursor-not-allowed disabled:opacity-50"
                 >
                   {isSaving ? "جارٍ الإضافة..." : "إضافة إلى القائمة"}
                 </button>
@@ -895,15 +895,15 @@ export function WordpressMenuBuilder({
             </div>
           </details>
 
-          <details open className="border-b border-[#c3c4c7]">
-            <summary className="cursor-pointer list-none bg-[#f6f7f7] px-4 py-3 text-sm font-bold text-[#1d2327] marker:content-none [&::-webkit-details-marker]:hidden">
+          <details open className="border-b border-brand-gray">
+            <summary className="cursor-pointer list-none bg-zinc-50 px-4 py-3 text-sm font-bold text-brand-navy marker:content-none [&::-webkit-details-marker]:hidden">
               <span className="inline-flex w-full items-center justify-between">
                 رابط مخصص
-                <span className="text-xs font-normal text-[#646970]">▾</span>
+                <span className="text-xs font-normal text-zinc-500">▾</span>
               </span>
             </summary>
             <div className="space-y-3 px-3 pb-3 pt-2">
-              <label className="grid gap-1 text-xs font-bold text-[#1d2327]">
+              <label className="grid gap-1 text-xs font-bold text-brand-navy">
                 اسم المنيو
                 <input
                   type="text"
@@ -911,10 +911,10 @@ export function WordpressMenuBuilder({
                   disabled={disabled || isSaving}
                   onChange={(event) => setCustomTitle(event.target.value)}
                   placeholder="مثال: الشراء الجماعي"
-                  className="rounded border border-[#8c8f94] px-2 py-1.5 text-sm"
+                  className="rounded border border-zinc-400 px-2 py-1.5 text-sm"
                 />
               </label>
-              <label className="grid gap-1 text-xs font-bold text-[#1d2327]">
+              <label className="grid gap-1 text-xs font-bold text-brand-navy">
                 الرابط اختياري
                 <input
                   type="text"
@@ -922,16 +922,16 @@ export function WordpressMenuBuilder({
                   disabled={disabled || isSaving}
                   onChange={(event) => setCustomHref(event.target.value)}
                   placeholder="/Groupbuying أو /outlet أو رابط خارجي"
-                  className="rounded border border-[#8c8f94] px-2 py-1.5 text-sm"
+                  className="rounded border border-zinc-400 px-2 py-1.5 text-sm"
                 />
               </label>
-              <label className="grid gap-1 text-xs font-bold text-[#1d2327]">
+              <label className="grid gap-1 text-xs font-bold text-brand-navy">
                 المنيو الأب للفرعية
                 <select
                   value={customParentId}
                   disabled={disabled || isSaving}
                   onChange={(event) => setCustomParentId(event.target.value)}
-                  className="rounded border border-[#8c8f94] px-2 py-1.5 text-sm"
+                  className="rounded border border-zinc-400 px-2 py-1.5 text-sm"
                 >
                   <option value="0">بدون أب</option>
                   {items.map((item) => (
@@ -946,7 +946,7 @@ export function WordpressMenuBuilder({
                   type="button"
                   disabled={disabled || isSaving}
                   onClick={() => void addCustomItem(false)}
-                  className="rounded bg-[#2271b1] px-3 py-1.5 text-xs font-bold text-white hover:bg-[#135e96] disabled:opacity-50"
+                  className="rounded bg-brand-gold px-3 py-1.5 text-xs font-bold text-black hover:bg-brand-gold-dark disabled:opacity-50"
                 >
                   إضافة كمنيو رئيسية
                 </button>
@@ -954,23 +954,23 @@ export function WordpressMenuBuilder({
                   type="button"
                   disabled={disabled || isSaving}
                   onClick={() => void addCustomItem(true)}
-                  className="rounded border border-[#2271b1] bg-white px-3 py-1.5 text-xs font-bold text-[#2271b1] disabled:opacity-50"
+                  className="rounded border border-brand-navy bg-white px-3 py-1.5 text-xs font-bold text-brand-navy disabled:opacity-50"
                 >
                   إضافة كمنيو فرعية
                 </button>
               </div>
-              <p className="text-[11px] leading-5 text-[#646970]">
+              <p className="text-[11px] leading-5 text-zinc-500">
                 لو الرابط فاضي تبقى المنيو عنوان تجميعي يفتح العناصر اللي تحتها.
               </p>
             </div>
           </details>
         </aside>
 
-        <section className="rounded border border-[#c3c4c7] bg-white">
-          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#c3c4c7] bg-[#f0f0f1] px-4 py-3">
+        <section className="rounded border border-brand-gray bg-white">
+          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-brand-gray bg-zinc-100 px-4 py-3">
             <div>
-              <h2 className="text-sm font-bold text-[#1d2327]">هيكل القائمة</h2>
-              <p className="mt-1 text-xs text-[#646970]">
+              <h2 className="text-sm font-bold text-brand-navy">هيكل القائمة</h2>
+              <p className="mt-1 text-xs text-zinc-500">
                 اسحب العناصر لإعادة الترتيب أو التداخل. أول عنصر رئيسي يظهر يمين شريط المنيو.
               </p>
             </div>
@@ -981,7 +981,7 @@ export function WordpressMenuBuilder({
                 setMessage("كل تغيير يُحفظ مباشرة. القائمة محدّثة.");
                 router.refresh();
               }}
-              className="rounded bg-[#2271b1] px-4 py-2 text-xs font-bold text-white hover:bg-[#135e96] disabled:opacity-50"
+              className="rounded bg-brand-gold px-4 py-2 text-xs font-bold text-black hover:bg-brand-gold-dark disabled:opacity-50"
             >
               حفظ القائمة
             </button>
@@ -989,7 +989,7 @@ export function WordpressMenuBuilder({
 
           <div className="p-4">
             {!items.length ? (
-              <div className="rounded border border-dashed border-[#c3c4c7] bg-[#f6f7f7] px-4 py-10 text-center text-sm text-[#646970]">
+              <div className="rounded border border-dashed border-brand-gray bg-zinc-50 px-4 py-10 text-center text-sm text-zinc-500">
                 أضف تصنيفات أو روابط مخصصة من العمود الأيسر لبناء القائمة.
               </div>
             ) : (
@@ -1155,7 +1155,7 @@ export function WordpressMenuBuilder({
                 </SortableContext>
                 <DragOverlay>
                   {activeItem ? (
-                    <div className="rounded border border-[#2271b1] bg-white px-3 py-2 text-sm font-bold shadow-lg">
+                    <div className="rounded border border-brand-navy bg-white px-3 py-2 text-sm font-bold shadow-lg">
                       {activeItem.menuTitle?.trim() || activeItem.title}
                     </div>
                   ) : null}

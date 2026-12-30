@@ -3,6 +3,8 @@ import { getMessages, setRequestLocale } from "next-intl/server";
 import { notFound } from "next/navigation";
 import type { ReactNode } from "react";
 
+import "../tooliano-theme.css";
+
 import { SiteChrome } from "@/components/site-chrome";
 import { routing } from "@/i18n/routing";
 import { getHeaderMenu } from "@/lib/menu";

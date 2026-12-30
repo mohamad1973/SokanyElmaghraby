@@ -17,13 +17,13 @@ export default function LoginPage() {
           </h1>
           <p className="mt-5 text-sm font-bold text-zinc-600">
             <VisualEditableText textKey="account.login.registerPrompt">لا تملك حساباً؟</VisualEditableText>{" "}
-            <Link href="/account/register" className="text-black underline">
+            <Link href="/account/register" className="text-brand-navy underline">
               <VisualEditableText textKey="account.login.registerLink">أنشئ حساب جديد</VisualEditableText>
             </Link>
           </p>
           <p className="mt-3 text-sm font-bold text-zinc-600">
             تاجر؟{" "}
-            <Link href="/login" className="text-black underline">
+            <Link href="/login" className="text-brand-navy underline">
               اختيار نوع الحساب
             </Link>
           </p>

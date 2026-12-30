@@ -74,7 +74,7 @@ export function AdminDepositOrders({ orders }: { orders: PendingDepositOrder[] }
         <p className="mt-2 text-sm">
           <Link
             href={`/admin/orders/${lastAdminOrder.id}`}
-            className="font-bold text-brand-gold underline"
+            className="font-bold text-brand-navy underline decoration-brand-gold decoration-2 underline-offset-4"
           >
             فتح الطلب {lastAdminOrder.number}
           </Link>

@@ -72,7 +72,7 @@ function AudioReviewPlayer({
           className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-lg font-bold transition ${
             isGold
               ? "bg-black/15 text-black hover:bg-black/25"
-              : "bg-[#E8C547]/25 text-[#E8C547] hover:bg-[#E8C547]/40"
+              : "bg-brand-gold/25 text-brand-gold hover:bg-brand-gold/40"
           }`}
           aria-label={playing ? "إيقاف" : "تشغيل الرأي الصوتي"}
         >
@@ -80,7 +80,7 @@ function AudioReviewPlayer({
         </button>
         <div className={`h-2 flex-1 overflow-hidden rounded-full ${isGold ? "bg-black/20" : "bg-white/20"}`}>
           <div
-            className={`h-full rounded-full transition-all ${isGold ? "bg-black" : "bg-[#E8C547]"}`}
+            className={`h-full rounded-full transition-all ${isGold ? "bg-brand-navy" : "bg-brand-gold"}`}
             style={{ width: `${progress}%` }}
           />
         </div>
@@ -106,26 +106,26 @@ function ReviewCard({
   return (
     <article
       className={`flex h-full w-full flex-col rounded-[1.75rem] p-5 shadow-lg ${
-        isGold ? "bg-[#E8C547] text-black" : "bg-[#0a0a0a] text-[#E8C547]"
+        isGold ? "bg-brand-gold text-black" : "bg-brand-navy text-brand-gold"
       }`}
     >
       <div className="flex items-start gap-3">
         <span
           className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-lg font-bold ${
-            isGold ? "bg-black/15 text-black" : "bg-[#E8C547]/20 text-[#E8C547]"
+            isGold ? "bg-black/15 text-black" : "bg-brand-gold/20 text-brand-gold"
           }`}
         >
           {initial}
         </span>
         <div className="min-w-0 flex-1">
           <p className="truncate text-base font-bold">{item.name}</p>
-          <p className={`mt-1 text-sm tracking-wide ${isGold ? "text-black/80" : "text-[#E8C547]/90"}`}>
+          <p className={`mt-1 text-sm tracking-wide ${isGold ? "text-black/80" : "text-brand-gold/90"}`}>
             {"★".repeat(Math.max(1, item.rating))}
           </p>
           {(item.verified || hasAudio) && (
             <div className="mt-2 flex items-center justify-between gap-2">
               {item.verified ? (
-                <span className="inline-flex items-center gap-1 rounded-full bg-brand-gold px-2.5 py-1 text-[11px] font-bold text-black">
+                <span className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-bold ${isGold ? "bg-brand-navy text-brand-gold" : "bg-brand-gold text-black"}`}>
                   ✓ {verifiedBadgeLabel}
                 </span>
               ) : (
@@ -149,15 +149,15 @@ function ReviewCard({
       {hasAudio ? (
         <AudioReviewPlayer src={item.audioUrl} tone={item.cardTone} />
       ) : item.text ? (
-        <p className={`mt-4 text-sm leading-7 ${isGold ? "text-black/90" : "text-[#E8C547]/95"}`}>{item.text}</p>
+        <p className={`mt-4 text-sm leading-7 ${isGold ? "text-black/90" : "text-white/90"}`}>{item.text}</p>
       ) : (
-        <p className={`mt-4 text-sm ${isGold ? "text-black/60" : "text-[#E8C547]/60"}`}>رأي صوتي / نصي قريباً</p>
+        <p className={`mt-4 text-sm ${isGold ? "text-black/60" : "text-white/60"}`}>رأي صوتي / نصي قريباً</p>
       )}
 
       {hasProduct ? (
         <div
           className={`mt-5 flex items-center gap-3 rounded-2xl p-3 ${
-            isGold ? "bg-black text-[#E8C547]" : "bg-white text-zinc-950"
+            isGold ? "bg-brand-navy text-white" : "bg-white text-zinc-950"
           }`}
         >
           <div className="relative h-20 w-20 shrink-0">
@@ -187,7 +187,7 @@ function ReviewCard({
             <Link
               href={item.productUrl || "/shop"}
               className={`mt-1 inline-flex text-xs font-bold hover:underline ${
-                isGold ? "text-[#DAFF00]" : "text-sky-700"
+                isGold ? "text-brand-gold" : "text-brand-navy underline decoration-brand-gold decoration-2 underline-offset-4"
               }`}
             >
               احصل عليه ←
@@ -196,7 +196,7 @@ function ReviewCard({
         </div>
       ) : null}
 
-      <p className={`mt-4 text-center text-xs font-semibold ${isGold ? "text-black/75" : "text-[#E8C547]/85"}`}>
+      <p className={`mt-4 text-center text-xs font-semibold ${isGold ? "text-black/75" : "text-white/80"}`}>
         {guaranteeText}
       </p>
     </article>
@@ -282,14 +282,14 @@ export function CustomerReviewsSection({ settings }: { settings: CustomerReviews
   }
 
   return (
-    <section className="bg-[#f6f7f4] py-14">
+    <section className="bg-background py-14">
       <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
         <div className="mb-8 flex flex-wrap items-center justify-center gap-4">
-          <div className="rounded-full border-2 border-[#E8C547] bg-[#0a0a0a] px-6 py-2 text-base font-bold text-[#E8C547] shadow-sm">
+          <div className="rounded-full border-2 border-brand-gold bg-brand-navy px-6 py-2 text-base font-bold text-brand-gold shadow-sm">
             <VisualEditableText textKey="home.customerReviews.title">{settings.title}</VisualEditableText>
           </div>
-          <div className="flex items-center gap-2 rounded-full border border-[#E8C547]/40 bg-white px-4 py-2 text-sm font-bold text-zinc-800 shadow-sm">
-            <span className="text-[#E8C547]">★</span>
+          <div className="flex items-center gap-2 rounded-full border border-brand-gold/40 bg-white px-4 py-2 text-sm font-bold text-zinc-800 shadow-sm">
+            <span className="text-brand-gold">★</span>
             <span>{settings.ratingValue}</span>
             <span className="font-medium text-zinc-600">{settings.trustText}</span>
           </div>

@@ -36,7 +36,16 @@ export function SiteChrome({
   const pathname = usePathname();
   const path = stripLocalePrefix(pathname);
 
-  if (path.startsWith("/admin") || path.startsWith("/driver")) {
+  if (path.startsWith("/admin")) {
+    return (
+      <>
+        <span hidden data-tooliano-theme="admin" />
+        {children}
+      </>
+    );
+  }
+
+  if (path.startsWith("/driver")) {
     return children;
   }
 
@@ -50,7 +59,7 @@ export function SiteChrome({
             <MobileNavProvider>
               <Header settings={settings} menu={menu} />
               <VisualEditorToolbar />
-              <main className="flex-1 pb-20 lg:pb-0">{children}</main>
+              <main data-tooliano-theme="store" className="flex-1 pb-20 lg:pb-0">{children}</main>
               <Footer settings={settings} />
               <SocialMediaSidebar settings={settings.socialMedia} />
               <MobileSocialLauncher settings={settings.socialMedia} />

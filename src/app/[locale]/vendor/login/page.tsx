@@ -89,7 +89,7 @@ export default function VendorLoginPage() {
           <h1 className="text-4xl font-bold text-zinc-950">دخول التاجر</h1>
           <p className="mt-5 text-sm font-bold text-zinc-600">
             ليس لديك حساب فيندور؟{" "}
-            <Link href="/vendor/register" className="text-black underline">
+            <Link href="/vendor/register" className="text-brand-navy underline">
               سجّل الآن
             </Link>
           </p>

@@ -40,11 +40,11 @@ function TimeBox({
 
   if (soft) {
     return (
-      <div className="flex min-w-0 flex-1 flex-col items-center rounded-lg border border-[#E5E7EB] bg-[#F3F4F6] px-1 py-1.5 text-center">
-        <span className="text-sm font-extrabold tabular-nums text-[#111827]" dir="ltr">
+      <div className="flex min-w-0 flex-1 flex-col items-center rounded-lg border border-brand-gray bg-zinc-100 px-1 py-1.5 text-center">
+        <span className="text-sm font-extrabold tabular-nums text-brand-navy" dir="ltr">
           {String(value).padStart(2, "0")}
         </span>
-        <span className="mt-0.5 text-[9px] font-bold text-[#6B7280]">{label}</span>
+        <span className="mt-0.5 text-[9px] font-bold text-zinc-500">{label}</span>
       </div>
     );
   }
@@ -124,7 +124,7 @@ export function CampaignCountdown({
     return (
       <div className={className} dir="rtl">
         <div className="flex flex-nowrap items-center gap-1.5">
-          <p className="shrink-0 text-[11px] font-bold text-[#4B5563]">ينتهي العرض خلال :</p>
+          <p className="shrink-0 text-[11px] font-bold text-zinc-600">ينتهي العرض خلال :</p>
           <div className="flex min-w-0 flex-1 flex-nowrap gap-1" dir="ltr">
             <TimeBox value={parts.days} label="يوم" soft />
             <TimeBox value={parts.hours} label="ساعة" soft />

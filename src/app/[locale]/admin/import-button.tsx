@@ -39,7 +39,7 @@ export function ImportButton({ endpoint, label }: ImportButtonProps) {
         type="button"
         onClick={runImport}
         disabled={isImporting}
-        className="rounded-md bg-[#2271b1] px-4 py-2 text-sm font-bold text-white transition hover:bg-[#135e96] disabled:cursor-not-allowed disabled:bg-zinc-300"
+        className="rounded-md bg-brand-gold px-4 py-2 text-sm font-bold text-black transition hover:bg-brand-gold-dark disabled:cursor-not-allowed disabled:bg-zinc-300"
       >
         {isImporting ? "جار الاستيراد..." : label}
       </button>

@@ -90,7 +90,7 @@ export function PwaInstallPrompt() {
   }
 
   return (
-    <div className="fixed inset-x-4 bottom-4 z-50 mx-auto max-w-md rounded-3xl border border-white/10 bg-black/95 p-4 text-white shadow-2xl shadow-black/40 backdrop-blur">
+    <div className="fixed inset-x-4 bottom-4 z-50 mx-auto max-w-md rounded-3xl border border-white/10 bg-brand-navy/95 p-4 text-white shadow-2xl shadow-black/40 backdrop-blur">
       <div className="flex items-start gap-3">
         <div className="relative h-14 w-14 shrink-0 overflow-hidden rounded-2xl bg-black ring-1 ring-white/10">
           <Image src="/sokany-logo.png" alt="Tooliano" fill className="object-cover" sizes="56px" />

@@ -65,10 +65,10 @@ export function GroupBuyOpportunityCard({ item }: { item: GroupBuyOpportunity })
   return (
     <Link
       href={`/campaign/offer/${item.id}`}
-      className="flex h-full flex-col overflow-hidden rounded-2xl border border-[#EAEAEA] bg-white transition hover:shadow-md"
+      className="flex h-full flex-col overflow-hidden rounded-2xl border border-brand-gray bg-white transition hover:shadow-md"
       dir="rtl"
     >
-      <div className="relative aspect-[4/3] overflow-hidden bg-[#F8F9FA]">
+      <div className="relative aspect-[4/3] overflow-hidden bg-white">
         {item.productImageUrl ? (
           // eslint-disable-next-line @next/next/no-img-element
           <img
@@ -79,7 +79,7 @@ export function GroupBuyOpportunityCard({ item }: { item: GroupBuyOpportunity })
         ) : (
           <div className="absolute inset-0" />
         )}
-        <span className="absolute start-2 top-2 z-10 rounded-full bg-[#A3E635] px-2.5 py-1 text-[11px] font-extrabold text-[#1A2E05] shadow-sm">
+        <span className="absolute start-2 top-2 z-10 rounded-full bg-brand-gold px-2.5 py-1 text-[11px] font-extrabold text-black shadow-sm">
           شراء جماعي
         </span>
         {discountPercent ? (
@@ -91,24 +91,24 @@ export function GroupBuyOpportunityCard({ item }: { item: GroupBuyOpportunity })
           {grade}
         </span>
         {item.isOutletLot ? (
-          <span className="absolute end-2 bottom-2 z-10 rounded-full bg-[#F59E0B] px-2.5 py-1 text-[11px] font-extrabold text-[#1A2E05] shadow-sm">
+          <span className="absolute end-2 bottom-2 z-10 rounded-full bg-brand-navy px-2.5 py-1 text-[11px] font-extrabold text-white shadow-sm">
             أوتليت
           </span>
         ) : null}
       </div>
 
       <div className="flex flex-1 flex-col gap-3 p-4">
-        <h3 className="min-h-[2.5rem] text-sm font-bold leading-5 text-[#111827] line-clamp-2">
+        <h3 className="min-h-[2.5rem] text-sm font-bold leading-5 text-brand-navy line-clamp-2">
           {item.productName}
         </h3>
 
-        <div className="min-h-[3.75rem] space-y-1 text-xs leading-5 text-[#3F3F46]">
+        <div className="min-h-[3.75rem] space-y-1 text-xs leading-5 text-zinc-700">
           <p className="font-bold">الفرز: {grade}</p>
           <p className={warrantyPeriod ? undefined : "invisible"}>
             فترة الضمان: {warrantyPeriod || "—"}
           </p>
           <p
-            className={`inline-flex items-center gap-1 font-bold text-[#6B7280] ${
+            className={`inline-flex items-center gap-1 font-bold text-zinc-500 ${
               warrantyType ? "" : "invisible"
             }`}
           >
@@ -127,7 +127,7 @@ export function GroupBuyOpportunityCard({ item }: { item: GroupBuyOpportunity })
               </p>
             </div>
           ) : (
-            <p className="line-clamp-2 text-xs leading-5 text-[#6B7280]">{item.vendorCompanyName}</p>
+            <p className="line-clamp-2 text-xs leading-5 text-zinc-500">{item.vendorCompanyName}</p>
           )}
         </div>
 
@@ -138,7 +138,7 @@ export function GroupBuyOpportunityCard({ item }: { item: GroupBuyOpportunity })
         />
 
         <div className="flex flex-wrap items-baseline gap-2">
-          <p className="text-lg font-extrabold text-[#111827]">
+          <p className="text-lg font-extrabold text-brand-navy">
             {formatMoney(item.suggestedGroupPrice)} ج.م
           </p>
           {item.suggestedRetailPrice ? (
@@ -150,7 +150,7 @@ export function GroupBuyOpportunityCard({ item }: { item: GroupBuyOpportunity })
 
         <CampaignCountdown endsAt={item.campaignEndsAt} variant="soft" />
 
-        <span className="mt-auto inline-flex w-full items-center justify-center rounded-xl bg-[#A3E635] px-4 py-3 text-sm font-extrabold text-[#1A2E05]">
+        <span className="mt-auto inline-flex w-full items-center justify-center rounded-xl bg-brand-gold px-4 py-3 text-sm font-extrabold text-black">
           انضم للشراء الجماعي
         </span>
       </div>

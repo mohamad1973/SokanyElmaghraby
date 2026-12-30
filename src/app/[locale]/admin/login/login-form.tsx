@@ -104,10 +104,10 @@ export function LoginForm() {
   if (view === "forgot-phone") {
     return (
       <form onSubmit={handleForgotRequest} className="mt-8 grid gap-5" dir="rtl">
-        <p className="text-sm leading-6 text-zinc-600">
+        <p className="text-sm leading-6 text-white/75">
           أدخل رقم واتساب الاستعادة المسجّل. هنبعت كود تحقق عليه.
         </p>
-        <label className="grid gap-2 text-sm font-bold text-zinc-700">
+        <label className="grid gap-2 text-sm font-bold text-white/90">
           رقم الموبايل
           <input
             type="tel"
@@ -115,7 +115,7 @@ export function LoginForm() {
             required
             value={phone}
             onChange={(event) => setPhone(event.target.value)}
-            className="rounded-xl border border-black/10 bg-white px-4 py-3 outline-none transition focus:border-brand-gold"
+            className="rounded-xl border border-white/20 bg-black/40 px-4 py-3 text-white outline-none transition placeholder:text-white/40 focus:border-brand-gold focus:ring-2 focus:ring-brand-gold"
             placeholder="01xxxxxxxxx"
             dir="ltr"
           />
@@ -138,7 +138,7 @@ export function LoginForm() {
             setError("");
             setInfo("");
           }}
-          className="text-sm font-bold text-zinc-600 underline"
+          className="text-sm font-bold text-white/80 underline hover:text-brand-gold"
         >
           رجوع لتسجيل الدخول
         </button>
@@ -149,10 +149,10 @@ export function LoginForm() {
   if (view === "forgot-otp") {
     return (
       <form onSubmit={handleForgotConfirm} className="mt-8 grid gap-5" dir="rtl">
-        <p className="text-sm leading-6 text-zinc-600">
+        <p className="text-sm leading-6 text-white/75">
           أدخل كود واتساب وكلمة المرور الجديدة (8 حروف على الأقل).
         </p>
-        <label className="grid gap-2 text-sm font-bold text-zinc-700">
+        <label className="grid gap-2 text-sm font-bold text-white/90">
           كود التحقق
           <input
             type="text"
@@ -160,12 +160,12 @@ export function LoginForm() {
             required
             value={otp}
             onChange={(event) => setOtp(event.target.value)}
-            className="rounded-xl border border-black/10 bg-white px-4 py-3 outline-none transition focus:border-brand-gold"
+            className="rounded-xl border border-white/20 bg-black/40 px-4 py-3 text-white outline-none transition placeholder:text-white/40 focus:border-brand-gold focus:ring-2 focus:ring-brand-gold"
             placeholder="••••••"
             dir="ltr"
           />
         </label>
-        <label className="grid gap-2 text-sm font-bold text-zinc-700">
+        <label className="grid gap-2 text-sm font-bold text-white/90">
           كلمة المرور الجديدة
           <input
             type="password"
@@ -173,7 +173,7 @@ export function LoginForm() {
             minLength={8}
             value={newPassword}
             onChange={(event) => setNewPassword(event.target.value)}
-            className="rounded-xl border border-black/10 bg-white px-4 py-3 outline-none transition focus:border-brand-gold"
+            className="rounded-xl border border-white/20 bg-black/40 px-4 py-3 text-white outline-none transition placeholder:text-white/40 focus:border-brand-gold focus:ring-2 focus:ring-brand-gold"
             placeholder="••••••••"
           />
         </label>
@@ -195,7 +195,7 @@ export function LoginForm() {
             setError("");
             setInfo("");
           }}
-          className="text-sm font-bold text-zinc-600 underline"
+          className="text-sm font-bold text-white/80 underline hover:text-brand-gold"
         >
           إعادة إرسال الكود
         </button>
@@ -212,7 +212,7 @@ export function LoginForm() {
       ) : null}
       {info ? <p className="rounded-xl bg-emerald-50 px-4 py-3 text-sm text-emerald-800">{info}</p> : null}
 
-      <label className="grid gap-2 text-sm font-bold text-zinc-700">
+      <label className="grid gap-2 text-sm font-bold text-white/90">
         اليوزرنيم
         <input
           name="username"
@@ -220,19 +220,19 @@ export function LoginForm() {
           required
           autoComplete="username"
           defaultValue={recoveredUsername || undefined}
-          className="rounded-xl border border-black/10 bg-white px-4 py-3 outline-none transition focus:border-brand-gold"
+          className="rounded-xl border border-white/20 bg-black/40 px-4 py-3 text-white outline-none transition placeholder:text-white/40 focus:border-brand-gold focus:ring-2 focus:ring-brand-gold"
           placeholder="mm"
           dir="ltr"
         />
       </label>
 
-      <label className="grid gap-2 text-sm font-bold text-zinc-700">
+      <label className="grid gap-2 text-sm font-bold text-white/90">
         كلمة المرور
         <input
           name="password"
           type="password"
           required
-          className="rounded-xl border border-black/10 bg-white px-4 py-3 outline-none transition focus:border-brand-gold"
+          className="rounded-xl border border-white/20 bg-black/40 px-4 py-3 text-white outline-none transition placeholder:text-white/40 focus:border-brand-gold focus:ring-2 focus:ring-brand-gold"
           placeholder="••••••••"
         />
       </label>
@@ -254,7 +254,7 @@ export function LoginForm() {
           setError("");
           setInfo("");
         }}
-        className="text-sm font-bold text-zinc-600 underline"
+        className="text-sm font-bold text-white/80 underline hover:text-brand-gold"
       >
         نسيت كلمة المرور؟
       </button>

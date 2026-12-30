@@ -47,7 +47,7 @@ export function CampaignFaq() {
                   aria-expanded={isOpen}
                 >
                   {item.q}
-                  <span className="shrink-0 text-landing-gold transition" aria-hidden>
+                  <span className="shrink-0 text-brand-navy transition" aria-hidden>
                     {isOpen ? "−" : "+"}
                   </span>
                 </button>

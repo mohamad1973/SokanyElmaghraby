@@ -19,7 +19,7 @@ function HeroSideBannerCard({ banner, alt }: { banner: HeroSideBanner; alt: stri
   }
 
   const image = (
-    <div className="relative h-full w-full bg-zinc-900">
+    <div className="relative h-full w-full bg-brand-navy">
       <Image src={banner.image} alt={alt} fill sizes="(max-width: 1023px) 100vw, 30vw" className="object-cover" unoptimized />
     </div>
   );
@@ -131,7 +131,7 @@ function HeroEmptyState({
 }) {
   return (
     <section className="relative overflow-hidden bg-white" style={paddingStyle}>
-      <div className="absolute inset-0 bg-[radial-gradient(circle_at_top_left,_rgba(218,255,0,0.34),_transparent_34%),linear-gradient(135deg,_rgba(0,0,0,0.04),_transparent_45%)]" />
+      <div className="absolute inset-0 bg-[radial-gradient(circle_at_top_left,_rgba(252,163,17,0.34),_transparent_34%),linear-gradient(135deg,_rgba(20,33,61,0.08),_transparent_45%)]" />
       <div className={`relative py-20 lg:py-28 ${sectionContainerClass}`} style={heroMobileStyle}>
         {shouldRenderHeroText ? (
           <div
@@ -237,7 +237,7 @@ export function HeroSection({ hero, slides, sectionContainerClass, paddingStyle 
 
   if (!useSplitLayout) {
     return (
-      <section className="relative overflow-hidden bg-zinc-950" style={paddingStyle}>
+      <section className="relative overflow-hidden bg-brand-navy" style={paddingStyle}>
         <div className="hero-banner-frame relative w-full">
           {hasSlides ? (
             <HeroCarousel slides={slides} alt={hero.title} intervalSeconds={hero.carouselIntervalSeconds} />
@@ -258,7 +258,7 @@ export function HeroSection({ hero, slides, sectionContainerClass, paddingStyle 
     <section className="hero-split-section home-edge-padding relative overflow-hidden bg-white" style={splitSectionStyle}>
       <div className="hero-split-layout" dir="ltr">
         <div
-          className={`hero-split-main hero-banner-radius relative bg-zinc-900 ${
+          className={`hero-split-main hero-banner-radius relative bg-brand-navy ${
             hasSlides ? "hero-banner-frame-split-main" : "hero-banner-frame"
           }`}
         >
@@ -277,7 +277,7 @@ export function HeroSection({ hero, slides, sectionContainerClass, paddingStyle 
           {sideBanners.map((banner, index) => (
             <div
               key={banner.id}
-              className="hero-split-side hero-banner-frame-split-side hero-banner-radius bg-zinc-900"
+              className="hero-split-side hero-banner-frame-split-side hero-banner-radius bg-brand-navy"
             >
               <HeroSideBannerCard banner={banner} alt={`${hero.title} - بنر ${index + 1}`} />
             </div>
