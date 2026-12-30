@@ -20,6 +20,12 @@ import {
   warrantyTypeLabel,
 } from "@/lib/group-buy/grade-warranty";
 import { outletLotFromSubmission } from "@/lib/group-buy/outlet-lot";
+import {
+  normalizeContentImageUrl,
+  readGallery,
+  readSpecs,
+  safeDescriptionHtml,
+} from "@/lib/group-buy/product-content";
 import { Link } from "@/i18n/navigation";
 
 type Props = { params: Promise<{ id: string }> };
@@ -74,7 +80,16 @@ export default async function GroupBuyOfferPage({ params }: Props) {
   const retailPrice = offer.suggestedRetailPrice || groupPrice;
   const outlet = outletLotFromSubmission(offer);
   const canReserve = remaining > 0;
-  const galleryImages = offer.productImageUrl ? [offer.productImageUrl] : [];
+  const extraImages = readGallery(offer.galleryJson);
+  const galleryImages = extraImages.length
+    ? Array.from(
+        new Set([normalizeContentImageUrl(offer.productImageUrl) || offer.productImageUrl || "", ...extraImages]),
+      ).filter(Boolean)
+    : offer.productImageUrl
+      ? [offer.productImageUrl]
+      : [];
+  const descriptionHtml = safeDescriptionHtml(offer, offer.productName);
+  const specs = readSpecs(offer.specsJson);
 
   return (
     <div className="pb-28 lg:pb-0" dir="rtl">
@@ -137,7 +152,11 @@ export default async function GroupBuyOfferPage({ params }: Props) {
       <section className="py-10 sm:py-14">
         <div className="mx-auto grid max-w-6xl gap-10 px-4 lg:grid-cols-2 lg:gap-12">
           {galleryImages.length ? (
-            <ProductImageGallery images={galleryImages} productName={offer.productName} />
+            <ProductImageGallery
+              images={galleryImages}
+              productName={offer.productName}
+              fitThumbnails={galleryImages.length > 1}
+            />
           ) : (
             <div className="flex aspect-square items-center justify-center rounded-[2rem] bg-brand-gray/40 text-brand-navy/50">
               بدون صورة
@@ -178,7 +197,31 @@ export default async function GroupBuyOfferPage({ params }: Props) {
             ) : null}
             {outlet.stampMethod ? <p>الختم: {outlet.stampMethod}</p> : null}
           </div>
-          {offer.productDescription ? (
+          {specs.length ? (
+            <div className="mt-6 overflow-hidden rounded-2xl border border-brand-gray bg-brand-white">
+              <table className="w-full table-fixed border-collapse text-right text-sm leading-7 text-brand-navy">
+                <caption className="bg-brand-navy px-5 py-3 text-right text-base font-bold text-landing-gold">
+                  مواصفات المنتج
+                </caption>
+                <tbody>
+                  {specs.map((spec, index) => (
+                    <tr key={spec.label} className={index % 2 ? "bg-brand-gray/30" : undefined}>
+                      <th scope="row" className="w-2/5 break-words px-5 py-3 align-top font-bold">
+                        {spec.label}
+                      </th>
+                      <td className="break-words px-5 py-3 align-top">{spec.value}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          ) : null}
+          {descriptionHtml ? (
+            <div
+              className="product-rich-description mt-6 break-words"
+              dangerouslySetInnerHTML={{ __html: descriptionHtml }}
+            />
+          ) : offer.productDescription ? (
             <p className="mt-6 leading-8 text-brand-navy/80 whitespace-pre-wrap">
               {offer.productDescription}
             </p>

@@ -247,6 +247,12 @@ model GbProductSubmission {
   /// رقم منتج توليانو للمنتج العادي. خارج نطاق أرقام ووكومرس.
   toolianoProductId         Int?      @unique
   storeSlug                 String?   @db.VarChar(191)
+  /// صور إضافية للصنف على توليانو (JSON: string[])
+  galleryJson               String?   @db.Text
+  /// وصف الصنف مع الصور (HTML مُولَّد من السيرفر)
+  descriptionHtml           String?   @db.MediumText
+  /// جدول مواصفات الصنف (JSON: { label, value }[])
+  specsJson                 String?   @db.MediumText
   createdAt                 DateTime  @default(now())
   updatedAt                 DateTime  @updatedAt
 

@@ -6,9 +6,11 @@ import { useEffect, useMemo, useRef, useState } from "react";
 type ProductImageGalleryProps = {
   images: string[];
   productName: string;
+  /** كل المصغّرات ظاهرة في صف واحد، والصورة الرئيسية ثابتة حتى يختار العميل. */
+  fitThumbnails?: boolean;
 };
 
-export function ProductImageGallery({ images, productName }: ProductImageGalleryProps) {
+export function ProductImageGallery({ images, productName, fitThumbnails = false }: ProductImageGalleryProps) {
   const galleryImages = useMemo(() => images.filter(Boolean), [images]);
   const galleryKey = galleryImages.join("|");
   const thumbnailsRef = useRef<HTMLDivElement>(null);
@@ -30,7 +32,7 @@ export function ProductImageGallery({ images, productName }: ProductImageGallery
   }, [galleryKey]);
 
   useEffect(() => {
-    if (galleryImages.length <= 3 || lightboxOpen) {
+    if (fitThumbnails || galleryImages.length <= 3 || lightboxOpen) {
       return;
     }
 
@@ -51,7 +53,7 @@ export function ProductImageGallery({ images, productName }: ProductImageGallery
     }, 3000);
 
     return () => window.clearInterval(interval);
-  }, [galleryKey, galleryImages, lightboxOpen]);
+  }, [fitThumbnails, galleryKey, galleryImages, lightboxOpen]);
 
   useEffect(() => {
     if (!lightboxOpen) {
@@ -83,7 +85,11 @@ export function ProductImageGallery({ images, productName }: ProductImageGallery
   }
 
   return (
-    <div className="rounded-2xl border border-white bg-white p-3 shadow-sm sm:p-4">
+    <div
+      className={`rounded-2xl border border-white bg-white p-3 shadow-sm sm:p-4${
+        fitThumbnails ? " min-w-0 self-start" : ""
+      }`}
+    >
       <div className="relative">
         <button
           type="button"
@@ -119,7 +125,11 @@ export function ProductImageGallery({ images, productName }: ProductImageGallery
       {galleryImages.length > 1 ? (
         <div
           ref={thumbnailsRef}
-          className="mt-4 flex gap-3 overflow-x-auto scroll-smooth pb-2 [-ms-overflow-style:none] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+          className={
+            fitThumbnails
+              ? "mt-4 grid grid-cols-6 gap-1.5 sm:gap-3"
+              : "mt-4 flex gap-3 overflow-x-auto scroll-smooth pb-2 [-ms-overflow-style:none] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+          }
         >
           {galleryImages.map((image, index) => {
             const isSelected = selectedIndex === index;
@@ -130,7 +140,9 @@ export function ProductImageGallery({ images, productName }: ProductImageGallery
                 type="button"
                 onClick={() => selectImage(index)}
                 className={[
-                  "relative aspect-square shrink-0 basis-[calc((100%_-_1.5rem)/3)] overflow-hidden rounded-xl border bg-white transition sm:w-28 sm:basis-auto",
+                  fitThumbnails
+                    ? "relative aspect-square w-full overflow-hidden rounded-lg border bg-white transition sm:rounded-xl"
+                    : "relative aspect-square shrink-0 basis-[calc((100%_-_1.5rem)/3)] overflow-hidden rounded-xl border bg-white transition sm:w-28 sm:basis-auto",
                   isSelected ? "border-brand-gold ring-2 ring-brand-gold/40" : "border-black/10 hover:border-brand-gold",
                 ].join(" ")}
                 aria-label={`عرض صورة المنتج ${index + 1}`}
@@ -140,7 +152,7 @@ export function ProductImageGallery({ images, productName }: ProductImageGallery
                   alt={`${productName} ${index + 1}`}
                   fill
                   sizes="112px"
-                  className="object-contain p-2"
+                  className={fitThumbnails ? "object-contain p-1 sm:p-1.5" : "object-contain p-2"}
                   unoptimized
                 />
               </button>

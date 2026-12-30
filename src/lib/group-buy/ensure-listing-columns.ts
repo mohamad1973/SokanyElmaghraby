@@ -66,6 +66,18 @@ export async function ensureGbListingColumns() {
           column: "storeSlug",
           sql: "ALTER TABLE `GbProductSubmission` ADD COLUMN `storeSlug` VARCHAR(191) NULL",
         },
+        {
+          column: "galleryJson",
+          sql: "ALTER TABLE `GbProductSubmission` ADD COLUMN `galleryJson` TEXT NULL",
+        },
+        {
+          column: "descriptionHtml",
+          sql: "ALTER TABLE `GbProductSubmission` ADD COLUMN `descriptionHtml` MEDIUMTEXT NULL",
+        },
+        {
+          column: "specsJson",
+          sql: "ALTER TABLE `GbProductSubmission` ADD COLUMN `specsJson` MEDIUMTEXT NULL",
+        },
       ];
 
       for (const spec of specs) {

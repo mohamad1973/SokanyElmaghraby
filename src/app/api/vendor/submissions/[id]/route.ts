@@ -7,6 +7,7 @@ import { ensureGbListingColumns } from "@/lib/group-buy/ensure-listing-columns";
 import { parseGradeWarranty } from "@/lib/group-buy/grade-warranty";
 import { parseFakeReservedQuantity } from "@/lib/group-buy/campaign-qty";
 import { normalizeListingKind, parseListingCategory } from "@/lib/group-buy/listing-kind";
+import { parseProductContent, type ProductContentInput } from "@/lib/group-buy/product-content";
 import { getVendorSession } from "@/lib/vendor-account";
 import { isValidProductImageUrl, toAbsoluteMediaUrl } from "@/lib/vendor-image-upload";
 
@@ -49,7 +50,7 @@ export async function PATCH(
     return NextResponse.json({ message: "لا يمكن تعديل هذا العرض بعد الموافقة." }, { status: 400 });
   }
 
-  const body = (await request.json().catch(() => null)) as {
+  const body = (await request.json().catch(() => null)) as ({
     productName?: string;
     productType?: string;
     productDescription?: string;
@@ -67,7 +68,7 @@ export async function PATCH(
     menuCategorySlug?: string;
     menuCategoryTitle?: string;
     fakeReservedQuantity?: number;
-  } | null;
+  } & ProductContentInput) | null;
 
   const productName = body?.productName?.trim() || existing.productName;
   const productType = body?.productType?.trim() || existing.productType;
@@ -148,6 +149,16 @@ export async function PATCH(
     );
   }
 
+  let content;
+  try {
+    content = parseProductContent(body, { productName, mainImage: productImageUrl });
+  } catch (error) {
+    return NextResponse.json(
+      { message: error instanceof Error ? error.message : "بيانات الصنف غير صالحة." },
+      { status: 400 },
+    );
+  }
+
   const settlement = Math.round(suggestedGroupPrice * 0.86 * 100) / 100;
 
   const submission = await prisma.gbProductSubmission.update({
@@ -169,6 +180,7 @@ export async function PATCH(
       reviewedAt: null,
       ...specs,
       ...listing,
+      ...content,
       fakeReservedQuantity,
     },
   });

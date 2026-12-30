@@ -161,6 +161,13 @@ export async function applyCampaignDecision(
     return { ok: false, error: "قاعدة البيانات غير متصلة." };
   }
 
+  try {
+    const { ensureGbListingColumns } = await import("@/lib/group-buy/ensure-listing-columns");
+    await ensureGbListingColumns();
+  } catch {
+    // columns may already exist
+  }
+
   const submission = await prisma.gbProductSubmission.findUnique({
     where: { id: submissionId },
   });

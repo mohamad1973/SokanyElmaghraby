@@ -2,14 +2,18 @@
 
 import { FormEvent, useState } from "react";
 
+import { ProductContentFields } from "@/components/vendor/product-content-fields";
 import { VendorGradeWarrantyFields } from "@/components/vendor/vendor-grade-warranty-fields";
 import { VendorProductImageField } from "@/components/vendor/vendor-product-image-field";
+import { emptyProductContent, type ProductContent } from "@/lib/group-buy/product-content";
 
 export function VendorRegisterForm() {
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [productImageUrl, setProductImageUrl] = useState("");
+  const [content, setContent] = useState<ProductContent>(emptyProductContent);
+  const [uploading, setUploading] = useState(false);
   const [grade, setGrade] = useState("");
   const [warrantyPeriod, setWarrantyPeriod] = useState("");
   const [warrantyType, setWarrantyType] = useState("");
@@ -28,7 +32,8 @@ export function VendorRegisterForm() {
       return;
     }
 
-    const form = new FormData(event.currentTarget);
+    const formElement = event.currentTarget;
+    const form = new FormData(formElement);
     const payload = Object.fromEntries(form.entries());
 
     try {
@@ -37,6 +42,7 @@ export function VendorRegisterForm() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           ...payload,
+          ...content,
           teamSize: Number(payload.teamSize || 1),
           suggestedQuantity: Number(payload.suggestedQuantity || 0),
           suggestedRetailPrice: Number(payload.suggestedRetailPrice || 0) || undefined,
@@ -55,8 +61,9 @@ export function VendorRegisterForm() {
         return;
       }
       setMessage(data.message || "تم التسجيل.");
-      event.currentTarget.reset();
+      formElement.reset();
       setProductImageUrl("");
+      setContent(emptyProductContent());
       setGrade("");
       setWarrantyPeriod("");
       setWarrantyType("");
@@ -147,11 +154,6 @@ export function VendorRegisterForm() {
         </label>
       </div>
 
-      <label className="block text-sm font-bold">
-        وصف المنتج
-        <textarea name="productDescription" rows={4} className={fieldClass} />
-      </label>
-
       <VendorGradeWarrantyFields
         grade={grade}
         warrantyPeriod={warrantyPeriod}
@@ -172,12 +174,19 @@ export function VendorRegisterForm() {
         uploadEndpoint="/api/vendor/register/upload-image"
       />
 
+      <ProductContentFields
+        value={content}
+        onChange={setContent}
+        uploadEndpoint="/api/vendor/register/upload-image"
+        onUploadingChange={setUploading}
+      />
+
       {error ? <p className="rounded-xl bg-red-50 px-4 py-3 text-sm text-red-700">{error}</p> : null}
       {message ? <p className="rounded-xl bg-emerald-50 px-4 py-3 text-sm text-emerald-800">{message}</p> : null}
 
       <button
         type="submit"
-        disabled={loading}
+        disabled={loading || uploading}
         className="rounded-full bg-brand-gold px-6 py-3 text-sm font-bold text-black disabled:opacity-60"
       >
         {loading ? "جاري الإرسال..." : "إرسال طلب الفيندور"}

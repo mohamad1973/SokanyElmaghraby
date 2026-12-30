@@ -6,6 +6,7 @@ import { getPrismaClient, isDatabaseConfigured } from "@/lib/db";
 import {
   GB_APPROVAL_STATUS,
   GB_CAMPAIGN_OUTCOME,
+  TOOLIANO_HOUSE_VENDOR_ID,
 } from "@/lib/group-buy/constants";
 import { ensureGbGradeWarrantyColumns } from "@/lib/group-buy/ensure-grade-warranty";
 import { gradeLabel, parseGradeWarranty } from "@/lib/group-buy/grade-warranty";
@@ -249,6 +250,16 @@ export async function PATCH(
         { status: 500 },
       );
     }
+  }
+
+  if (updated.vendorId === TOOLIANO_HOUSE_VENDOR_ID) {
+    return NextResponse.json({
+      ok: true,
+      status: updated.status,
+      campaignEndsAt: updated.campaignEndsAt,
+      wooProductId: null,
+      wooError: null,
+    });
   }
 
   const woo = await publishSubmissionToWoo(updated);

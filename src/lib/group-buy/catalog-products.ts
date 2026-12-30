@@ -3,6 +3,12 @@ import "server-only";
 import { getPrismaClient } from "@/lib/db";
 import { GB_APPROVAL_STATUS, GB_LISTING_KIND } from "@/lib/group-buy/constants";
 import { ensureGbListingColumns } from "@/lib/group-buy/ensure-listing-columns";
+import {
+  readGallery,
+  readSpecs,
+  safeDescriptionHtml,
+  specsToAttributes,
+} from "@/lib/group-buy/product-content";
 import type { Product } from "@/lib/types";
 
 /** أرقام منتجات الفيندور على توليانو تبدأ من هنا حتى لا تتصادم مع ووكومرس. */
@@ -20,7 +26,20 @@ type CatalogRow = {
   productType: string;
   toolianoProductId: number | null;
   storeSlug: string | null;
+  galleryJson: string | null;
+  descriptionHtml: string | null;
+  specsJson: string | null;
 };
+
+const SHORT_DESCRIPTION_LENGTH = 180;
+
+function shortPlainDescription(text: string) {
+  const plain = text.replace(/\s+/g, " ").trim();
+  if (plain.length <= SHORT_DESCRIPTION_LENGTH) return plain;
+  const cut = plain.slice(0, SHORT_DESCRIPTION_LENGTH);
+  const lastSpace = cut.lastIndexOf(" ");
+  return `${(lastSpace > 100 ? cut.slice(0, lastSpace) : cut).trim()}…`;
+}
 
 export function isToolianoCatalogProductId(id: number) {
   return Number.isFinite(id) && id >= TOOLIANO_CATALOG_ID_BASE;
@@ -79,6 +98,7 @@ function mapCatalogProduct(row: CatalogRow): Product | null {
   const price = displayPrice(row.suggestedRetailPrice);
   const description = String(row.productDescription || "").trim() || row.productName;
   const categorySlug = normalizeCatalogCategorySlug(row.menuCategorySlug) || undefined;
+  const descriptionHtml = safeDescriptionHtml(row, row.productName);
 
   return {
     id,
@@ -88,15 +108,16 @@ function mapCatalogProduct(row: CatalogRow): Product | null {
     price,
     regularPrice: price,
     image,
-    images: [image],
+    images: Array.from(new Set([image, ...readGallery(row.galleryJson)])),
     category: row.menuCategoryTitle || row.productType || "منتجات توليانو",
     categorySlug,
-    shortDescription: description,
+    shortDescription: shortPlainDescription(description),
     description,
+    ...(descriptionHtml ? { descriptionHtml } : {}),
     stockStatus: quantity > 0 ? "instock" : "outofstock",
     stockQuantity: quantity,
     rating: "0",
-    attributes: {},
+    attributes: specsToAttributes(readSpecs(row.specsJson)),
   };
 }
 
@@ -152,7 +173,8 @@ async function loadCatalogRows(whereSql: string, params: unknown[]) {
   await ensureGbListingColumns();
   return (await prisma.$queryRawUnsafe(
     `SELECT id, productName, productDescription, suggestedQuantity, suggestedRetailPrice, productImageUrl,
-            menuCategorySlug, menuCategoryTitle, productType, toolianoProductId, storeSlug
+            menuCategorySlug, menuCategoryTitle, productType, toolianoProductId, storeSlug,
+            galleryJson, descriptionHtml, specsJson
      FROM GbProductSubmission
      WHERE listingKind = ? AND status = ? AND publishedOnStore = 1 AND adminHidden = 0
        ${whereSql}
@@ -223,7 +245,7 @@ export async function searchPublishedCatalogProducts(query: string, limit = 8) {
   const products = await listPublishedCatalogProducts();
   return products
     .filter((product) =>
-      [product.name, product.sku, product.category, product.shortDescription].some((value) =>
+      [product.name, product.sku, product.category, product.shortDescription, product.description].some((value) =>
         value.toLowerCase().includes(normalized),
       ),
     )

@@ -7,6 +7,7 @@ import { ensureGbListingColumns } from "@/lib/group-buy/ensure-listing-columns";
 import { parseGradeWarranty } from "@/lib/group-buy/grade-warranty";
 import { parseFakeReservedQuantity } from "@/lib/group-buy/campaign-qty";
 import { normalizeListingKind, parseListingCategory } from "@/lib/group-buy/listing-kind";
+import { parseProductContent, type ProductContentInput } from "@/lib/group-buy/product-content";
 import { getVendorSession, isVendorApproved } from "@/lib/vendor-account";
 import { isValidProductImageUrl, toAbsoluteMediaUrl } from "@/lib/vendor-image-upload";
 
@@ -53,7 +54,7 @@ export async function POST(request: Request) {
     return NextResponse.json({ message: "حساب الفيندور بانتظار موافقة الإدارة." }, { status: 403 });
   }
 
-  const body = (await request.json().catch(() => null)) as {
+  const body = (await request.json().catch(() => null)) as ({
     productName?: string;
     productType?: string;
     productDescription?: string;
@@ -71,7 +72,7 @@ export async function POST(request: Request) {
     menuCategorySlug?: string;
     menuCategoryTitle?: string;
     fakeReservedQuantity?: number;
-  } | null;
+  } & ProductContentInput) | null;
 
   const productName = body?.productName?.trim();
   const productType = body?.productType?.trim() || "منتج";
@@ -139,6 +140,16 @@ export async function POST(request: Request) {
     );
   }
 
+  let content;
+  try {
+    content = parseProductContent(body, { productName, mainImage: productImageUrl });
+  } catch (error) {
+    return NextResponse.json(
+      { message: error instanceof Error ? error.message : "بيانات الصنف غير صالحة." },
+      { status: 400 },
+    );
+  }
+
   try {
     await ensureGbGradeWarrantyColumns();
     await ensureGbListingColumns();
@@ -165,6 +176,7 @@ export async function POST(request: Request) {
       status: GB_APPROVAL_STATUS.PENDING,
       ...specs,
       ...listing,
+      ...content,
       fakeReservedQuantity,
     },
   });

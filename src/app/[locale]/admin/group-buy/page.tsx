@@ -3,6 +3,7 @@ import { redirect } from "next/navigation";
 
 import { authOptions } from "@/lib/auth";
 import { getPrismaClient, isDatabaseConfigured } from "@/lib/db";
+import { canAdminEditCore } from "@/lib/group-buy/admin-products";
 import { campaignQtySnapshot } from "@/lib/group-buy/campaign-qty";
 import { canApplyCampaignDecision } from "@/lib/group-buy/campaign-decision";
 import {
@@ -15,12 +16,15 @@ import { ensureBuyerWalletSchema } from "@/lib/group-buy/ensure-buyer-wallet";
 import { ensureGbGradeWarrantyColumns } from "@/lib/group-buy/ensure-grade-warranty";
 import { ensureGbListingColumns } from "@/lib/group-buy/ensure-listing-columns";
 import { defectNatureLabel, gradeLabel, warrantyPeriodLabel, warrantyTypeLabel } from "@/lib/group-buy/grade-warranty";
-import { isCatalogListing, listingKindLabel } from "@/lib/group-buy/listing-kind";
+import { flattenVendorMenuOptions, isCatalogListing, listingKindLabel } from "@/lib/group-buy/listing-kind";
 import { ensureGbOrderShippingColumns } from "@/lib/group-buy/ensure-order-shipping";
+import { readProductContent } from "@/lib/group-buy/product-content";
+import { getHeaderMenu } from "@/lib/menu";
 
 import { AdminDepositOrders } from "./admin-deposit-orders";
 import { AdminGroupBuyActions, AdminVendorPendingActions } from "./admin-group-buy-actions";
 import { AdminOutletLotFields } from "./admin-outlet-lot-fields";
+import { AdminCreateProduct, AdminEditProduct } from "./admin-product-editor";
 import { AdminWalletWithdrawals } from "./admin-wallet-withdrawals";
 
 export default async function AdminGroupBuyPage({
@@ -57,7 +61,7 @@ export default async function AdminGroupBuyPage({
     // columns may already exist; list query below will surface hard errors
   }
 
-  const [vendors, submissions, pendingDeposits, pendingWithdrawals, vendorChoices] = await Promise.all([
+  const [vendors, submissions, pendingDeposits, pendingWithdrawals, vendorChoices, headerMenu] = await Promise.all([
     prisma.gbVendorProfile.findMany({
       where: { status: GB_APPROVAL_STATUS.PENDING },
       include: { user: true },
@@ -94,7 +98,9 @@ export default async function AdminGroupBuyPage({
       orderBy: { username: "asc" },
       take: 200,
     }),
+    getHeaderMenu().catch(() => []),
   ]);
+  const menuOptions = flattenVendorMenuOptions(headerMenu);
 
   return (
     <div className="space-y-8" dir="rtl">
@@ -104,6 +110,8 @@ export default async function AdminGroupBuyPage({
           موافقة المنتج العادي تظهره على توليانو فقط، بدون نشره على sokany-eg.com. عروض الشراء الجماعي تبقى على مسارها الحالي. عند انتهاء المدة: تمديد / تنفيذ / إلغاء.
         </p>
       </div>
+
+      <AdminCreateProduct menuOptions={menuOptions} />
 
       <AdminWalletWithdrawals
         rows={pendingWithdrawals.map((row) => ({
@@ -189,6 +197,11 @@ export default async function AdminGroupBuyPage({
             const canDecide =
               !catalog &&
               canApplyCampaignDecision(item.campaignOutcome, item.campaignEndsAt);
+            const content = readProductContent(item);
+            const extraImages = [
+              ...content.gallery,
+              ...content.descriptionBlocks.flatMap((block) => (block.type === "image" ? [block.url] : [])),
+            ];
             return (
               <div key={item.id} className="rounded-xl border border-black/5 p-4">
                 <div className="flex flex-wrap items-start justify-between gap-3">
@@ -221,6 +234,39 @@ export default async function AdminGroupBuyPage({
                       ) : null}
                       {item.productDescription ? (
                         <p className="mt-1 text-xs text-zinc-600">{item.productDescription}</p>
+                      ) : null}
+                      {extraImages.length ? (
+                        <div className="mt-2 flex flex-wrap gap-1.5">
+                          {extraImages.map((url, index) => (
+                            <a key={`${url}-${index}`} href={url} target="_blank" rel="noreferrer">
+                              {/* eslint-disable-next-line @next/next/no-img-element */}
+                              <img
+                                src={url}
+                                alt={index < content.gallery.length ? "صورة جاليري" : "صورة في الوصف"}
+                                title={index < content.gallery.length ? "صورة جاليري" : "صورة في الوصف"}
+                                loading="lazy"
+                                className={`h-12 w-12 rounded-md object-cover ring-1 ${
+                                  index < content.gallery.length ? "ring-black/10" : "ring-2 ring-sky-400"
+                                }`}
+                              />
+                            </a>
+                          ))}
+                        </div>
+                      ) : null}
+                      {content.specs.length ? (
+                        <p className="mt-2 text-xs leading-6 text-zinc-700">
+                          {content.specs.map((spec) => `${spec.label}: ${spec.value}`).join(" | ")}
+                        </p>
+                      ) : null}
+                      {catalog && item.storeSlug && item.publishedOnStore && !item.adminHidden ? (
+                        <a
+                          href={`/product/${encodeURIComponent(item.storeSlug)}`}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="mt-1 inline-block text-xs font-bold text-zinc-700 underline"
+                        >
+                          فتح صفحة الصنف
+                        </a>
                       ) : null}
                       <p className="mt-1 text-sm">
                         كمية {item.suggestedQuantity}
@@ -269,6 +315,28 @@ export default async function AdminGroupBuyPage({
                     isCatalog={catalog}
                   />
                 </div>
+                <AdminEditProduct
+                  menuOptions={catalog ? menuOptions : []}
+                  product={{
+                    id: item.id,
+                    listingKind: catalog ? "CATALOG" : "GROUP_BUY",
+                    productName: item.productName,
+                    productType: item.productType,
+                    productImageUrl: item.productImageUrl,
+                    suggestedQuantity: item.suggestedQuantity,
+                    suggestedRetailPrice: item.suggestedRetailPrice,
+                    suggestedGroupPrice: item.suggestedGroupPrice,
+                    fakeReservedQuantity: item.fakeReservedQuantity,
+                    menuCategoryId: item.menuCategoryId,
+                    menuCategorySlug: item.menuCategorySlug,
+                    menuCategoryTitle: item.menuCategoryTitle,
+                    productDescription: item.productDescription,
+                    galleryJson: item.galleryJson,
+                    descriptionHtml: item.descriptionHtml,
+                    specsJson: item.specsJson,
+                    canEditCore: canAdminEditCore(item, item._count.groupBuyOrders),
+                  }}
+                />
                 <AdminOutletLotFields
                   id={item.id}
                   productCondition={item.productCondition}

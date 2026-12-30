@@ -3,17 +3,28 @@
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 
+import { ProductContentFields } from "@/components/vendor/product-content-fields";
 import { VendorGradeWarrantyFields } from "@/components/vendor/vendor-grade-warranty-fields";
 import { VendorProductImageField } from "@/components/vendor/vendor-product-image-field";
 import { Link } from "@/i18n/navigation";
 import type { VendorMenuOption } from "@/lib/group-buy/listing-kind";
 import { listingKindLabel } from "@/lib/group-buy/listing-kind";
+import {
+  editableProductContent,
+  emptyProductContent,
+  readGallery,
+  readSpecs,
+  type ProductContent,
+} from "@/lib/group-buy/product-content";
 
 type Submission = {
   id: string;
   productName: string;
   productType: string;
   productDescription?: string;
+  galleryJson?: string | null;
+  descriptionHtml?: string | null;
+  specsJson?: string | null;
   status: string;
   suggestedQuantity: number;
   suggestedRetailPrice?: number | null;
@@ -61,7 +72,8 @@ export function VendorDashboardClient({
   const [message, setMessage] = useState("");
   const [productName, setProductName] = useState("");
   const [productType, setProductType] = useState("");
-  const [productDescription, setProductDescription] = useState("");
+  const [content, setContent] = useState<ProductContent>(emptyProductContent);
+  const [uploading, setUploading] = useState(false);
   const [suggestedQuantity, setSuggestedQuantity] = useState("10");
   const [fakeReservedQuantity, setFakeReservedQuantity] = useState("0");
   const [suggestedRetailPrice, setSuggestedRetailPrice] = useState("");
@@ -90,7 +102,7 @@ export function VendorDashboardClient({
     setEditingId(item.id);
     setProductName(item.productName);
     setProductType(item.productType);
-    setProductDescription(item.productDescription || "");
+    setContent(editableProductContent(item));
     setSuggestedQuantity(String(item.suggestedQuantity));
     setFakeReservedQuantity(String(item.fakeReservedQuantity ?? 0));
     setSuggestedRetailPrice(item.suggestedRetailPrice != null ? String(item.suggestedRetailPrice) : "");
@@ -117,7 +129,7 @@ export function VendorDashboardClient({
     setEditingId(null);
     setProductName("");
     setProductType("");
-    setProductDescription("");
+    setContent(emptyProductContent());
     setSuggestedQuantity("10");
     setFakeReservedQuantity("0");
     setSuggestedRetailPrice("");
@@ -152,7 +164,7 @@ export function VendorDashboardClient({
       const payload = {
         productName,
         productType: isCatalog ? selectedMenu?.title || productType : productType,
-        productDescription,
+        ...content,
         suggestedQuantity: Number(suggestedQuantity),
         fakeReservedQuantity: isCatalog ? 0 : Number(fakeReservedQuantity || 0),
         suggestedRetailPrice: suggestedRetailPrice ? Number(suggestedRetailPrice) : undefined,
@@ -353,14 +365,6 @@ export function VendorDashboardClient({
               />
             </label>
             ) : null}
-            <label className="space-y-1 text-sm font-bold sm:col-span-2">
-              <span>الوصف</span>
-              <textarea
-                value={productDescription}
-                onChange={(e) => setProductDescription(e.target.value)}
-                className="min-h-24 w-full rounded-xl border border-black/10 px-3 py-2"
-              />
-            </label>
             <VendorGradeWarrantyFields
               grade={grade}
               warrantyPeriod={warrantyPeriod}
@@ -378,10 +382,16 @@ export function VendorDashboardClient({
               onChange={setProductImageUrl}
               uploadEndpoint="/api/vendor/upload-image"
             />
+            <ProductContentFields
+              value={content}
+              onChange={setContent}
+              uploadEndpoint="/api/vendor/upload-image"
+              onUploadingChange={setUploading}
+            />
             <div className="flex flex-wrap gap-2 sm:col-span-2">
               <button
                 type="submit"
-                disabled={busy}
+                disabled={busy || uploading}
                 className="rounded-full bg-brand-gold px-5 py-3 text-sm font-bold text-black disabled:opacity-60"
               >
                 {busy ? "جاري الإرسال..." : editingId ? "حفظ وإعادة الإرسال" : "إرسال للمراجعة"}
@@ -390,6 +400,7 @@ export function VendorDashboardClient({
                 <button
                   type="button"
                   onClick={resetForm}
+                  disabled={uploading}
                   className="rounded-full border border-black/10 px-5 py-3 text-sm font-bold"
                 >
                   إلغاء التعديل
@@ -438,6 +449,12 @@ export function VendorDashboardClient({
                       ? ` — سعر البيع ${item.suggestedRetailPrice ?? "—"} ج.م`
                       : ` — سعر جماعي ${item.suggestedGroupPrice ?? "—"} ج.م`}
                   </p>
+                  {item.galleryJson || item.specsJson ? (
+                    <p className="mt-1 text-xs text-zinc-500">
+                      صور إضافية: {readGallery(item.galleryJson).length} — مواصفات:{" "}
+                      {readSpecs(item.specsJson).length}
+                    </p>
+                  ) : null}
                   {item.adminNote ? (
                     <p className="mt-1 text-xs font-bold text-amber-800">ملاحظة الأدمن: {item.adminNote}</p>
                   ) : null}
@@ -450,6 +467,7 @@ export function VendorDashboardClient({
                     <button
                       type="button"
                       onClick={() => startEdit(item)}
+                      disabled={uploading}
                       className="rounded-full border border-black/10 px-3 py-1.5"
                     >
                       تعديل وإعادة إرسال

@@ -10,6 +10,7 @@ import { ProductQuantityAddToCart } from "@/components/product-quantity-cart";
 import { ProductRichDescription } from "@/components/product-rich-description";
 import { ProductShareButtons } from "@/components/product-share-buttons";
 import { VisualEditableText } from "@/components/visual-editable-text";
+import { isToolianoCatalogProductId } from "@/lib/group-buy/catalog-products";
 import { getProductCodeLabel, getProductDisplayCode } from "@/lib/product-display-code";
 import { productToListEntry } from "@/lib/product-lists";
 import { getThemeSettings } from "@/lib/theme-settings";
@@ -118,7 +119,11 @@ export default async function ProductPage({ params }: ProductPageProps) {
 
       <section className="py-10 sm:py-14" id="buy">
         <div className="mx-auto grid max-w-6xl gap-10 px-4 lg:grid-cols-2 lg:gap-12">
-          <ProductImageGallery images={galleryImages} productName={product.name} />
+          <ProductImageGallery
+            images={galleryImages}
+            productName={product.name}
+            fitThumbnails={isToolianoCatalogProductId(product.id) && galleryImages.length > 1}
+          />
           <div className="flex flex-col">
             <p className="inline-flex w-fit rounded-full bg-brand-navy px-4 py-2 text-sm font-bold text-landing-gold">
               {product.category}

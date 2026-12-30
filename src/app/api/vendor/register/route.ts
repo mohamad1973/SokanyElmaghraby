@@ -5,10 +5,12 @@ import { rememberAdminPassword } from "@/lib/customer-password-vault";
 import { getPrismaClient, isDatabaseConfigured } from "@/lib/db";
 import { GB_APPROVAL_STATUS, GB_ROLES } from "@/lib/group-buy/constants";
 import { ensureGbGradeWarrantyColumns } from "@/lib/group-buy/ensure-grade-warranty";
+import { ensureGbListingColumns } from "@/lib/group-buy/ensure-listing-columns";
 import { parseGradeWarranty } from "@/lib/group-buy/grade-warranty";
+import { parseProductContent, type ProductContentInput } from "@/lib/group-buy/product-content";
 import { isValidProductImageUrl, toAbsoluteMediaUrl } from "@/lib/vendor-image-upload";
 
-type VendorRegisterBody = {
+type VendorRegisterBody = ProductContentInput & {
   username?: string;
   password?: string;
   companyName?: string;
@@ -98,8 +100,19 @@ export async function POST(request: Request) {
     );
   }
 
+  let content;
+  try {
+    content = parseProductContent(body, { productName, mainImage: productImageUrl });
+  } catch (error) {
+    return NextResponse.json(
+      { message: error instanceof Error ? error.message : "بيانات الصنف غير صالحة." },
+      { status: 400 },
+    );
+  }
+
   try {
     await ensureGbGradeWarrantyColumns();
+    await ensureGbListingColumns();
   } catch (error) {
     return NextResponse.json(
       { message: error instanceof Error ? error.message : "تعذر تجهيز حقول الفرز والضمان." },
@@ -150,6 +163,7 @@ export async function POST(request: Request) {
           productImageUrl,
           status: GB_APPROVAL_STATUS.PENDING,
           ...specs,
+          ...content,
         },
       },
     },

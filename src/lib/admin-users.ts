@@ -15,7 +15,7 @@ import {
   rememberStoreCustomerPassword,
 } from "@/lib/customer-password-vault";
 import { getPrismaClient, isDatabaseConfigured } from "@/lib/db";
-import { GB_APPROVAL_STATUS, GB_ROLES } from "@/lib/group-buy/constants";
+import { GB_APPROVAL_STATUS, GB_ROLES, TOOLIANO_HOUSE_VENDOR_ID } from "@/lib/group-buy/constants";
 
 const siteUrl = process.env.WOOCOMMERCE_STORE_URL || "https://sokany-eg.com";
 const consumerKey = process.env.WOOCOMMERCE_CONSUMER_KEY;
@@ -95,6 +95,7 @@ export async function listGbUsersForAdmin() {
   }
 
   const users = await prisma.gbUser.findMany({
+    where: { id: { not: TOOLIANO_HOUSE_VENDOR_ID } },
     include: { vendorProfile: true },
     orderBy: { createdAt: "desc" },
     take: 200,
@@ -279,6 +280,10 @@ export async function updateGbUserAdmin(input: {
     return { ok: false as const, message: "تعذر الاتصال بقاعدة البيانات." };
   }
 
+  if (input.id === TOOLIANO_HOUSE_VENDOR_ID) {
+    return { ok: false as const, message: "هذا حساب داخلي لأصناف توليانو ولا يمكن تعديله." };
+  }
+
   const existing = await prisma.gbUser.findUnique({
     where: { id: input.id },
     include: { vendorProfile: true },
@@ -390,6 +395,10 @@ export async function deleteGbUserAdmin(id: string) {
   const prisma = getPrismaClient();
   if (!prisma) {
     return { ok: false as const, message: "تعذر الاتصال بقاعدة البيانات." };
+  }
+
+  if (id === TOOLIANO_HOUSE_VENDOR_ID) {
+    return { ok: false as const, message: "هذا حساب داخلي لأصناف توليانو ولا يمكن حذفه." };
   }
 
   try {

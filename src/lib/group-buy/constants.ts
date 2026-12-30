@@ -4,6 +4,9 @@ export const GB_ROLES = {
   ADMIN: "ADMIN",
 } as const;
 
+/** حساب داخلي يملك الأصناف التي ينشئها الأدمن. لا يُستخدم لتسجيل الدخول. */
+export const TOOLIANO_HOUSE_VENDOR_ID = "tooliano-house-vendor";
+
 export const GB_APPROVAL_STATUS = {
   PENDING: "PENDING",
   APPROVED: "APPROVED",
