@@ -981,6 +981,7 @@ export function CsQueueClient({
   const [selectedAddIds, setSelectedAddIds] = useState<number[]>([]);
   const [selectedWaybillIds, setSelectedWaybillIds] = useState<number[]>([]);
   const [bulkWaybillBusy, setBulkWaybillBusy] = useState(false);
+  const [bulkWaybillLinks, setBulkWaybillLinks] = useState<Array<{ label: string; url: string }>>([]);
   const [addSearchState, setAddSearchState] = useState<"idle" | "loading" | "done">("idle");
   const addSearchSeq = useRef(0);
   const [sheetEditBusy, setSheetEditBusy] = useState(false);
@@ -1258,6 +1259,30 @@ export function CsQueueClient({
     if (bulkWaybillBusy || !selectedWaybillIds.length) return;
     setBulkWaybillBusy(true);
     setMessage("");
+    setBulkWaybillLinks([]);
+    // Browsers allow one popup per click, and only before the first await.
+    // `noopener` is left out because it makes window.open return null.
+    let preview = window.open("", "_blank", "width=720,height=900");
+    if (preview) {
+      preview.document.title = "جاري تجهيز البوالص…";
+      preview.document.body.dir = "rtl";
+      preview.document.body.style.fontFamily = "Tahoma, Arial, sans-serif";
+      preview.document.body.style.padding = "24px";
+      preview.document.body.textContent = "جاري تجهيز البوالص…";
+    }
+    const pendingLinks: Array<{ label: string; url: string }> = [];
+    const showInPreview = (url: string, label: string) => {
+      const target = preview && !preview.closed ? preview : window.open(url, "_blank", "width=720,height=900");
+      if (!target) {
+        pendingLinks.push({ label, url });
+        return null;
+      }
+      if (target === preview) {
+        target.location.replace(url);
+        preview = null;
+      }
+      return target;
+    };
     try {
       const res = await fetch("/api/cs/waybills/bulk-print", {
         method: "POST",
@@ -1278,6 +1303,7 @@ export function CsQueueClient({
       const bosta = Array.isArray(data.bosta) ? data.bosta : [];
       const skipped = Array.isArray(data.skipped) ? data.skipped : [];
       let opened = 0;
+      let bostaError = "";
 
       if (sokany.length) {
         const items = sokany
@@ -1285,13 +1311,8 @@ export function CsQueueClient({
             row.packageIndex ? `${row.confirmationId}:${row.packageIndex}` : String(row.confirmationId),
           )
           .join(",");
-        const popup = window.open(
-          `/cs/print/sokany-awb/batch?items=${encodeURIComponent(items)}`,
-          "sokany-awb-batch",
-          "noopener,noreferrer,width=520,height=780",
-        );
-        if (popup) opened += sokany.length;
-        else setMessage("المتصفح منع نافذة طباعة سوكاني. اسمح بالنوافذ المنبثقة.");
+        showInPreview(`/cs/print/sokany-awb/batch?items=${encodeURIComponent(items)}`, "فتح بوالص سوكاني");
+        opened += sokany.length;
       }
 
       if (bosta.length) {
@@ -1305,22 +1326,21 @@ export function CsQueueClient({
         });
         if (!pdfRes.ok) {
           const err = (await pdfRes.json().catch(() => ({}))) as { message?: string };
-          setMessage(err.message || "تعذر طباعة بوالص بوسطة.");
+          bostaError = err.message || "تعذر طباعة بوالص بوسطة.";
         } else {
           const blob = await pdfRes.blob();
-          const url = URL.createObjectURL(blob);
-          const popup = window.open(url, "bosta-awb-batch", "noopener,noreferrer,width=720,height=900");
+          const url = URL.createObjectURL(new Blob([blob], { type: "application/pdf" }));
+          const popup = showInPreview(url, "فتح بوالص بوسطة");
+          opened += bosta.length;
           if (popup) {
-            opened += bosta.length;
             window.setTimeout(() => {
               try {
+                popup.focus();
                 popup.print();
               } catch {
                 /* ignore */
               }
-            }, 700);
-          } else {
-            setMessage("المتصفح منع نافذة طباعة بوسطة. اسمح بالنوافذ المنبثقة.");
+            }, 1500);
           }
         }
       }
@@ -1328,12 +1348,21 @@ export function CsQueueClient({
       const skipText = skipped.length
         ? ` · تخطي ${skipped.length}${skipped[0] ? ` (مثل #${skipped[0].wooOrderNumber})` : ""}`
         : "";
+      const errorText = bostaError ? ` · ${bostaError}` : "";
+      const linkText = pendingLinks.length ? " · اضغط زر الفتح جنب «طباعة بوالص»" : "";
+      setBulkWaybillLinks(pendingLinks);
       if (opened || skipped.length) {
-        setMessage(`طباعة بوالص: جاهز ${opened}${skipText}`);
+        setMessage(`طباعة بوالص: جاهز ${opened}${skipText}${errorText}${linkText}`);
+      } else if (bostaError) {
+        setMessage(bostaError);
       } else if (!sokany.length && !bosta.length) {
         setMessage(skipped[0]?.reason || "مفيش بوالص جاهزة للطباعة في المحدد.");
       }
+    } catch {
+      setBulkWaybillLinks(pendingLinks);
+      setMessage("تعذر تجهيز طباعة البوالص.");
     } finally {
+      if (preview && !preview.closed) preview.close();
       setBulkWaybillBusy(false);
     }
   }
@@ -2537,6 +2566,23 @@ export function CsQueueClient({
         >
           {bulkWaybillBusy ? "جاري التجهيز…" : "طباعة بوالص"}
         </button>
+        {bulkWaybillLinks.map((link) => (
+          <a
+            key={link.url}
+            href={link.url}
+            target="_blank"
+            rel="noopener noreferrer"
+            onClick={() =>
+              window.setTimeout(
+                () => setBulkWaybillLinks((prev) => prev.filter((item) => item.url !== link.url)),
+                300,
+              )
+            }
+            className="inline-flex h-9 items-center rounded-lg bg-[#FCA311] px-3 text-xs font-extrabold text-black"
+          >
+            {link.label}
+          </a>
+        ))}
       </div>
 
       {sheetTab === "sheet" && sheetDay && (canEditTemimaSheet || canReopenTemimaSheet || isCourierSupervisor || sheetFrozen) ? (

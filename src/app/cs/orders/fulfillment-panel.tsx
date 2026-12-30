@@ -585,7 +585,7 @@ export function CsFulfillmentPanel({
         const popup = window.open(
           `/cs/print/sokany-awb/${confirmationId}?package=${pkg.packageIndex}`,
           `sokany-awb-p${pkg.packageIndex}`,
-          "noopener,noreferrer,width=480,height=720",
+          "width=480,height=720",
         );
         if (!popup) {
           tell("المتصفح منع نافذة الطباعة. اسمح بالنوافذ المنبثقة ثم أعيدي المحاولة.");
@@ -883,7 +883,7 @@ export function CsFulfillmentPanel({
 
   function printFulfillmentWaybill(childId: number) {
     const url = `/cs/print/sokany-awb/${childId}`;
-    const popup = window.open(url, `sokany-awb-${childId}`, "noopener,noreferrer,width=480,height=720");
+    const popup = window.open(url, `sokany-awb-${childId}`, "width=480,height=720");
     if (!popup) {
       tell("المتصفح منع نافذة الطباعة. اسمح بالنوافذ المنبثقة ثم أعيدي المحاولة.");
       return;

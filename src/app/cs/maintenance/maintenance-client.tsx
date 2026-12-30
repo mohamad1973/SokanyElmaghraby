@@ -1654,6 +1654,10 @@ export function MaintenanceClient({
     ),
   })).filter((group) => group.rows.length > 0);
   const maintenancePrintRows = bostaSearched.filter((row) => rowMatchesDestination(row, "maintenance"));
+  const maintenancePrintGroups = [
+    { id: "priority", label: "أولوية", rows: maintenancePrintRows.filter((row) => rowHasPriority(row)) },
+    { id: "regular", label: "بدون أولوية", rows: maintenancePrintRows.filter((row) => !rowHasPriority(row)) },
+  ].filter((group) => group.rows.length > 0);
   /** Handoff receipt: Temima follows the inspect filters; other companies stay search/range only. */
   const handoffPrintRows = tab === "temima" ? bostaRows : bostaSearched;
   const showTemimaValue = tab === "temima";
@@ -2401,64 +2405,68 @@ export function MaintenanceClient({
       ) : null}
       {printMode === "maintenance" ? (
         <div className="print-only">
-          <h1 className="text-center text-lg font-extrabold">تقرير تسليم للصيانة · {TAB_PRINT[tab]}</h1>
-          <p className="mb-2 text-center text-xs font-bold">
-            {from} — {to} · عدد الصفوف: {maintenancePrintRows.length}
-          </p>
-          <table className="w-full border-collapse text-right text-xs">
-            <thead>
-              <tr>
-                <th className="border border-black px-1 py-1">اليوم</th>
-                <th className="border border-black px-1 py-1">البوليصة</th>
-                <th className="border border-black px-1 py-1">الأوردر</th>
-                <th className="border border-black px-1 py-1">العميل</th>
-                <th className="border border-black px-1 py-1">الموبايل</th>
-                <th className="border border-black px-1 py-1">النوع</th>
-                <th className="border border-black px-1 py-1">المنتج</th>
-                <th className="border border-black px-1 py-1">العيوب</th>
-                <th className="border border-black px-1 py-1">جديد/مستخدم</th>
-                <th className="border border-black px-1 py-1">الفتح</th>
-                <th className="border border-black px-1 py-1">التسليم</th>
-                <th className="border border-black px-1 py-1">أولوية</th>
-                <th className="border border-black px-1 py-1">الملاحظة</th>
-              </tr>
-            </thead>
-            <tbody>
-              {maintenancePrintRows.map((item) => (
-                <tr key={item.trackingNumber}>
-                  <td className="border border-black px-1 py-1">{item.day}</td>
-                  <td className="border border-black px-1 py-1">{item.trackingNumber}</td>
-                  <td className="border border-black px-1 py-1">{item.wooOrderNumber}</td>
-                  <td className="border border-black px-1 py-1">{item.customerName}</td>
-                  <td className="border border-black px-1 py-1">{item.phone}</td>
-                  <td className="border border-black px-1 py-1">{item.statusLabel}</td>
-                  <td className="border border-black px-1 py-1">{item.product}</td>
-                  <td className="border border-black px-1 py-1">
-                    {defectsAr(item.review?.defects || [], item.review?.defectOther || "")}
-                  </td>
-                  <td className="border border-black px-1 py-1">
-                    {item.review?.usage === "new" ? "جديد" : item.review?.usage === "used" ? "مستخدم" : ""}
-                  </td>
-                  <td className="border border-black px-1 py-1">
-                    {item.openedAt ? formatCairoOrderDateTime(item.openedAt).absolute : ""}
-                  </td>
-                  <td className="border border-black px-1 py-1">
-                    {item.review?.deliveredToMaintenanceAt
-                      ? formatCairoOrderDateTime(item.review.deliveredToMaintenanceAt).absolute
-                      : ""}
-                  </td>
-                  <td className="border border-black px-1 py-1 text-center font-extrabold">
-                    {rowHasPriority(item) ? "✓" : ""}
-                  </td>
-                  <td className="border border-black px-1 py-1 whitespace-pre-wrap">{printMaintenanceNote(item)}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-          <p className="mt-8 text-sm font-extrabold">
-            استلام مسئول الصيانة: ........................ &nbsp;&nbsp; التاريخ: ..../..../........ &nbsp;&nbsp;
-            التوقيع: ........................
-          </p>
+          {maintenancePrintGroups.map((group) => (
+            <section key={group.id} className="print-maintenance-sheet">
+              <h1 className="text-center text-lg font-extrabold">تقرير تسليم للصيانة · {group.label} · {TAB_PRINT[tab]}</h1>
+              <p className="mb-2 text-center text-xs font-bold">
+                {from} — {to} · عدد الصفوف: {group.rows.length}
+              </p>
+              <table className="w-full border-collapse text-right text-xs">
+                <thead>
+                  <tr>
+                    <th className="border border-black px-1 py-1">اليوم</th>
+                    <th className="border border-black px-1 py-1">البوليصة</th>
+                    <th className="border border-black px-1 py-1">الأوردر</th>
+                    <th className="border border-black px-1 py-1">العميل</th>
+                    <th className="border border-black px-1 py-1">الموبايل</th>
+                    <th className="border border-black px-1 py-1">النوع</th>
+                    <th className="border border-black px-1 py-1">المنتج</th>
+                    <th className="border border-black px-1 py-1">العيوب</th>
+                    <th className="border border-black px-1 py-1">جديد/مستخدم</th>
+                    <th className="border border-black px-1 py-1">الفتح</th>
+                    <th className="border border-black px-1 py-1">التسليم</th>
+                    <th className="border border-black px-1 py-1">أولوية</th>
+                    <th className="border border-black px-1 py-1">الملاحظة</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {group.rows.map((item) => (
+                    <tr key={item.trackingNumber}>
+                      <td className="border border-black px-1 py-1">{item.day}</td>
+                      <td className="border border-black px-1 py-1">{item.trackingNumber}</td>
+                      <td className="border border-black px-1 py-1">{item.wooOrderNumber}</td>
+                      <td className="border border-black px-1 py-1">{item.customerName}</td>
+                      <td className="border border-black px-1 py-1">{item.phone}</td>
+                      <td className="border border-black px-1 py-1">{item.statusLabel}</td>
+                      <td className="border border-black px-1 py-1">{item.product}</td>
+                      <td className="border border-black px-1 py-1">
+                        {defectsAr(item.review?.defects || [], item.review?.defectOther || "")}
+                      </td>
+                      <td className="border border-black px-1 py-1">
+                        {item.review?.usage === "new" ? "جديد" : item.review?.usage === "used" ? "مستخدم" : ""}
+                      </td>
+                      <td className="border border-black px-1 py-1">
+                        {item.openedAt ? formatCairoOrderDateTime(item.openedAt).absolute : ""}
+                      </td>
+                      <td className="border border-black px-1 py-1">
+                        {item.review?.deliveredToMaintenanceAt
+                          ? formatCairoOrderDateTime(item.review.deliveredToMaintenanceAt).absolute
+                          : ""}
+                      </td>
+                      <td className="border border-black px-1 py-1 text-center font-extrabold">
+                        {rowHasPriority(item) ? "✓" : ""}
+                      </td>
+                      <td className="border border-black px-1 py-1 whitespace-pre-wrap">{printMaintenanceNote(item)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+              <p className="mt-8 text-sm font-extrabold">
+                استلام مسئول الصيانة: ........................ &nbsp;&nbsp; التاريخ: ..../..../........ &nbsp;&nbsp;
+                التوقيع: ........................
+              </p>
+            </section>
+          ))}
         </div>
       ) : null}
       {printMode === "handoff" ? (
@@ -2561,6 +2569,10 @@ export function MaintenanceClient({
             padding: 8mm !important;
             background: white !important;
             color: black !important;
+          }
+          .print-maintenance-sheet + .print-maintenance-sheet {
+            break-before: page;
+            page-break-before: always;
           }
           .print-handoff-table {
             table-layout: auto !important;
