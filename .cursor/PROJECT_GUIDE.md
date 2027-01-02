@@ -107,7 +107,7 @@
 | قائمة الانتظار | `/cs` |
 | شيت سيد تميمة (متأخرة فور القفل: مؤجل / لم يسجل) | `/cs/temima` |
 | رصيد تميمة | `/cs/settlement/temima-balance` |
-| قيمة شحن أوردرات تميمة | `/cs/settlement/temima-shipping` |
+| قيمة شحن أوردرات | `/cs/settlement/temima-shipping` |
 | تقرير مرتجعات تميمة | `/cs/settlement/returns` |
 | تقارير (رقابة عامة + تأكيدات منزل + تقييم/حوافز) | `/cs/reports` · `/cs/reports?tab=home-confirm` · `/cs/reports?tab=staff-performance` |
 | التحويلات (مخزون + حد طلب) | `/cs/transfers` |
@@ -556,6 +556,7 @@
 
 | الموضوع | ماذا فُعل | Commit / ملفات |
 |---------|-----------|----------------|
+| اختيار شركة الشحن في قيمة شحن الأوردرات | الأدمن ويوزر `mona` يختاروا تميمة أو عيد أو مؤمن في قيمة شحن الأوردرات ويعدّلوا الشحن: تميمة كبير وعدد الشحنات، وعيد ومؤمن كبير 75/100. باقي الحسابات على تميمة، وعيد يعدّل تميمة زي ما هو | `temima-shipping-client.tsx`, `temima-shipping/route.ts`, `mona-shipping-value.ts`, `cs-shell.tsx` |
 | فصل الأولوية في طباعة الصيانة وإصلاح طباعة البوالص | «طباعة تقرير الصيانة» تطبع الأولوية في ورقة وبدون أولوية في ورقة منفصلة. «طباعة بوالص» تفتح نافذة الطباعة مع الضغطة، فاختفت رسالة منع النافذة الخاطئة اللي سببها `noopener` | `maintenance-client.tsx`, `cs-queue-client.tsx`, `fulfillment-panel.tsx` |
 | ثيم توليانو الكحلي والذهبي | ألوان المتجر وداشبورد الأدمن بقت كحلي `#14213D` وذهبي `#FCA311` ورمادي `#E5E5E5`. الثيم يشتغل فقط مع علامة `data-tooliano-theme` في `site-chrome.tsx`، وصفحات `/cs` و`/cst` و`/driver` خارجها. ألوان الإعدادات القديمة تتحول مرة واحدة عند القراءة (`paletteVersion: 2`). بدون CS | `tooliano-theme.css`, `site-chrome.tsx`, `theme-settings.ts`, `admin-shell.tsx` |
 | جاليري ووصف وجدول أصناف توليانو | الفيندور يضيف قبل الموافقة حتى 5 صور إضافية وصوراً داخل الوصف وجدول مواصفات للمنتج العادي والشراء الجماعي. الأدمن ينشئ صنفاً باسم «توليانو» ويعدّل محتوى أي صنف من `/admin/group-buy`. التخزين على قاعدة توليانو والعرض في صفحة الصنف وعرض الشراء الجماعي. بدون CS | `product-content.ts`, `admin-products.ts`, `product-content-fields.tsx`, `admin-product-editor.tsx`, `catalog-products.ts` |

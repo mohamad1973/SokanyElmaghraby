@@ -289,7 +289,7 @@ const ORDER_COLUMNS = `c.id, c.wooOrderNumber, c.invoiceNumber, c.customerSnapsh
 
 let monaLargeColumnReady: Promise<void> | null = null;
 
-async function ensureMonaLargeColumn() {
+export async function ensureMonaLargeColumn() {
   if (!monaLargeColumnReady) {
     monaLargeColumnReady = addMonaLargeColumn().catch((error) => {
       monaLargeColumnReady = null;

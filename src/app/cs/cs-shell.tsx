@@ -10,6 +10,10 @@ import { CsPwaInstallPrompt } from "@/components/cs-pwa-install-prompt";
 import { ensureDepositAlertUnlockedOnGesture, playLoudDepositAlert } from "@/lib/deposit-alert-sound";
 import { csReportCatalog } from "@/lib/cs/reports-catalog";
 import { formatDepositPaidClock } from "@/lib/cs/order-window";
+import {
+  canPickOrderShippingCompany,
+  csUsernameFromSessionEmail,
+} from "@/lib/cs/order-shipping-access";
 
 import { CsProfileGate } from "./cs-profile-gate";
 
@@ -1606,7 +1610,11 @@ function CsHeader() {
   const canTemimaLedgerAccounts = isSupervisor || isAdmin || isAccounting;
   const eidName = agentName.replace(/\s+/g, "");
   const isEidCourier = isMonaCourier && eidName.includes("عيد") && !eidName.includes("بورسعيد");
-  const canTemimaShippingValue = canTemimaLedgerAccounts || isEidCourier;
+  const canPickShippingCompany = canPickOrderShippingCompany({
+    isAdmin,
+    username: csUsernameFromSessionEmail(session?.user?.email),
+  });
+  const canTemimaShippingValue = canTemimaLedgerAccounts || isEidCourier || canPickShippingCompany;
   const canTransfers = isTransfers || isSupervisor || isAdmin || Boolean(session?.user?.csCanAccessTransfers);
   const showOrdersQueue = (roles.length ? canSeeOrders : !isTransfersOnly && !isShipping) || isCourierSupervisor;
   const canBosta = isAdmin || (isSupervisor && !isCourierSupervisor);
