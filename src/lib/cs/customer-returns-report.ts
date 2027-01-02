@@ -2,7 +2,8 @@ import "server-only";
 
 import { ensureCsTables } from "@/lib/cs/agents";
 import { cairoTodayYmd, cairoYmdBounds, cairoYmdFromIso } from "@/lib/cs/order-window";
-import { getReturnTrackLine, RETURN_STAGE_LABEL } from "@/lib/cs/return-track";
+import { ensureReturnTrackTables, getReturnTrackLinesForReport, RETURN_STAGE_LABEL } from "@/lib/cs/return-track";
+import { ensureScCenterTables } from "@/lib/cs/sc-centers";
 import { cashRefundStatusLabel } from "@/lib/cs/sc-cash-payout-labels";
 import { getPrismaClient } from "@/lib/db";
 import { listBostaReturnExchangeDeliveries } from "@/lib/shipping/bosta-client";
@@ -94,21 +95,6 @@ function isoOrNull(value: unknown): string | null {
   return Number.isNaN(d.getTime()) ? null : d.toISOString();
 }
 
-async function mapPool<T, R>(items: T[], concurrency: number, fn: (item: T) => Promise<R>): Promise<R[]> {
-  const results: R[] = new Array(items.length);
-  let cursor = 0;
-  async function worker() {
-    while (cursor < items.length) {
-      const index = cursor;
-      cursor += 1;
-      results[index] = await fn(items[index]);
-    }
-  }
-  const workers = Array.from({ length: Math.min(concurrency, Math.max(1, items.length)) }, () => worker());
-  await Promise.all(workers);
-  return results;
-}
-
 function normalizeOrderRef(value: string | null | undefined) {
   return String(value || "")
     .trim()
@@ -161,6 +147,10 @@ async function getDeskCustomerReturnsReport(
 ) {
   const prisma = getPrismaClient();
   if (!prisma) return { ok: false as const, message: "قاعدة البيانات غير متصلة." };
+
+  await ensureCsTables();
+  await ensureScCenterTables();
+  await ensureReturnTrackTables();
 
   const fromBounds = cairoYmdBounds(dateFrom);
   const toBounds = cairoYmdBounds(dateTo);
@@ -215,17 +205,21 @@ async function getDeskCustomerReturnsReport(
     toBounds.endExclusive,
   );
 
-  const tracks = await mapPool(rows, 8, async (row) => {
-    const tracking = String(row.trackingNumber || "").trim();
-    try {
-      return await getReturnTrackLine({
+  let tracks: Awaited<ReturnType<typeof getReturnTrackLinesForReport>> = [];
+  try {
+    tracks = await getReturnTrackLinesForReport(
+      rows.map((row) => ({
         confirmationId: Number(row.id),
-        trackingNumber: tracking || undefined,
-      });
-    } catch {
-      return null;
-    }
-  });
+        trackingNumber: row.trackingNumber,
+        fulfillmentKind: row.fulfillmentKind,
+        shippingCompany: row.shippingCompany,
+        createdAt: row.createdAt,
+      })),
+    );
+  } catch (error) {
+    console.error("[customer-returns-report] track batch failed", error instanceof Error ? error.message : error);
+    tracks = [];
+  }
 
   const mapped: CustomerReturnsReportRow[] = rows.map((row, index) => {
     const snap = snapshotOf(row.customerSnapshot) || {};

@@ -27,6 +27,9 @@ export async function GET(request: Request) {
       dateTo: url.searchParams.get("to") || undefined,
       status: url.searchParams.get("status") || undefined,
       q: url.searchParams.get("q") || undefined,
+      productName: url.searchParams.get("productName") || undefined,
+      productCode: url.searchParams.get("productCode") || undefined,
+      allDates: url.searchParams.get("allDates") === "1",
     });
     if (!report.ok) return NextResponse.json({ message: report.message }, { status: 503 });
     return NextResponse.json(report);

@@ -84,9 +84,49 @@ async function addColumn(sql: string) {
   }
 }
 
-export async function ensureReturnTrackTables() {
+let returnTrackTablesReady: Promise<void> | null = null;
+
+async function returnTrackSchemaReady() {
+  const prisma = getPrismaClient();
+  if (!prisma) return false;
+  const rows = await prisma.$queryRawUnsafe<Array<{ tableName: string; columnName: string }>>(
+    `SELECT TABLE_NAME AS tableName, COLUMN_NAME AS columnName
+     FROM information_schema.COLUMNS
+     WHERE TABLE_SCHEMA = DATABASE()
+       AND TABLE_NAME IN ('CsReturnTrackEvent', 'CsBostaReturnCapture', 'CsBostaReturnReview')`,
+  );
+  const have = new Set(rows.map((row) => `${row.tableName}.${row.columnName}`));
+  const needed = [
+    "CsReturnTrackEvent.trackingNumber",
+    "CsReturnTrackEvent.confirmationId",
+    "CsReturnTrackEvent.stage",
+    "CsReturnTrackEvent.at",
+    "CsBostaReturnCapture.trackingNumber",
+    "CsBostaReturnCapture.confirmationId",
+    "CsBostaReturnCapture.capturedAt",
+    "CsBostaReturnCapture.openedAt",
+    "CsBostaReturnCapture.kind",
+    "CsBostaReturnCapture.source",
+    "CsBostaReturnReview.condition",
+    "CsBostaReturnReview.destination",
+    "CsBostaReturnReview.usage",
+    "CsBostaReturnReview.grade",
+    "CsBostaReturnReview.inspectedAt",
+    "CsBostaReturnReview.gradedAt",
+    "CsBostaReturnReview.deliveredToMaintenanceAt",
+    "CsBostaReturnReview.receivedFromMaintenanceAt",
+    "CsBostaReturnReview.shelfAt",
+    "CsBostaReturnReview.outletAt",
+    "CsBostaReturnReview.scrapAt",
+    "CsBostaReturnReview.updatedAt",
+  ];
+  return needed.every((key) => have.has(key));
+}
+
+async function ensureReturnTrackTablesUncached() {
   const prisma = getPrismaClient();
   if (!prisma) return;
+  if (await returnTrackSchemaReady()) return;
   await ensureBostaReturnCaptureTable();
   await ensureBostaReturnReviewTable();
   await ensureMaintenanceLifecycleColumns();
@@ -109,6 +149,16 @@ export async function ensureReturnTrackTables() {
       INDEX \`CsReturnTrackEvent_stage_at_idx\` (\`stage\`, \`at\`)
     ) DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci
   `);
+}
+
+export async function ensureReturnTrackTables() {
+  if (!returnTrackTablesReady) {
+    returnTrackTablesReady = ensureReturnTrackTablesUncached().catch((error) => {
+      returnTrackTablesReady = null;
+      throw error;
+    });
+  }
+  await returnTrackTablesReady;
 }
 
 export async function recordReturnTrackEvent(input: {
@@ -434,29 +484,35 @@ function carrierLabel(source: string | null | undefined) {
   return code || "";
 }
 
-/** Build a derived + event-backed timeline for one return. */
-export async function getReturnTrackLine(opts: { trackingNumber?: string; confirmationId?: number }) {
-  const trackingHint = String(opts.trackingNumber || "").trim();
-  const confirmationHint = opts.confirmationId && opts.confirmationId > 0 ? opts.confirmationId : 0;
-
-  const bundle = await loadBundle({
-    trackingNumber: trackingHint || undefined,
-    confirmationId: confirmationHint || undefined,
-  });
-
-  if (!bundle) {
-    return {
-      ok: false as const,
-      applicable: false as const,
-      message: "مفيش مسار مرتجع لهذا الأوردر.",
-      points: [] as ReturnTrackPoint[],
+type ReturnTrackLineResult =
+  | {
+      ok: false;
+      applicable: false;
+      message: string;
+      points: ReturnTrackPoint[];
+    }
+  | {
+      ok: true;
+      applicable: true;
+      trackingNumber: string;
+      confirmationId: number | null;
+      currentLabel: string;
+      points: ReturnTrackPoint[];
     };
-  }
 
-  const events = await loadStoredEvents({
-    trackingNumber: bundle.trackingNumber,
-    confirmationId: bundle.confirmationId,
-  });
+function missingTrackLine(): ReturnTrackLineResult {
+  return {
+    ok: false,
+    applicable: false,
+    message: "مفيش مسار مرتجع لهذا الأوردر.",
+    points: [],
+  };
+}
+
+function buildReturnTrackLine(
+  bundle: RawBundle,
+  events: Array<{ stage: string; at: Date | string; meta: string | null }>,
+): ReturnTrackLineResult {
   const eventAt = new Map<string, string>();
   for (const row of events) {
     const at = isoOrNull(row.at);
@@ -640,4 +696,202 @@ export async function getReturnTrackLine(opts: { trackingNumber?: string; confir
     currentLabel: points.find((p) => p.state === "current")?.label || "—",
     points,
   };
+}
+
+/** Build a derived + event-backed timeline for one return. */
+export async function getReturnTrackLine(opts: { trackingNumber?: string; confirmationId?: number }) {
+  const trackingHint = String(opts.trackingNumber || "").trim();
+  const confirmationHint = opts.confirmationId && opts.confirmationId > 0 ? opts.confirmationId : 0;
+
+  const bundle = await loadBundle({
+    trackingNumber: trackingHint || undefined,
+    confirmationId: confirmationHint || undefined,
+  });
+
+  if (!bundle) return missingTrackLine();
+
+  const events = await loadStoredEvents({
+    trackingNumber: bundle.trackingNumber,
+    confirmationId: bundle.confirmationId,
+  });
+  return buildReturnTrackLine(bundle, events);
+}
+
+export type ReturnTrackReportSeed = {
+  confirmationId: number;
+  trackingNumber?: string | null;
+  fulfillmentKind?: string | null;
+  shippingCompany?: string | null;
+  createdAt?: Date | string | null;
+};
+
+function chunkIds<T>(items: T[], size: number) {
+  const chunks: T[][] = [];
+  for (let i = 0; i < items.length; i += size) chunks.push(items.slice(i, i + size));
+  return chunks;
+}
+
+async function loadCaptureBundlesForReport(confirmationIds: number[], trackings: string[]) {
+  const prisma = getPrismaClient();
+  const byTracking = new Map<string, RawBundle>();
+  const byConfirmation = new Map<number, RawBundle>();
+  if (!prisma || (!confirmationIds.length && !trackings.length)) {
+    return { byTracking, byConfirmation };
+  }
+
+  const rows: RawBundle[] = [];
+  for (const ids of chunkIds(confirmationIds, 400)) {
+    if (!ids.length) continue;
+    const marks = ids.map(() => "?").join(", ");
+    const part = await prisma.$queryRawUnsafe<RawBundle[]>(
+      `SELECT c.trackingNumber, c.confirmationId, c.capturedAt, c.openedAt, c.kind, c.source,
+              r.\`condition\`, r.destination, r.\`usage\`, r.grade, r.inspectedAt, r.gradedAt,
+              r.deliveredToMaintenanceAt, r.receivedFromMaintenanceAt, r.shelfAt, r.outletAt, r.scrapAt,
+              r.bostaClaim, r.updatedAt
+       FROM CsBostaReturnCapture c
+       LEFT JOIN CsBostaReturnReview r ON r.trackingNumber = c.trackingNumber
+       WHERE c.confirmationId IN (${marks})`,
+      ...ids,
+    );
+    rows.push(...part);
+  }
+  for (const tracks of chunkIds(trackings, 400)) {
+    if (!tracks.length) continue;
+    const marks = tracks.map(() => "?").join(", ");
+    const part = await prisma.$queryRawUnsafe<RawBundle[]>(
+      `SELECT c.trackingNumber, c.confirmationId, c.capturedAt, c.openedAt, c.kind, c.source,
+              r.\`condition\`, r.destination, r.\`usage\`, r.grade, r.inspectedAt, r.gradedAt,
+              r.deliveredToMaintenanceAt, r.receivedFromMaintenanceAt, r.shelfAt, r.outletAt, r.scrapAt,
+              r.bostaClaim, r.updatedAt
+       FROM CsBostaReturnCapture c
+       LEFT JOIN CsBostaReturnReview r ON r.trackingNumber = c.trackingNumber
+       WHERE c.trackingNumber IN (${marks})`,
+      ...tracks,
+    );
+    rows.push(...part);
+  }
+
+  for (const row of rows) {
+    const bundle = { ...row, hasCapture: true };
+    const tracking = String(row.trackingNumber || "").trim();
+    if (tracking && !byTracking.has(tracking)) byTracking.set(tracking, bundle);
+    const confirmationId = Number(row.confirmationId || 0);
+    if (confirmationId > 0) {
+      const current = byConfirmation.get(confirmationId);
+      const currentAt = current?.capturedAt ? new Date(current.capturedAt).getTime() : 0;
+      const nextAt = row.capturedAt ? new Date(row.capturedAt).getTime() : 0;
+      if (!current || nextAt >= currentAt) byConfirmation.set(confirmationId, bundle);
+    }
+  }
+  return { byTracking, byConfirmation };
+}
+
+async function loadEventsForReport(confirmationIds: number[], trackings: string[]) {
+  const prisma = getPrismaClient();
+  const events: Array<{
+    trackingNumber: string | null;
+    confirmationId: number | null;
+    stage: string;
+    at: Date | string;
+    meta: string | null;
+  }> = [];
+  if (!prisma || (!confirmationIds.length && !trackings.length)) return events;
+
+  for (const ids of chunkIds(confirmationIds, 400)) {
+    if (!ids.length) continue;
+    const marks = ids.map(() => "?").join(", ");
+    const part = await prisma.$queryRawUnsafe<typeof events>(
+      `SELECT trackingNumber, confirmationId, stage, \`at\`, meta
+       FROM CsReturnTrackEvent
+       WHERE confirmationId IN (${marks})
+       ORDER BY \`at\` ASC, id ASC`,
+      ...ids,
+    );
+    events.push(...part);
+  }
+  for (const tracks of chunkIds(trackings, 400)) {
+    if (!tracks.length) continue;
+    const marks = tracks.map(() => "?").join(", ");
+    const part = await prisma.$queryRawUnsafe<typeof events>(
+      `SELECT trackingNumber, confirmationId, stage, \`at\`, meta
+       FROM CsReturnTrackEvent
+       WHERE trackingNumber IN (${marks})
+       ORDER BY \`at\` ASC, id ASC`,
+      ...tracks,
+    );
+    events.push(...part);
+  }
+  return events;
+}
+
+function eventsForBundle(
+  events: Array<{
+    trackingNumber: string | null;
+    confirmationId: number | null;
+    stage: string;
+    at: Date | string;
+    meta: string | null;
+  }>,
+  bundle: RawBundle,
+) {
+  const tracking = String(bundle.trackingNumber || "").trim();
+  const confirmationId = bundle.confirmationId && bundle.confirmationId > 0 ? bundle.confirmationId : 0;
+  const seen = new Set<string>();
+  const matched: Array<{ stage: string; at: Date | string; meta: string | null }> = [];
+  for (const row of events) {
+    const sameTracking = tracking && String(row.trackingNumber || "").trim() === tracking;
+    const sameConfirmation = confirmationId > 0 && Number(row.confirmationId || 0) === confirmationId;
+    if (!sameTracking && !sameConfirmation) continue;
+    const key = `${row.stage}|${String(row.at)}|${row.trackingNumber || ""}|${row.confirmationId || ""}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    matched.push({ stage: row.stage, at: row.at, meta: row.meta });
+  }
+  return matched;
+}
+
+/** One query batch for the customer-returns report, instead of a track lookup per row. */
+export async function getReturnTrackLinesForReport(seeds: ReturnTrackReportSeed[]) {
+  await ensureReturnTrackTables();
+  const confirmationIds = [...new Set(seeds.map((seed) => Number(seed.confirmationId)).filter((id) => id > 0))];
+  const trackings = [
+    ...new Set(seeds.map((seed) => String(seed.trackingNumber || "").trim()).filter(Boolean)),
+  ];
+  const captures = await loadCaptureBundlesForReport(confirmationIds, trackings);
+  const events = await loadEventsForReport(confirmationIds, trackings);
+
+  return seeds.map((seed) => {
+    const confirmationId = Number(seed.confirmationId) || 0;
+    const tracking = String(seed.trackingNumber || "").trim();
+    const capture =
+      (tracking ? captures.byTracking.get(tracking) : undefined) ||
+      (confirmationId > 0 ? captures.byConfirmation.get(confirmationId) : undefined) ||
+      null;
+    const kind = isFulfillmentKind(seed.fulfillmentKind) ? seed.fulfillmentKind : "";
+    let bundle: RawBundle | null = capture;
+    if (capture && confirmationId > 0) {
+      bundle = {
+        ...capture,
+        confirmationId: capture.confirmationId || confirmationId,
+        waybillCreatedAt: seed.createdAt,
+        shippingCompany: seed.shippingCompany,
+        fulfillmentKind: kind || capture.fulfillmentKind,
+      };
+    } else if (!capture && confirmationId > 0 && kind) {
+      bundle = syntheticFromConfirmation(
+        {
+          id: confirmationId,
+          trackingNumber: tracking || null,
+          fulfillmentKind: kind,
+          parentConfirmationId: null,
+          shippingCompany: seed.shippingCompany || null,
+          createdAt: seed.createdAt || null,
+          customerSnapshot: null,
+        },
+        kind,
+      );
+    }
+    if (!bundle) return missingTrackLine();
+    return buildReturnTrackLine(bundle, eventsForBundle(events, bundle));
+  });
 }

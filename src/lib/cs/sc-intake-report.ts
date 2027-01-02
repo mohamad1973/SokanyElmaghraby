@@ -29,11 +29,20 @@ export type ScIntakeReportRow = {
   confirmationId: number | null;
 };
 
+export type ScIntakeReportProduct = {
+  productName: string;
+  productCode: string;
+  count: number;
+};
+
 export type ScIntakeReportInput = {
   dateFrom?: string;
   dateTo?: string;
   status?: string;
   q?: string;
+  productName?: string;
+  productCode?: string;
+  allDates?: boolean;
 };
 
 function isYmd(value?: string): value is string {
@@ -96,12 +105,23 @@ export async function getScIntakeReport(input: ScIntakeReportInput = {}) {
   const statusFilter = String(input.status || "").trim();
   const statusOk = statusFilter && statusFilter !== "all" && statusFilter in SC_TICKET_STATUS ? statusFilter : "";
   const q = String(input.q || "").trim();
+  const productName = String(input.productName || "").trim();
+  const productCode = String(input.productCode || "").trim();
+  const allDates = Boolean(input.allDates) && Boolean(productName);
 
-  const params: Array<string | Date> = [fromBounds.start, toBounds.endExclusive];
-  let where = `t.createdAt >= ? AND t.createdAt < ?`;
+  const params: Array<string | Date> = [];
+  let where = `1=1`;
+  if (!allDates) {
+    where += ` AND t.createdAt >= ? AND t.createdAt < ?`;
+    params.push(fromBounds.start, toBounds.endExclusive);
+  }
   if (statusOk) {
     where += ` AND t.status = ?`;
     params.push(statusOk);
+  }
+  if (productName) {
+    where += ` AND t.productName = ? AND COALESCE(t.productCode, '') = ?`;
+    params.push(productName, productCode);
   }
   if (q) {
     const like = `%${q.replace(/[%_]/g, "")}%`;
@@ -148,6 +168,22 @@ export async function getScIntakeReport(input: ScIntakeReportInput = {}) {
     ...params,
   );
 
+  const productRows = await prisma.$queryRawUnsafe<
+    Array<{ productName: string | null; productCode: string | null; n: number | bigint }>
+  >(
+    `SELECT t.productName, COALESCE(t.productCode, '') AS productCode, COUNT(*) AS n
+     FROM ScTicket t
+     WHERE t.productName IS NOT NULL AND TRIM(t.productName) <> ''
+     GROUP BY t.productName, COALESCE(t.productCode, '')
+     ORDER BY t.productName ASC, productCode ASC
+     LIMIT 800`,
+  );
+  const products: ScIntakeReportProduct[] = productRows.map((row) => ({
+    productName: String(row.productName || "").trim(),
+    productCode: String(row.productCode || "").trim(),
+    count: Number(row.n) || 0,
+  }));
+
   const mapped: ScIntakeReportRow[] = rows.map((row) => {
     const createdAt = isoOrNull(row.createdAt);
     const request = String(row.customerRequest || "").trim();
@@ -182,6 +218,10 @@ export async function getScIntakeReport(input: ScIntakeReportInput = {}) {
     dateTo,
     status: statusOk || "all",
     q,
+    productName,
+    productCode,
+    allDates,
+    products,
     count: mapped.length,
     rows: mapped,
   };

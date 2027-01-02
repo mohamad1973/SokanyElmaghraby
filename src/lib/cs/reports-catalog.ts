@@ -63,14 +63,14 @@ export function csReportCatalog(flags: CsReportFlags): CsReportLink[] {
       id: "sc-intake",
       label: "تقرير تكت استقبال",
       href: "/cs/reports?tab=sc-intake",
-      description: "كل تكتات الاستقبال والمشاكل من تاريخ إلى تاريخ",
+      description: "تكتات الاستقبال بالتاريخ والحالة، مع فلتر بالمنتج وطباعة وتصدير PDF",
       show: flags.isSupervisor || flags.isAdmin || Boolean(flags.isScManager),
     },
     {
       id: "customer-returns",
       label: "استرجاع واستبدال العملاء",
       href: "/cs/reports?tab=customer-returns",
-      description: "فروع الاسترجاع/الاستبدال بتاريخ الإنشاء ومسار التتبع",
+      description: "فروع الاسترجاع/الاستبدال بتاريخ الإنشاء ومسار التتبع، مع طباعة وتصدير PDF",
       show: flags.isSupervisor || flags.isAdmin || flags.isAccounting,
     },
     {

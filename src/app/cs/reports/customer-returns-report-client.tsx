@@ -5,6 +5,8 @@ import { useCallback, useEffect, useState, type MouseEvent } from "react";
 
 import { cairoTodayYmd, formatCairoOrderDateTime } from "@/lib/cs/order-window";
 
+import { escapeReportHtml, openReportPdfWindow } from "./report-print";
+
 type ReportKind = "all" | "return" | "exchange";
 type ReportSource = "desk" | "bosta";
 
@@ -111,7 +113,10 @@ export function CustomerReturnsReportClient() {
   );
 
   useEffect(() => {
-    void load(cairoTodayYmd(), cairoTodayYmd(), "all", "desk", "");
+    const timer = window.setTimeout(() => {
+      void load(cairoTodayYmd(), cairoTodayYmd(), "all", "desk", "");
+    }, 0);
+    return () => window.clearTimeout(timer);
   }, [load]);
 
   return (
@@ -123,7 +128,7 @@ export function CustomerReturnsReportClient() {
         </p>
       </div>
 
-      <div className="flex flex-wrap items-center gap-2 rounded-2xl bg-white p-3 shadow ring-1 ring-[#14213D]/10">
+      <div className="flex flex-wrap items-center gap-2 rounded-2xl bg-white p-3 shadow ring-1 ring-[#14213D]/10 print:hidden">
         <div className={`${DATE_CONTROL} cs-date-field flex cursor-pointer items-center gap-1.5`} onClick={openDateField}>
           <span className="pointer-events-none shrink-0 text-[#14213D]/60">من</span>
           <input
@@ -179,12 +184,71 @@ export function CustomerReturnsReportClient() {
         >
           {loading ? "جاري التحميل…" : "عرض"}
         </button>
+        <button
+          type="button"
+          disabled={loading || !rows.length}
+          onClick={() => window.print()}
+          className="h-9 rounded-lg bg-[#14213D] px-3 text-xs font-extrabold text-white disabled:opacity-60"
+        >
+          طباعة
+        </button>
+        <button
+          type="button"
+          disabled={loading || !rows.length}
+          onClick={() => {
+            const body = rows
+              .map((row) => {
+                const cash =
+                  row.cashRefundStatus && row.cashRefundStatus !== "none"
+                    ? `${row.cashRefundStatusLabel || row.cashRefundStatus}${
+                        row.cashRefundNet != null ? ` · ${row.cashRefundNet} ج.م` : ""
+                      }`
+                    : "—";
+                return `<tr>
+                  <td>#${escapeReportHtml(row.wooOrderNumber || "—")}${
+                    row.parentWooOrderNumber ? `<div>أب #${escapeReportHtml(row.parentWooOrderNumber)}</div>` : ""
+                  }</td>
+                  <td>${escapeReportHtml(row.customerName)}${
+                    row.phone ? `<div dir="ltr">${escapeReportHtml(row.phone)}</div>` : ""
+                  }</td>
+                  <td>${escapeReportHtml(row.productNames || "—")}${
+                    row.productSkus ? `<div dir="ltr">${escapeReportHtml(row.productSkus)}</div>` : ""
+                  }</td>
+                  <td>${escapeReportHtml(row.kindLabel)}</td>
+                  <td>${escapeReportHtml(row.sourceLabel)}</td>
+                  <td>${escapeReportHtml(row.shippingLabel)}</td>
+                  <td dir="ltr">${escapeReportHtml(row.trackingNumber || "—")}</td>
+                  <td>${escapeReportHtml(row.trackStageLabel)}</td>
+                  <td>${escapeReportHtml(row.createdAt ? formatCairoOrderDateTime(row.createdAt).absolute : "—")}</td>
+                  <td>${row.amount != null ? `${row.amount} ج.م` : "—"}</td>
+                  <td>${escapeReportHtml(cash)}</td>
+                </tr>`;
+              })
+              .join("");
+            openReportPdfWindow(
+              "استرجاع واستبدال العملاء",
+              `<h1>استرجاع واستبدال العملاء</h1>
+               <p>من ${escapeReportHtml(dateFrom)} إلى ${escapeReportHtml(dateTo)} · العدد ${rows.length}</p>
+               <table>
+                 <thead><tr>
+                   <th>الأب / الفرع</th><th>العميل</th><th>المنتج / الموديل</th><th>النوع</th>
+                   <th>المصدر</th><th>الشركة</th><th>التتبع</th><th>حالة المسار</th>
+                   <th>تاريخ الإنشاء</th><th>المبلغ</th><th>المرتد النقدي</th>
+                 </tr></thead>
+                 <tbody>${body}</tbody>
+               </table>`,
+            );
+          }}
+          className="h-9 rounded-lg bg-[#FCA311] px-3 text-xs font-extrabold text-[#14213D] disabled:opacity-60"
+        >
+          تصدير PDF
+        </button>
         <span className="text-xs font-extrabold text-[#14213D]">عدد: {count}</span>
       </div>
 
-      {message ? <p className="rounded-xl bg-red-50 px-3 py-2 text-sm font-bold text-red-800">{message}</p> : null}
+      {message ? <p className="rounded-xl bg-red-50 px-3 py-2 text-sm font-bold text-red-800 print:hidden">{message}</p> : null}
 
-      <div className="overflow-x-auto rounded-2xl bg-white shadow ring-1 ring-[#14213D]/10">
+      <div className="print-target overflow-x-auto rounded-2xl bg-white shadow ring-1 ring-[#14213D]/10">
         <table className="min-w-[1400px] w-full border-collapse text-right text-sm">
           <thead className="bg-[#F5F5F0] text-xs font-extrabold text-[#14213D]">
             <tr>
@@ -303,6 +367,29 @@ export function CustomerReturnsReportClient() {
           </tbody>
         </table>
       </div>
+
+      <style jsx global>{`
+        @media print {
+          body * {
+            visibility: hidden !important;
+          }
+          .print-target,
+          .print-target * {
+            visibility: visible !important;
+          }
+          .print-target {
+            position: absolute;
+            inset: 0;
+            padding: 8mm;
+            background: white;
+            color: black;
+          }
+          @page {
+            size: A4 landscape;
+            margin: 8mm;
+          }
+        }
+      `}</style>
     </div>
   );
 }

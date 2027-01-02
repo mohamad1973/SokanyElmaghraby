@@ -5,6 +5,8 @@ import { useCallback, useEffect, useState, type MouseEvent } from "react";
 
 import { cairoTodayYmd, formatCairoOrderDateTime } from "@/lib/cs/order-window";
 
+import { escapeReportHtml, openReportPdfWindow } from "./report-print";
+
 type ReportRow = {
   id: number;
   createdAt: string | null;
@@ -25,6 +27,12 @@ type ReportRow = {
   wooOrderNumber: string;
   purchaseSourceLabel: string;
   confirmationId: number | null;
+};
+
+type ProductOption = {
+  productName: string;
+  productCode: string;
+  count: number;
 };
 
 const DATE_CONTROL =
@@ -60,70 +68,120 @@ function openDateField(event: MouseEvent<HTMLElement>) {
   }
 }
 
+function productKey(name: string, code: string) {
+  return `${name}\t${code}`;
+}
+
+function parseProductKey(value: string) {
+  if (!value) return { productName: "", productCode: "" };
+  const [productName, productCode = ""] = value.split("\t");
+  return { productName, productCode };
+}
+
+function rowDefects(row: ReportRow) {
+  return [row.defectsLabel !== "—" ? row.defectsLabel : "", row.defectOther].filter(Boolean).join(" · ");
+}
+
 export function ScIntakeReportClient() {
   const [dateFrom, setDateFrom] = useState(cairoTodayYmd());
   const [dateTo, setDateTo] = useState(cairoTodayYmd());
   const [status, setStatus] = useState("all");
   const [query, setQuery] = useState("");
+  const [product, setProduct] = useState("");
+  const [products, setProducts] = useState<ProductOption[]>([]);
   const [rows, setRows] = useState<ReportRow[]>([]);
   const [count, setCount] = useState(0);
   const [loading, setLoading] = useState(true);
   const [message, setMessage] = useState("");
 
-  const load = useCallback(async (from: string, to: string, nextStatus: string, nextQ: string) => {
-    setLoading(true);
-    setMessage("");
-    const qs = new URLSearchParams({ from, to, status: nextStatus });
-    if (nextQ.trim()) qs.set("q", nextQ.trim());
-    try {
-      const res = await fetch(`/api/cs/sc-intake-report?${qs}`);
-      const data = (await res.json()) as {
-        message?: string;
-        dateFrom?: string;
-        dateTo?: string;
-        status?: string;
-        count?: number;
-        rows?: ReportRow[];
-      };
-      if (!res.ok) {
-        setMessage(data.message || "تعذر التحميل.");
+  const load = useCallback(
+    async (
+      from: string,
+      to: string,
+      nextStatus: string,
+      nextQ: string,
+      nextProduct: string,
+      allDates: boolean,
+    ) => {
+      setLoading(true);
+      setMessage("");
+      const selected = parseProductKey(nextProduct);
+      const qs = new URLSearchParams({ from, to, status: nextStatus });
+      if (nextQ.trim()) qs.set("q", nextQ.trim());
+      if (selected.productName) {
+        qs.set("productName", selected.productName);
+        qs.set("productCode", selected.productCode);
+        if (allDates) qs.set("allDates", "1");
+      }
+      try {
+        const res = await fetch(`/api/cs/sc-intake-report?${qs}`);
+        const data = (await res.json()) as {
+          message?: string;
+          dateFrom?: string;
+          dateTo?: string;
+          status?: string;
+          count?: number;
+          rows?: ReportRow[];
+          products?: ProductOption[];
+        };
+        if (!res.ok) {
+          setMessage(data.message || "تعذر التحميل.");
+          setRows([]);
+          setCount(0);
+          setLoading(false);
+          return;
+        }
+        if (data.status) setStatus(data.status);
+        if (data.products) setProducts(data.products);
+        const nextRows = data.rows || [];
+        setRows(nextRows);
+        setCount(typeof data.count === "number" ? data.count : nextRows.length);
+        if (allDates && selected.productName) {
+          const days = nextRows.map((row) => row.createdDay).filter(Boolean).sort();
+          if (days.length) {
+            setDateFrom(days[0]);
+            setDateTo(days[days.length - 1]);
+          } else {
+            if (data.dateFrom) setDateFrom(data.dateFrom);
+            if (data.dateTo) setDateTo(data.dateTo);
+          }
+        } else {
+          if (data.dateFrom) setDateFrom(data.dateFrom);
+          if (data.dateTo) setDateTo(data.dateTo);
+        }
+      } catch {
+        setMessage("تعذر التحميل.");
         setRows([]);
         setCount(0);
-        setLoading(false);
-        return;
       }
-      if (data.dateFrom) setDateFrom(data.dateFrom);
-      if (data.dateTo) setDateTo(data.dateTo);
-      if (data.status) setStatus(data.status);
-      const nextRows = data.rows || [];
-      setRows(nextRows);
-      setCount(typeof data.count === "number" ? data.count : nextRows.length);
-    } catch {
-      setMessage("تعذر التحميل.");
-      setRows([]);
-      setCount(0);
-    }
-    setLoading(false);
-  }, []);
+      setLoading(false);
+    },
+    [],
+  );
 
   useEffect(() => {
-    void load(cairoTodayYmd(), cairoTodayYmd(), "all", "");
+    const timer = window.setTimeout(() => {
+      void load(cairoTodayYmd(), cairoTodayYmd(), "all", "", "", false);
+    }, 0);
+    return () => window.clearTimeout(timer);
   }, [load]);
+
+  const selectedProduct = parseProductKey(product);
 
   return (
     <div className="space-y-4" dir="rtl">
       <div>
         <h1 className="text-2xl font-extrabold text-[#14213D]">تقرير تكت استقبال</h1>
         <p className="mt-1 text-sm font-bold text-[#14213D]/70">
-          كل تكتات الاستقبال والمشاكل حسب تاريخ الإنشاء — بدل إشعارات الجرس.
+          اختار المنتج تظهر كل تكتاته. التاريخ والحالة والبحث يضيّقوا النتيجة بعد كده.
         </p>
       </div>
 
       <form
-        className="flex flex-wrap items-end gap-2 rounded-2xl bg-white p-3 shadow ring-1 ring-[#14213D]/10"
+        className="flex flex-wrap items-end gap-2 rounded-2xl bg-white p-3 shadow ring-1 ring-[#14213D]/10 print:hidden"
         onSubmit={(event) => {
           event.preventDefault();
-          void load(dateFrom, dateTo, status, query);
+          void load(dateFrom, dateTo, status, query, product, false);
         }}
       >
         <label className="grid gap-1 text-[11px] font-extrabold text-[#14213D]" onClick={openDateField}>
@@ -154,6 +212,26 @@ export function ScIntakeReportClient() {
             ))}
           </select>
         </label>
+        <label className="grid min-w-[16rem] flex-1 gap-1 text-[11px] font-extrabold text-[#14213D]">
+          المنتج
+          <select
+            value={product}
+            onChange={(event) => {
+              const next = event.target.value;
+              setProduct(next);
+              void load(dateFrom, dateTo, status, query, next, Boolean(next));
+            }}
+            className={SELECT_CONTROL}
+            aria-label="فلتر المنتج"
+          >
+            <option value="">كل المنتجات</option>
+            {products.map((row) => (
+              <option key={productKey(row.productName, row.productCode)} value={productKey(row.productName, row.productCode)}>
+                {row.productCode ? `${row.productName} · ${row.productCode}` : row.productName} ({row.count})
+              </option>
+            ))}
+          </select>
+        </label>
         <label className="grid min-w-[14rem] flex-1 gap-1 text-[11px] font-extrabold text-[#14213D]">
           بحث
           <input
@@ -170,12 +248,67 @@ export function ScIntakeReportClient() {
         >
           {loading ? "جاري التحميل…" : "عرض"}
         </button>
+        <button
+          type="button"
+          disabled={loading || !rows.length}
+          onClick={() => window.print()}
+          className="h-9 rounded-lg bg-[#14213D] px-4 text-xs font-extrabold text-white disabled:opacity-60"
+        >
+          طباعة
+        </button>
+        <button
+          type="button"
+          disabled={loading || !rows.length}
+          onClick={() => {
+            const body = rows
+              .map((row) => {
+                const when = formatCairoOrderDateTime(row.createdAt).absolute;
+                return `<tr>
+                  <td>#${row.id}${row.priority ? " !" : ""}</td>
+                  <td>${escapeReportHtml(when)}</td>
+                  <td>${escapeReportHtml(row.customerName)}</td>
+                  <td dir="ltr">${escapeReportHtml(row.customerPhone)}</td>
+                  <td>${escapeReportHtml(row.centerName)}</td>
+                  <td>${escapeReportHtml(row.productName)}${
+                    row.productCode ? `<div dir="ltr">${escapeReportHtml(row.productCode)}</div>` : ""
+                  }</td>
+                  <td>${escapeReportHtml(rowDefects(row) || "—")}</td>
+                  <td>${escapeReportHtml(row.complaintNote || "—")}</td>
+                  <td>${escapeReportHtml(row.customerRequestLabel)}</td>
+                  <td>${escapeReportHtml(row.staffProposal)}</td>
+                  <td>${escapeReportHtml(row.statusLabel)}</td>
+                  <td>${escapeReportHtml(row.wooOrderNumber || (row.confirmationId ? String(row.confirmationId) : "—"))}</td>
+                </tr>`;
+              })
+              .join("");
+            const productLabel = selectedProduct.productName
+              ? selectedProduct.productCode
+                ? `${selectedProduct.productName} · ${selectedProduct.productCode}`
+                : selectedProduct.productName
+              : "كل المنتجات";
+            openReportPdfWindow(
+              "تقرير تكت استقبال",
+              `<h1>تقرير تكت استقبال</h1>
+               <p>من ${escapeReportHtml(dateFrom)} إلى ${escapeReportHtml(dateTo)} · ${escapeReportHtml(productLabel)} · العدد ${rows.length}</p>
+               <table>
+                 <thead><tr>
+                   <th>تكت</th><th>التاريخ</th><th>العميل</th><th>موبايل</th><th>المركز</th><th>المنتج</th>
+                   <th>العيوب</th><th>الشكوى</th><th>طلب العميل</th><th>اقتراح الاستقبال</th><th>الحالة</th><th>أوردر</th>
+                 </tr></thead>
+                 <tbody>${body}</tbody>
+               </table>`,
+            );
+          }}
+          className="h-9 rounded-lg bg-[#FCA311] px-4 text-xs font-extrabold text-[#14213D] disabled:opacity-60"
+        >
+          تصدير PDF
+        </button>
       </form>
 
-      {message ? <p className="text-sm font-extrabold text-red-700">{message}</p> : null}
-      <p className="text-xs font-bold text-[#14213D]/70">عدد التكتات: {count}</p>
+      {message ? <p className="text-sm font-extrabold text-red-700 print:hidden">{message}</p> : null}
+      <p className="text-xs font-bold text-[#14213D]/70 print:hidden">عدد التكتات: {count}</p>
 
-      <div className="overflow-x-auto rounded-2xl bg-white shadow ring-1 ring-[#14213D]/10">
+      <div className="print-target overflow-x-auto rounded-2xl bg-white shadow ring-1 ring-[#14213D]/10">
         <table className="min-w-full text-right text-xs">
           <thead className="bg-[#14213D] text-white">
             <tr>
@@ -203,9 +336,7 @@ export function ScIntakeReportClient() {
             ) : null}
             {rows.map((row) => {
               const when = formatCairoOrderDateTime(row.createdAt);
-              const defects = [row.defectsLabel !== "—" ? row.defectsLabel : "", row.defectOther]
-                .filter(Boolean)
-                .join(" · ");
+              const defects = rowDefects(row);
               return (
                 <tr key={row.id} className="border-t border-[#14213D]/10 odd:bg-[#F8F4EA]/40">
                   <td className="px-2 py-2 font-extrabold">
@@ -250,6 +381,29 @@ export function ScIntakeReportClient() {
           </tbody>
         </table>
       </div>
+
+      <style jsx global>{`
+        @media print {
+          body * {
+            visibility: hidden !important;
+          }
+          .print-target,
+          .print-target * {
+            visibility: visible !important;
+          }
+          .print-target {
+            position: absolute;
+            inset: 0;
+            padding: 8mm;
+            background: white;
+            color: black;
+          }
+          @page {
+            size: A4 landscape;
+            margin: 8mm;
+          }
+        }
+      `}</style>
     </div>
   );
 }
