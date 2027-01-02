@@ -11,6 +11,8 @@ import {
   waybillOrSettlementCollectSplit,
 } from "@/lib/cs/order-window";
 import { captureDeskReturnFromConfirmation } from "@/lib/cs/bosta-return-capture";
+import { monaShippingCounts } from "@/lib/cs/mona-shipping-multiplier";
+import { temimaShippingCountOf, temimaShippingFeeAmount } from "@/lib/cs/temima-shipping-fee";
 import { cashAmountOf } from "@/lib/cs/temima-settlement";
 
 export const MONA_COURIER_FEE = 75;
@@ -77,6 +79,7 @@ export type MonaOrderCard = {
   depositAmount: number;
   productNames: string;
   isLarge: boolean;
+  shippingCount: number;
   fulfillmentKind?: "return" | "exchange" | null;
   parentConfirmationId?: number | null;
   parentWooOrderNumber?: string | null;
@@ -239,6 +242,7 @@ function cardFrom(row: OrderRow, answers: AnswerRow[]): MonaOrderCard {
         outcome === "delivered" ||
         (!official && outcome === "refused")) &&
       Boolean(row.monaIsLarge),
+    shippingCount: 1,
     fulfillmentKind:
       row.fulfillmentKind === "exchange" || snap.fulfillmentKind === "exchange"
         ? "exchange"
@@ -581,7 +585,10 @@ function ledgerOf(
       .filter((card) => !isAccountingRefused(card))
       .reduce((sum, card) => sum + card.cashAmount, 0);
     const collected = delivered.reduce((sum, card) => sum + monaSheetNet(card), 0);
-    const fee = feeCards.reduce((sum, card) => sum + (card.isLarge ? MONA_LARGE_FEE : MONA_COURIER_FEE), 0);
+    const fee = feeCards.reduce(
+      (sum, card) => sum + temimaShippingFeeAmount(card.isLarge, card.shippingCount),
+      0,
+    );
     const paid = remitted.get(courier.id) || 0;
     const adjust = adjusts.get(Number(courier.id));
     const invoiceCollected = collected;
@@ -642,6 +649,12 @@ export async function loadMonaDesk(
   const answers = await loadAnswers([...rows, ...returnedRows].map((row) => row.id));
   const cards = rows.map((row) => cardFrom(row, answers));
   const returned = returnedRows.map((row) => cardFrom(row, answers));
+  const shippingCounts = await monaShippingCounts([...cards, ...returned].map((card) => card.id));
+  for (const card of [...cards, ...returned]) {
+    const shippingCount = shippingCounts.get(card.id) || 1;
+    card.shippingCount = shippingCount;
+    if (shippingCount > 1) card.isLarge = false;
+  }
   const [remitted, adjusts, dayAccounts] = await Promise.all([
     remittedByCourier(),
     loadMonaAdjusts(),
@@ -861,6 +874,12 @@ export async function markMonaLarge(confirmationId: number, isLarge: boolean) {
   const prisma = getPrismaClient();
   if (!prisma) return { ok: false as const, message: "قاعدة البيانات غير متاحة." };
   await ensureMonaLargeColumn();
+  if (isLarge) {
+    const counts = await monaShippingCounts([confirmationId]);
+    if (temimaShippingCountOf(counts.get(confirmationId)) > 1) {
+      return { ok: false as const, message: "اختار كبير لشحنة واحدة فقط، أو اختار عدد الشحنات." };
+    }
+  }
   const changed = await prisma.$executeRaw`
     UPDATE CsOrderConfirmation
     SET monaIsLarge = ${isLarge}

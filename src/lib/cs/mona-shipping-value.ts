@@ -4,11 +4,18 @@ import { ensureCsTables } from "@/lib/cs/agents";
 import {
   ensureMonaLargeColumn,
   markMonaLarge,
-  MONA_COURIER_FEE,
-  MONA_LARGE_FEE,
   monaCourierBucketFromName,
 } from "@/lib/cs/mona-courier";
+import {
+  ensureMonaShippingMultiplierTable,
+  monaShippingCounts,
+} from "@/lib/cs/mona-shipping-multiplier";
 import { cairoYmdFromIso, waybillOrSettlementCollectSplit } from "@/lib/cs/order-window";
+import {
+  isValidTemimaShippingCount,
+  temimaShippingCountOf,
+  temimaShippingFeeAmount,
+} from "@/lib/cs/temima-shipping-fee";
 import { getPrismaClient } from "@/lib/db";
 
 function money(value: number) {
@@ -78,6 +85,7 @@ export async function listMonaShippingValueRows(
   if (!prisma) return { ok: false as const, message: "قاعدة البيانات غير متصلة." };
   await ensureCsTables();
   await ensureMonaLargeColumn();
+  await ensureMonaShippingMultiplierTable();
 
   const agents = await prisma.csAgent.findMany({
     select: { id: true, name: true },
@@ -126,7 +134,7 @@ export async function listMonaShippingValueRows(
     ...courierIds,
   );
 
-  const rows: MonaShippingValueRow[] = [];
+  const selected: typeof orders = [];
   for (const order of orders) {
     if (monaCourierBucketFromName(String(order.courierName || "")) !== company) continue;
     const official = String(order.monaSupervisorResult || "").trim() || null;
@@ -135,6 +143,15 @@ export async function listMonaShippingValueRows(
     const sheetDay = assignedDayOf(order.monaAssignedAt);
     if (from && (!sheetDay || sheetDay < from)) continue;
     if (to && (!sheetDay || sheetDay > to)) continue;
+    selected.push(order);
+  }
+  const shippingCounts = await monaShippingCounts(selected.map((order) => order.id));
+
+  const rows: MonaShippingValueRow[] = [];
+  for (const order of selected) {
+    const official = String(order.monaSupervisorResult || "").trim() || null;
+    const outcome = String(order.monaOutcome || "").trim() || null;
+    const sheetDay = assignedDayOf(order.monaAssignedAt);
     const snap = (order.customerSnapshot || {}) as { customerName?: string; name?: string };
     const split = waybillOrSettlementCollectSplit({
       customerSnapshot: order.customerSnapshot,
@@ -146,7 +163,8 @@ export async function listMonaShippingValueRows(
       keepCancelledValue: true,
       freshPaymentState: true,
     });
-    const isLarge = Boolean(order.monaIsLarge);
+    const shippingCount = shippingCounts.get(order.id) || 1;
+    const isLarge = shippingCount > 1 ? false : Boolean(order.monaIsLarge);
     rows.push({
       confirmationId: order.id,
       wooOrderNumber: order.wooOrderNumber || "",
@@ -155,9 +173,9 @@ export async function listMonaShippingValueRows(
       items: itemsFromSnapshot(order.customerSnapshot),
       orderValue: money(split.deposit + split.net),
       isLarge,
-      shippingCount: 1,
+      shippingCount,
       monthClosed: false,
-      fee: isLarge ? MONA_LARGE_FEE : MONA_COURIER_FEE,
+      fee: temimaShippingFeeAmount(isLarge, shippingCount),
       outcomeLabel: outcomeLabel(official, outcome),
     });
   }
@@ -171,35 +189,89 @@ export async function listMonaShippingValueRows(
   return { ok: true as const, rows };
 }
 
-export async function saveMonaShippingLarge(
+async function orderCompanyOrNull(confirmationId: number) {
+  const prisma = getPrismaClient();
+  if (!prisma) return null;
+  const rows = await prisma.$queryRaw<Array<{ id: number; courierName: string | null; monaIsLarge: boolean | number | null }>>`
+    SELECT c.id, a.name AS courierName, c.monaIsLarge
+    FROM CsOrderConfirmation c
+    LEFT JOIN CsAgent a ON a.id = c.monaCourierId
+    WHERE c.id = ${confirmationId}
+    LIMIT 1
+  `;
+  return rows[0] || null;
+}
+
+export async function saveMonaShipping(
   confirmationId: number,
-  isLarge: boolean,
+  input: { isLarge?: boolean; shippingCount?: unknown },
   company: "eid" | "momen",
+  agentId?: number | null,
 ) {
   const prisma = getPrismaClient();
   if (!prisma) return { ok: false as const, message: "قاعدة البيانات غير متصلة." };
   if (!Number.isInteger(confirmationId) || confirmationId <= 0) {
     return { ok: false as const, message: "الأوردر غير موجود." };
   }
+  const changesCount = input.shippingCount !== undefined;
+  if (changesCount && !isValidTemimaShippingCount(input.shippingCount)) {
+    return { ok: false as const, message: "عدد الشحنات لازم يكون رقم صحيح من 1 إلى 10." };
+  }
+  if (changesCount && Number(input.shippingCount) > 1 && input.isLarge === true) {
+    return { ok: false as const, message: "اختار كبير لشحنة واحدة فقط، أو اختار عدد الشحنات." };
+  }
+  if (!changesCount && typeof input.isLarge !== "boolean") {
+    return { ok: false as const, message: "طلب غير صالح." };
+  }
   await ensureCsTables();
   await ensureMonaLargeColumn();
-  const rows = await prisma.$queryRaw<Array<{ id: number; courierName: string | null }>>`
-    SELECT c.id, a.name AS courierName
-    FROM CsOrderConfirmation c
-    LEFT JOIN CsAgent a ON a.id = c.monaCourierId
-    WHERE c.id = ${confirmationId}
-    LIMIT 1
-  `;
-  if (!rows[0] || monaCourierBucketFromName(String(rows[0].courierName || "")) !== company) {
+  await ensureMonaShippingMultiplierTable();
+
+  const order = await orderCompanyOrNull(confirmationId);
+  if (!order || monaCourierBucketFromName(String(order.courierName || "")) !== company) {
     return { ok: false as const, message: "الأوردر مش تابع للشركة دي." };
   }
-  const saved = await markMonaLarge(confirmationId, isLarge);
-  if (!saved.ok) return saved;
+
+  const existing = await prisma.$queryRaw<Array<{ shippingCount: number }>>`
+    SELECT shippingCount FROM CsMonaShippingMultiplier WHERE confirmationId = ${confirmationId}
+  `;
+  const previousCount = temimaShippingCountOf(existing[0]?.shippingCount);
+  let shippingCount = previousCount;
+  let isLarge = Boolean(order.monaIsLarge);
+  if (changesCount) {
+    shippingCount = Number(input.shippingCount);
+    if (shippingCount > 1) isLarge = false;
+    else if (input.isLarge !== undefined) isLarge = Boolean(input.isLarge);
+    else isLarge = previousCount > 1 ? false : Boolean(order.monaIsLarge);
+  } else {
+    isLarge = Boolean(input.isLarge);
+    if (isLarge) shippingCount = 1;
+    else if (previousCount > 1) {
+      return { ok: false as const, message: "اختار كبير لشحنة واحدة فقط، أو اختار عدد الشحنات." };
+    }
+  }
+
+  if (changesCount || shippingCount !== previousCount) {
+    const agent = agentId != null && Number.isInteger(Number(agentId)) ? Number(agentId) : null;
+    await prisma.$executeRaw`
+      INSERT INTO CsMonaShippingMultiplier (confirmationId, shippingCount, updatedByAgentId, updatedAt)
+      VALUES (${confirmationId}, ${shippingCount}, ${agent}, CURRENT_TIMESTAMP(3))
+      ON DUPLICATE KEY UPDATE
+        shippingCount = VALUES(shippingCount),
+        updatedByAgentId = VALUES(updatedByAgentId),
+        updatedAt = CURRENT_TIMESTAMP(3)
+    `;
+  }
+
+  const marked = await markMonaLarge(confirmationId, isLarge);
+  if (!marked.ok) return marked;
+
+  const fee = temimaShippingFeeAmount(isLarge, shippingCount);
   return {
     ok: true as const,
-    isLarge,
-    shippingCount: 1,
-    fee: isLarge ? MONA_LARGE_FEE : MONA_COURIER_FEE,
-    message: `اتأكد شحن ${isLarge ? MONA_LARGE_FEE : MONA_COURIER_FEE}.`,
+    isLarge: shippingCount > 1 ? false : isLarge,
+    shippingCount,
+    fee,
+    message: shippingCount > 1 ? `اتأكد شحن 75 × ${shippingCount} = ${fee}.` : `اتأكد شحن ${fee}.`,
   };
 }

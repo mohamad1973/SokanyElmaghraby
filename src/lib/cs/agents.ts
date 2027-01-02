@@ -12,6 +12,10 @@ import {
   ensureTemimaShippingMultiplierTable,
   TEMIMA_SHIPPING_MULTIPLIER_SQL,
 } from "@/lib/cs/temima-shipping-multiplier";
+import {
+  ensureMonaShippingMultiplierTable,
+  MONA_SHIPPING_MULTIPLIER_SQL,
+} from "@/lib/cs/mona-shipping-multiplier";
 
 export type CsRole =
   | "agent"
@@ -310,6 +314,7 @@ async function runEnsureCsTables() {
       await ensureCriticalCsOrderConfirmationColumns(prisma);
       await ensureCarrierWeekExtraColumns(prisma);
       await ensureTemimaShippingMultiplierTable(prisma);
+      await ensureMonaShippingMultiplierTable(prisma);
       await ensureCsSpeedIndexes(prisma);
       csSchemaLightReady = true;
     }
@@ -501,6 +506,7 @@ async function runEnsureCsTables() {
   `);
 
   await prisma.$executeRawUnsafe(TEMIMA_SHIPPING_MULTIPLIER_SQL);
+  await prisma.$executeRawUnsafe(MONA_SHIPPING_MULTIPLIER_SQL);
 
   await prisma.$executeRawUnsafe(`
     CREATE TABLE IF NOT EXISTS \`CsCarrierMonth\` (

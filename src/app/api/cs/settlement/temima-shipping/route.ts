@@ -3,7 +3,7 @@ import { NextResponse } from "next/server";
 import { canAccessTemimaLedgerAccounts, normalizeCsUsername } from "@/lib/cs/agents";
 import { resolveCsViewer } from "@/lib/cs/confirmations";
 import { monaCourierBucketFromName } from "@/lib/cs/mona-courier";
-import { listMonaShippingValueRows, saveMonaShippingLarge } from "@/lib/cs/mona-shipping-value";
+import { listMonaShippingValueRows, saveMonaShipping } from "@/lib/cs/mona-shipping-value";
 import {
   canPickOrderShippingCompany,
   isOrderShippingCompany,
@@ -93,10 +93,17 @@ export async function POST(request: Request) {
     if (!access.canPickCompany) {
       return NextResponse.json({ message: "تعديل شحن عيد ومؤمن للأدمن ومنى فقط." }, { status: 403 });
     }
-    if (typeof body.isLarge !== "boolean") {
+    if (body.isLarge !== undefined && typeof body.isLarge !== "boolean") {
       return NextResponse.json({ message: "طلب غير صالح." }, { status: 400 });
     }
-    const saved = await saveMonaShippingLarge(Number(body.confirmationId), body.isLarge, company);
+    const saved = await saveMonaShipping(
+      Number(body.confirmationId),
+      Object.prototype.hasOwnProperty.call(body, "shippingCount")
+        ? { shippingCount: body.shippingCount ?? null, ...(body.isLarge !== undefined ? { isLarge: body.isLarge } : {}) }
+        : { isLarge: Boolean(body.isLarge) },
+      company,
+      access.session.user.csAgentId,
+    );
     if (!saved.ok) return NextResponse.json({ message: saved.message }, { status: 400 });
     return NextResponse.json({
       ok: true,

@@ -173,8 +173,8 @@ export function TemimaShippingClient({
               ? "الشحنة العادية 75، والكبير 100. لو الأوردر فيه أكثر من شحنة، اختار عدد الشحنات ويتحسب كل واحدة 75، وتظهر القيمة في شيت سيد تميمة ورصيد تميمة."
               : "تعديل الشحن للأدمن وحساب عيد ومنى. الشحنة العادية 75، والكبير 100، والشحنات المتعددة 75 لكل شحنة."
             : canEdit
-              ? `شحن ${companyLabel}: العادي 75 والكبير 100. التعليم يظهر في حساب يوم ${companyLabel}.`
-              : `شحن ${companyLabel}: العادي 75 والكبير 100.`}
+              ? `شحن ${companyLabel}: العادي 75 والكبير 100. لو الأوردر فيه أكثر من شحنة، اختار عدد الشحنات ويتحسب كل واحدة 75، والقيمة تظهر في حساب يوم ${companyLabel}.`
+              : `شحن ${companyLabel}: العادي 75 والكبير 100، والشحنات المتعددة 75 لكل شحنة.`}
         </p>
       </div>
       <div className="flex flex-wrap items-center gap-2 rounded-2xl bg-white p-3 ring-1 ring-[#14213D]/10">
@@ -225,11 +225,9 @@ export function TemimaShippingClient({
                 <p className="text-sm font-extrabold text-[#14213D]">{money(order.orderValue)} ج</p>
                 <p className="mt-1 text-xs font-bold text-[#14213D]/70">
                   قيمة الشحن{" "}
-                  {activeCompany === "temima"
-                    ? temimaShippingCountOf(order.shippingCount) > 1
-                      ? `75 × ${temimaShippingCountOf(order.shippingCount)} = ${temimaShippingFeeAmount(order.isLarge, order.shippingCount)} ج`
-                      : temimaShippingFeeAmount(order.isLarge)
-                    : order.fee}
+                  {temimaShippingCountOf(order.shippingCount) > 1
+                    ? `75 × ${temimaShippingCountOf(order.shippingCount)} = ${temimaShippingFeeAmount(order.isLarge, order.shippingCount)} ج`
+                    : temimaShippingFeeAmount(order.isLarge)}
                 </p>
               </div>
             </div>
@@ -249,56 +247,45 @@ export function TemimaShippingClient({
                 <label className="flex items-center gap-2 text-xs font-extrabold text-[#14213D]">
                   <input
                     type="checkbox"
-                    checked={
-                      activeCompany === "temima"
-                        ? temimaShippingCountOf(order.shippingCount) === 1 && order.isLarge
-                        : order.isLarge
-                    }
+                    checked={temimaShippingCountOf(order.shippingCount) === 1 && order.isLarge}
                     disabled={
-                      savingId === order.confirmationId ||
-                      (activeCompany === "temima" && temimaShippingCountOf(order.shippingCount) > 1)
+                      savingId === order.confirmationId || temimaShippingCountOf(order.shippingCount) > 1
                     }
                     onChange={(event) => void saveShipping(order.confirmationId, { isLarge: event.target.checked })}
                   />
                   كبير
                 </label>
-                {activeCompany === "temima" ? (
-                  <label className="flex items-center gap-2 text-xs font-extrabold text-[#14213D]">
-                    عدد الشحنات
-                    <select
-                      aria-label={`عدد الشحنات للأوردر ${order.wooOrderNumber}`}
-                      value={temimaShippingCountOf(order.shippingCount)}
-                      disabled={savingId === order.confirmationId || Boolean(order.monthClosed)}
-                      onChange={(event) =>
-                        void saveShipping(order.confirmationId, { shippingCount: Number(event.target.value) })
-                      }
-                      className="h-9 rounded-lg border border-[#14213D]/15 bg-white px-2 text-xs font-extrabold text-[#14213D] disabled:opacity-60"
-                    >
-                      {TEMIMA_SHIPPING_COUNTS.map((count) => (
-                        <option key={count} value={count}>
-                          {count === 1
-                            ? `شحنة واحدة = ${
-                                temimaShippingCountOf(order.shippingCount) === 1
-                                  ? temimaShippingFeeAmount(order.isLarge)
-                                  : temimaShippingFeeAmount(false)
-                              } جنيه`
-                            : `${count} شحنات = 75 × ${count} = ${temimaShippingFeeAmount(false, count)} جنيه`}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
-                ) : null}
+                <label className="flex items-center gap-2 text-xs font-extrabold text-[#14213D]">
+                  عدد الشحنات
+                  <select
+                    aria-label={`عدد الشحنات للأوردر ${order.wooOrderNumber}`}
+                    value={temimaShippingCountOf(order.shippingCount)}
+                    disabled={savingId === order.confirmationId || Boolean(order.monthClosed)}
+                    onChange={(event) =>
+                      void saveShipping(order.confirmationId, { shippingCount: Number(event.target.value) })
+                    }
+                    className="h-9 rounded-lg border border-[#14213D]/15 bg-white px-2 text-xs font-extrabold text-[#14213D] disabled:opacity-60"
+                  >
+                    {TEMIMA_SHIPPING_COUNTS.map((count) => (
+                      <option key={count} value={count}>
+                        {count === 1
+                          ? `شحنة واحدة = ${
+                              temimaShippingCountOf(order.shippingCount) === 1
+                                ? temimaShippingFeeAmount(order.isLarge)
+                                : temimaShippingFeeAmount(false)
+                            } جنيه`
+                          : `${count} شحنات = 75 × ${count} = ${temimaShippingFeeAmount(false, count)} جنيه`}
+                      </option>
+                    ))}
+                  </select>
+                </label>
                 {order.monthClosed ? (
                   <span className="text-xs font-bold text-[#14213D]/70">الشهر مقفول</span>
                 ) : null}
               </div>
             ) : (
               <p className="text-xs font-extrabold text-[#14213D]">
-                {activeCompany === "temima"
-                  ? `عدد الشحنات: ${temimaShippingCountOf(order.shippingCount)}`
-                  : order.isLarge
-                    ? "كبير"
-                    : "عادي"}
+                عدد الشحنات: {temimaShippingCountOf(order.shippingCount)}
               </p>
             )}
           </article>

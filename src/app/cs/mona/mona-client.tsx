@@ -4,6 +4,7 @@ import Link from "next/link";
 import { Fragment, useCallback, useEffect, useRef, useState } from "react";
 
 import { PartialDeliveryModal } from "@/components/cs/partial-delivery-modal";
+import { temimaShippingCountOf, temimaShippingFeeAmount } from "@/lib/cs/temima-shipping-fee";
 
 type Outcome = "delivered" | "refused" | "postponed";
 
@@ -31,6 +32,7 @@ type OrderCard = {
   depositAmount: number;
   productNames: string;
   isLarge: boolean;
+  shippingCount?: number;
   fulfillmentKind?: "return" | "exchange" | null;
   parentConfirmationId?: number | null;
   parentWooOrderNumber?: string | null;
@@ -79,9 +81,6 @@ type Desk = {
 };
 
 type DayDraft = { collected: string | null; shipping: string | null; remitted: string };
-
-const MONA_DAY_FEE = 75;
-const MONA_DAY_LARGE_FEE = 100;
 
 function egp(value: number) {
   const rounded = Math.round(value * 100) / 100;
@@ -263,7 +262,7 @@ function feeOrder(order: OrderCard) {
 function dayShipping(rows: OrderCard[]) {
   return rows.reduce((sum, order) => {
     if (!feeOrder(order)) return sum;
-    return sum + (order.isLarge ? MONA_DAY_LARGE_FEE : MONA_DAY_FEE);
+    return sum + temimaShippingFeeAmount(order.isLarge, order.shippingCount);
   }, 0);
 }
 
@@ -686,8 +685,8 @@ function CourierInvoice({
                       <td className="border border-[#14213D]/15 px-2 py-2 text-center">
                         <input
                           type="checkbox"
-                          disabled={!feeOrder(order)}
-                          checked={order.isLarge}
+                          disabled={!feeOrder(order) || temimaShippingCountOf(order.shippingCount) > 1}
+                          checked={temimaShippingCountOf(order.shippingCount) === 1 && order.isLarge}
                           onChange={(event) => onLarge?.(order.id, event.target.checked)}
                         />
                       </td>
